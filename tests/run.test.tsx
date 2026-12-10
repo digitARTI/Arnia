@@ -126,7 +126,7 @@ describe('salvare e aprire', () => {
     const { services } = fake({ openProject: async () => ({ path: 'x.json', text: '{"a":1}' }) })
     render(<App lang="it" services={services} />)
     await user.keyboard('{Control>}o{/Control}')
-    await waitFor(() => expect(status()).toBe('Il file scelto non è un progetto di Arnia.'))
+    await waitFor(() => expect(status()).toBe('Questo file non è un progetto di Arnia.'))
     expect(screen.getAllByRole('treeitem')).toHaveLength(5)
   })
 
@@ -215,7 +215,7 @@ describe('eseguire un agente', () => {
     render(<App lang="it" services={services} />)
     focusItem(0)
     await user.keyboard('{Delete}{F5}')
-    expect(status()).toBe('Il progetto ha 1 problema. Correggilo dalla zona Problemi prima di eseguire.')
+    expect(status()).toBe('Il progetto ha 1 problema. Correggilo nella zona Problemi, poi esegui.')
     expect(state.calls).toEqual([])
   })
 
@@ -245,7 +245,7 @@ describe('eseguire un agente', () => {
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(logZone().querySelector('.result')?.textContent).toBe('Sto pens'))
     await user.keyboard('{F5}')
-    expect(status()).toBe('Un’esecuzione è già in corso. Maiusc più F5 la ferma.')
+    expect(status()).toBe('C’è già un’esecuzione in corso. Maiusc più F5 la ferma.')
     await user.keyboard('{Shift>}{F5}{/Shift}')
     await waitFor(() => expect(status()).toBe('Esecuzione fermata.'))
     await user.keyboard('{Shift>}{F5}{/Shift}')

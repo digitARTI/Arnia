@@ -114,13 +114,13 @@ describe('casi di prova nell’interfaccia', () => {
       expect.arrayContaining([
         'Eseguo 2 casi di prova.',
         'Caso 1 di 2, Resi: superato.',
-        'Caso 2 di 2, Orari: non superato. Nella risposta manca: chiuso, domenica. Nella risposta c’è: forse.',
+        'Caso 2 di 2, Orari: non superato. Nella risposta manca: chiuso, domenica. La risposta contiene parole escluse: forse.',
       ]),
     )
     const results = await screen.findByRole('dialog', { name: 'Esito dei casi di prova' })
     expect(within(results).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'Resi. Superato.  Risposta: Hai 30 giorni dall’acquisto.',
-      'Orari. Non superato. Nella risposta manca: chiuso, domenica. Nella risposta c’è: forse. Risposta: Forse siamo aperti.',
+      'Orari. Non superato. Nella risposta manca: chiuso, domenica. La risposta contiene parole escluse: forse. Risposta: Forse siamo aperti.',
     ])
     await user.keyboard('{Escape}')
 
@@ -129,7 +129,7 @@ describe('casi di prova nell’interfaccia', () => {
       'Esegui tutti i casi',
       'Nuovo caso',
       'Resi. Superato.',
-      'Orari. Non superato. Nella risposta manca: chiuso, domenica. Nella risposta c’è: forse.',
+      'Orari. Non superato. Nella risposta manca: chiuso, domenica. La risposta contiene parole escluse: forse.',
     ])
   })
 
@@ -142,7 +142,7 @@ describe('casi di prova nell’interfaccia', () => {
   it('un nuovo caso parte da ciò che è stato scritto nell’ultima esecuzione, e si salva nel progetto', async () => {
     const user = await open(project())
     await user.keyboard(RUN_ALL)
-    await waitFor(() => expect(status()).toBe('Il progetto non ha casi di prova. Aggiungine uno con il comando Casi di prova.'))
+    await waitFor(() => expect(status()).toBe('Il progetto non ha ancora casi di prova. Aggiungine uno con il comando Casi di prova.'))
 
     await user.keyboard('{F5}')
     await screen.findByRole('dialog', { name: 'Domanda' })

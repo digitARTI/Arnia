@@ -219,8 +219,8 @@ describe('strade nell’interfaccia', () => {
     await user.keyboard('Buongiorno{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Buongiorno'))
     const steps = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
-    expect(steps).toContain('È una domanda?. Ha ricevuto: Buongiorno Ha scelto: Se no.')
-    expect(steps).toContain('Modello. Non eseguito: sta su una strada non scelta.')
+    expect(steps).toContain('È una domanda?. Ha ricevuto: Buongiorno Strada scelta: Se no.')
+    expect(steps).toContain('Modello. Non eseguito: era su una strada non scelta.')
     expect(steps).toContain('Unisci. Ha ricevuto: Buongiorno Ha prodotto: Buongiorno')
   })
 
@@ -235,7 +235,7 @@ describe('strade nell’interfaccia', () => {
     await user.keyboard('Saluti{Enter}')
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione terminata. Nessuna Uscita ha ricevuto un testo: la strada scelta non porta a un modulo Uscita.',
+        'Esecuzione terminata, ma nessuna Uscita ha ricevuto un testo: la strada scelta non arriva a un modulo Uscita.',
       ),
     )
   })

@@ -244,14 +244,14 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     const user = await open(chain(), numbered().chat)
     await user.keyboard('{F10}')
     const first = await stepDialog('Domanda')
-    expect(first.textContent).toContain('Sta per essere eseguito Domanda, Ingresso. Non riceve nulla da altri moduli.')
+    expect(first.textContent).toContain('Sta per partire Domanda, Ingresso. Non riceve nulla da altri moduli.')
     expect(document.activeElement?.textContent).toBe('Esegui questo modulo')
     await user.keyboard('{Enter}')
     await screen.findByRole('dialog', { name: 'Domanda' })
     await user.keyboard('Ciao{Enter}')
 
     const second = await stepDialog('Primo')
-    expect(second.textContent).toContain('Sta per essere eseguito Primo, Modello.')
+    expect(second.textContent).toContain('Sta per partire Primo, Modello.')
     expect(within(second).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Ciao'])
     await user.keyboard('{Enter}')
     const third = await stepDialog('Secondo')
@@ -276,14 +276,14 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     await stepDialog('Secondo')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(status()).toBe('Esecuzione fermata.'))
-    expect(steps().at(-1)).toBe('Ripresa. Per non rifare i moduli già riusciti usa il comando Riprendi l’esecuzione.')
+    expect(steps().at(-1)).toBe('Ripresa. Per non rifare i moduli già riusciti, usa Riprendi l’esecuzione.')
     expect(asked).toEqual(['Ciao'])
 
     await user.keyboard('{Control>}{F5}{/Control}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: R2'))
     expect(asked).toEqual(['Ciao', 'R1'])
     expect(steps()[0]).toBe('Ripresa. Non rifatti, con i risultati dell’esecuzione precedente: Domanda, Primo.')
-    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain('Riprendo senza rifare: Domanda, Primo.')
+    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain('Riprendo. Non rifaccio: Domanda, Primo.')
   })
 
   it('dopo un errore si corregge il modulo e si riprende: il resto non si rifà', async () => {
@@ -311,7 +311,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
   it('senza un’esecuzione precedente non c’è nulla da riprendere, e lo dice', async () => {
     const user = await open(chain(), numbered().chat)
     await user.keyboard('{Control>}{F5}{/Control}')
-    await waitFor(() => expect(status()).toBe('Non c’è nulla da riprendere: nessun modulo riuscito da tenere. Esegui il progetto dall’inizio.'))
+    await waitFor(() => expect(status()).toBe('Niente da riprendere: nessun modulo è riuscito. Esegui il progetto dall’inizio.'))
   })
 
   it('"Esegui da questo modulo" rifà il modulo selezionato e ciò che ne dipende', async () => {
@@ -340,6 +340,6 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     await user.keyboard('{Control>}{Shift>}n{/Shift}{/Control}{Enter}')
     await waitFor(() => expect(status()).toContain('Creato Assistente'))
     await user.keyboard('{Control>}{F5}{/Control}')
-    await waitFor(() => expect(status()).toContain('Non c’è nulla da riprendere'))
+    await waitFor(() => expect(status()).toContain('Niente da riprendere'))
   })
 })

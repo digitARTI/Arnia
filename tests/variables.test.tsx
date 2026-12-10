@@ -306,14 +306,14 @@ describe('variabili e campi nell’interfaccia', () => {
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     await user.keyboard('variabili del{Enter}')
     const dialog = await screen.findByRole('dialog', { name: `Variabili di ${name}` })
-    return within(dialog).getByLabelText('Variabili, una per riga, scritte come nome = valore') as HTMLTextAreaElement
+    return within(dialog).getByLabelText('Variabili, una per riga, nella forma nome = valore') as HTMLTextAreaElement
   }
   const problems = () => within(screen.getByRole('region', { name: 'Problemi' })).queryAllByRole('button').map((b) => b.textContent)
 
   it('il problema dice quale richiamo non corrisponde a nulla; scritta la variabile, sparisce', async () => {
     const user = await open(sorted('{{negozio}}: {{primo.categoria}}'))
     expect(problems()).toEqual([
-      'Componi: nel campo Testo da comporre c’è {{ negozio }}, che non corrisponde a nulla. Controlla le variabili del progetto, i collegamenti in ingresso e i campi della risposta del modulo collegato.',
+      'Componi: nel campo Testo da comporre c’è {{ negozio }}, che non rimanda a nulla. Controlla le variabili del progetto, i collegamenti in ingresso e i campi della risposta del modulo collegato.',
     ])
     const box = await variables(user, 'Smistamento')
     expect(document.activeElement).toBe(box)
@@ -353,7 +353,7 @@ describe('variabili e campi nell’interfaccia', () => {
     await user.keyboard('Ciao{Enter}')
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione interrotta. Modello: il modello non ha risposto con i campi richiesti. Riprova, scegli un modello più capace, oppure chiedi meno campi.',
+        'Esecuzione interrotta. Modello: il modello non ha risposto con i campi richiesti. Riprova, scegli un modello più capace oppure chiedi meno campi.',
       ),
     )
   })

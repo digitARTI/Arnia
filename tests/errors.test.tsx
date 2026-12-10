@@ -318,7 +318,7 @@ describe('errori nell’interfaccia', () => {
   it('dice che riprova, e poi dà la risposta', async () => {
     await start(plain({ retries: 1 }), flaky(1).chat)
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Risposta di remoto'), { timeout: 4000 })
-    expect(log()).toContain(`Non riuscito. ${why} Riprovo: tentativo 2 di 2.`)
+    expect(log()).toContain(`Non riuscito. ${why} Riprovo, tentativo 2 di 2.`)
   })
 
   it('quando si ferma spiega perché e quanti tentativi ha fatto', async () => {
@@ -333,6 +333,6 @@ describe('errori nell’interfaccia', () => {
     )
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Risposta di ollama'))
     expect(log()).toContain(`Non riuscito. ${why} Proseguo sulla strada Se fallisce.`)
-    expect(steps()).toContain(`Modello. Ha ricevuto: Ciao Non riuscito: ${why} Ha scelto: Se fallisce.`)
+    expect(steps()).toContain(`Modello. Ha ricevuto: Ciao Non riuscito: ${why} Strada scelta: Se fallisce.`)
   })
 })

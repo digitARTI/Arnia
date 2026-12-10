@@ -162,7 +162,7 @@ describe('finestra di conversazione', () => {
     const dialog = screen.getByRole('dialog', { name: 'Conversazione con Assistente' })
     const field = within(dialog).getByLabelText('Messaggio')
     expect(document.activeElement).toBe(field)
-    expect(within(dialog).getByText('Nessun messaggio. Scrivi qui sotto e premi Invio.')).toBeTruthy()
+    expect(within(dialog).getByText('Ancora nessun messaggio. Scrivi qui sotto e premi Invio.')).toBeTruthy()
 
     await user.keyboard('Mi chiamo Marta{Enter}')
     await waitFor(() => expect(status()).toBe('Assistente: Risposta 1'))
@@ -206,7 +206,7 @@ describe('finestra di conversazione', () => {
     expect(lines()).toEqual(['Tu: Uno', 'Assistente: Risposta 1'])
 
     await user.click(screen.getByRole('button', { name: 'Nuova conversazione' }))
-    expect(status()).toBe('Nuova conversazione: i messaggi precedenti sono stati dimenticati.')
+    expect(status()).toBe('Nuova conversazione. I messaggi di prima sono dimenticati.')
     expect(lines()).toEqual([])
     await user.click(screen.getByLabelText('Messaggio'))
     await user.keyboard('Due{Enter}')
@@ -241,7 +241,7 @@ describe('finestra di conversazione', () => {
     render(<App lang="it" initial={two} services={services} />)
     await user.keyboard(OPEN)
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(status()).toBe('Per conversare il progetto deve avere un solo modulo Ingresso e almeno un modulo Uscita.')
+    expect(status()).toBe('Per conversare serve un progetto con un solo modulo Ingresso e almeno un modulo Uscita.')
   })
 
   it('se il progetto cambia, la conversazione ricomincia e lo dice', async () => {
@@ -255,7 +255,7 @@ describe('finestra di conversazione', () => {
     await user.keyboard('{F2}')
     await user.keyboard('X{Enter}')
     await user.keyboard(OPEN)
-    expect(status()).toBe('Il progetto è cambiato: la conversazione ricomincia.')
+    expect(status()).toBe('Progetto cambiato: la conversazione ricomincia.')
     expect(lines()).toEqual([])
   })
 })

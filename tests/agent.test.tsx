@@ -285,7 +285,7 @@ describe('modulo Agente nell’interfaccia', () => {
     await start(user)
     const dialog = await screen.findByRole('dialog', { name: 'Agente vuole scrivere un file' })
     expect(document.activeElement?.textContent).toBe(
-      'File nota.txt nella cartella di lavoro, 4 caratteri. Sostituisce il file se esiste già.',
+      'File nota.txt, nella cartella di lavoro, 4 caratteri. Se il file esiste già, viene sostituito.',
     )
     expect(dialog.querySelector('pre')?.textContent).toBe('Ciao')
     expect(state.tools).toEqual([])
@@ -301,9 +301,9 @@ describe('modulo Agente nell’interfaccia', () => {
     expect([...log.querySelectorAll('ol.steps li')].map((li) => li.textContent)).toEqual([
       'Domanda. Ha prodotto: Scrivi una nota',
       'Agente, strumento Scrivi un file. Ha ricevuto: path: nota.txt, content: Ciao Ha prodotto: Written nota.txt (4 characters).',
-      'Agente. Ha ricevuto: Scrivi una nota Ha prodotto: Fatto. Utilizzo: 2 richieste al modello, 118 token inviati, 2 ricevuti (stimati: il servizio non li ha detti). Nessuna spesa: modello sul computer.',
+      'Agente. Ha ricevuto: Scrivi una nota Ha prodotto: Fatto. Utilizzo: 2 richieste al modello, 118 token inviati, 2 ricevuti, stimati perché il servizio non li indica. Nessuna spesa: il modello è sul computer.',
       'Risposta. Ha ricevuto: Fatto.',
-      'Utilizzo dell’esecuzione. Utilizzo: 2 richieste al modello, 118 token inviati, 2 ricevuti (stimati: il servizio non li ha detti). Nessuna spesa: modello sul computer.',
+      'Utilizzo dell’esecuzione. Utilizzo: 2 richieste al modello, 118 token inviati, 2 ricevuti, stimati perché il servizio non li indica. Nessuna spesa: il modello è sul computer.',
     ])
   })
 
@@ -342,7 +342,7 @@ describe('modulo Agente nell’interfaccia', () => {
     await start(user)
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione interrotta. Agente: la cartella di lavoro non è autorizzata su questo computer. Sceglila di nuovo nelle Proprietà.',
+        'Esecuzione interrotta. Agente: la cartella di lavoro non è stata scelta su questo computer. Sceglila di nuovo nelle Proprietà.',
       ),
     )
   })
@@ -369,7 +369,7 @@ describe('modulo Agente nell’interfaccia', () => {
     expect(problems()).toHaveLength(1)
     const field = within(properties).getByLabelText<HTMLInputElement>('Cartella di lavoro (obbligatorio)')
     expect(field.readOnly).toBe(true)
-    await user.click(within(properties).getByRole('button', { name: 'Scegli cartella…' }))
+    await user.click(within(properties).getByRole('button', { name: 'Scegli la cartella' }))
     await waitFor(() => expect(field.value).toBe('D:\\documenti'))
     expect(state.folders).toBe(1)
     expect(problems()).toHaveLength(0)

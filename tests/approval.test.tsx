@@ -222,9 +222,9 @@ describe('Approvazione umana nell’interfaccia', () => {
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Invia: Gentile cliente, buongiorno'))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(steps()).toContain(
-      'Controllo. Ha ricevuto: Gentile cliente Ha prodotto: Gentile cliente, buongiorno Ha scelto: Approvato. Testo corretto dalla persona.',
+      'Controllo. Ha ricevuto: Gentile cliente Ha prodotto: Gentile cliente, buongiorno Strada scelta: Approvato. Testo corretto prima di approvarlo.',
     )
-    expect(steps()).toContain('Scartato. Non eseguito: sta su una strada non scelta.')
+    expect(steps()).toContain('Scartato. Non eseguito: era su una strada non scelta.')
   })
 
   it('il pulsante Approva lascia passare il testo com’è', async () => {
@@ -232,7 +232,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
     await user.click(within(dialog).getByRole('button', { name: 'Approva' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Invia: Gentile cliente'))
-    expect(steps()).toContain('Controllo. Ha ricevuto: Gentile cliente Ha scelto: Approvato.')
+    expect(steps()).toContain('Controllo. Ha ricevuto: Gentile cliente Strada scelta: Approvato.')
   })
 
   it('Esc rifiuta: prosegue la strada "Rifiutato", con il testo com’era', async () => {
@@ -240,7 +240,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
     await user.keyboard(' xxx{Escape}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Scartato: Gentile cliente'))
-    expect(steps()).toContain('Controllo. Ha ricevuto: Gentile cliente Ha scelto: Rifiutato.')
+    expect(steps()).toContain('Controllo. Ha ricevuto: Gentile cliente Strada scelta: Rifiutato.')
   })
 
   it('se correggere non è permesso il testo si legge soltanto', async () => {
@@ -248,7 +248,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
     const box = within(dialog).getByRole('textbox', { name: 'Testo da controllare' }) as HTMLTextAreaElement
     expect(box.readOnly).toBe(true)
-    expect(dialog.textContent).toContain('Controlla questo testo prima che il progetto prosegua.')
+    expect(dialog.textContent).toContain('Controlla questo testo prima che il progetto vada avanti.')
     await user.keyboard('xxx{Control>}{Enter}{/Control}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Invia: Gentile cliente'))
   })

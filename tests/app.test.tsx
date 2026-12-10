@@ -87,7 +87,7 @@ describe('costruire un agente da zero con la tastiera', () => {
   it('aggiunge tre moduli, li collega da solo e porta al campo da correggere', async () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={empty} />)
-    expect(screen.getByText('Il progetto è vuoto. Aggiungi un modulo dalla libreria.')).toBeTruthy()
+    expect(screen.getByText('Il progetto è vuoto. Aggiungi un modulo dalla Libreria.')).toBeTruthy()
 
     // Un progetto vuoto parte con il focus sulla Libreria.
     await user.keyboard('{Enter}')
@@ -146,7 +146,7 @@ describe('comandi sulla struttura', () => {
       'Verso Risposta, ingresso Testo',
     ])
     await user.keyboard('{Enter}')
-    expect(status()).toBe('Collegamento tra Domanda e Modello rimosso.')
+    expect(status()).toBe('Domanda scollegato da Modello.')
     expect(focused()).toBe('Modello. Invia a: Risposta. 1 problema')
     expect(screen.getByRole('button', { name: 'Modello: l’ingresso Richiesta non è collegato.' })).toBeTruthy()
 

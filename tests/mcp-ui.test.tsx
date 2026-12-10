@@ -247,7 +247,7 @@ describe('server MCP nell’interfaccia', () => {
     await screen.findByRole('dialog', { name: 'Server MCP' })
     await user.keyboard('{Enter}{Enter}')
     await user.keyboard('Conti{Tab}no{Enter}')
-    await waitFor(() => expect(status()).toBe('Il comando è vuoto o troppo lungo.'))
+    await waitFor(() => expect(status()).toBe('Il comando è vuoto o troppo lungo. Scrivi la riga che avvia il server.'))
     expect(screen.getByRole('dialog', { name: 'Aggiungi un server: Programma su questo computer' })).toBeTruthy()
   })
 
@@ -292,7 +292,7 @@ describe('server MCP nell’interfaccia', () => {
     expect(state.tools).toEqual([{ name: 'somma', args: { a: 2, b: 3 }, folder: '', server: 'conti' }])
     expect(state.calls[0].tools?.map((t) => t.name)).toEqual(['conti__somma', 'conti__annota'])
     expect(document.activeElement?.textContent).toBe(
-      'Strumento annota del server Conti. Arnia non può sapere che cosa farà: consenti solo se ti fidi del server.',
+      'Strumento annota del server Conti. Arnia non sa che cosa farà: consenti solo se ti fidi di questo server.',
     )
     expect(dialog.querySelector('pre')?.textContent).toBe('{\n  "text": "cinque"\n}')
     expect((await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })).violations.map((v) => v.id)).toEqual([])
@@ -316,7 +316,7 @@ describe('server MCP nell’interfaccia', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Rifiuta' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Va bene.'))
     expect(state.tools).toEqual([])
-    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain('Agente: uso dello strumento annota rifiutato.')
+    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain('Agente: strumento annota rifiutato.')
     expect(state.calls[1].messages.at(-1)).toMatchObject({ role: 'tool', content: 'Error: The user refused to let you use this tool. Do not try again.' })
   })
 
@@ -327,7 +327,7 @@ describe('server MCP nell’interfaccia', () => {
     await start(user)
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione interrotta. Agente: il server conti non è configurato su questo computer. Aggiungilo con il comando Server MCP o toglilo dalle Proprietà.',
+        'Esecuzione interrotta. Agente: il server conti non è configurato su questo computer. Aggiungilo con il comando Server MCP, oppure toglilo dalle Proprietà del modulo.',
       ),
     )
     expect(state.calls).toHaveLength(0)
