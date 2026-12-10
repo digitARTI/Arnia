@@ -368,8 +368,9 @@ export function StepDialog(props: {
         <p>{props.message}</p>
         {props.received.length > 0 && (
           <>
-            <p>{props.receivedTitle}</p>
-            <ul className="step-received">
+            <p id={`${messageId}-received`}>{props.receivedTitle}</p>
+            {/* Si scorre da tastiera: raggiungibile con Tab, con il suo nome. */}
+            <ul className="step-received" tabIndex={0} aria-labelledby={`${messageId}-received`}>
               {props.received.map((text, i) => (
                 <li key={i}>{text}</li>
               ))}

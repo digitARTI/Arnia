@@ -101,6 +101,18 @@ export function SettingsDialog(props: {
         <input type="checkbox" checked={settings.diagram} onChange={(e) => onChange({ diagram: e.target.checked })} />{' '}
         {t('settings.diagram')}
       </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.speakStream}
+          aria-describedby={`${id}-stream-help`}
+          onChange={(e) => onChange({ speakStream: e.target.checked })}
+        />{' '}
+        {t('settings.speakStream')}
+      </label>
+      <p className="help" id={`${id}-stream-help`}>
+        {t('settings.speakStream.help')}
+      </p>
       <div className="dialog-actions">
         <button type="button" onClick={props.onClose}>
           {t('settings.close')}

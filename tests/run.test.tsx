@@ -187,6 +187,41 @@ describe('scegliere servizio e modello', () => {
 })
 
 describe('eseguire un agente', () => {
+  it('con la lettura frase per frase dice ogni frase appena è completa, e alla fine solo il resto', async () => {
+    const user = userEvent.setup()
+    const { services } = fake({
+      chat: async (_call, onDelta) => {
+        // Come un servizio vero: i pezzi arrivano a distanza di qualche istante.
+        const pause = () => new Promise((resolve) => setTimeout(resolve, 60))
+        onDelta('Ciao a ')
+        await pause()
+        onDelta('te. Come ')
+        await pause()
+        onDelta('stai? Bene')
+        await pause()
+        return { text: 'Ciao a te. Come stai? Bene' }
+      },
+    })
+    render(<App lang="it" services={services} settings={{ ...DEFAULT_SETTINGS, speakStream: true }} />)
+    const region = screen.getAllByRole('status').at(-1)!
+    const heard: string[] = []
+    const observer = new MutationObserver(() => {
+      const text = region.textContent?.trim()
+      if (text && text !== heard.at(-1)) heard.push(text)
+    })
+    observer.observe(region, { childList: true, subtree: true, characterData: true })
+    focusItem(0)
+    await user.keyboard('{F5}')
+    await screen.findByRole('dialog', { name: 'Domanda' })
+    await user.keyboard('Ciao{Enter}')
+    await waitFor(() => expect(status()).toMatch(/Bene Fine della risposta di Risposta\.$/))
+    observer.disconnect()
+    expect(heard).toContain('Ciao a te.')
+    expect(heard).toContain('Come stai?')
+    expect(status()).toBe('Bene Fine della risposta di Risposta.')
+    expect(heard.join(' | ')).not.toMatch(/Esecuzione terminata\. Risposta: Ciao a te/)
+  })
+
   it('chiede il testo, avvisa dell’attesa e annuncia la risposta intera alla fine', async () => {
     const user = userEvent.setup()
     const { services, state } = fake()

@@ -46,7 +46,8 @@ describe('zone e navigazione', () => {
       visited.push(zoneOf(document.activeElement))
     }
     expect(visited).toEqual(['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Libreria moduli', 'Struttura', 'Proprietà'])
-    expect(status()).toBe('Zona Proprietà')
+    // Il nome della zona lo legge lo screen reader entrando nella regione: l'app non lo ripete.
+    expect(status()).not.toBe('Zona Proprietà')
     await user.keyboard('{Shift>}{F6}{/Shift}')
     expect(zoneOf(document.activeElement)).toBe('Struttura')
   })

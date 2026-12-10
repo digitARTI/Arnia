@@ -602,3 +602,10 @@ textarea.review { width: 100%; font: inherit; }
 .field-error { color: var(--danger); font-weight: 600; margin: 0.25rem 0 0; }
 .field-error::before { content: '!' / ''; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-inline-end: 0.375rem; border-radius: 50%; background: var(--danger); color: var(--surface); font-size: 0.8125rem; }
 @media (forced-colors: active) { .field-error::before { background: CanvasText; color: Canvas; } }
+
+/* Con lo zoom al 200% o in una finestra bassa, niente scorrimenti dentro gli scorrimenti:
+   la finestra scorre tutta insieme e i suoi pezzi si allungano. */
+@media (max-height: 34rem), (max-width: 40rem) {
+  .chat, .guide, .step-received, [role='dialog'] [role='listbox'] { max-height: none; overflow: visible; }
+  :root[data-ui='visual'] [data-zone='library'] { max-height: none; }
+}

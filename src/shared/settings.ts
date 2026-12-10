@@ -16,6 +16,8 @@ export interface Settings {
    * 'essential': niente movimento né effetti, pensata per gli screen reader. Si cambia senza riavviare.
    */
   ui: 'visual' | 'essential'
+  /** Se la risposta del modello si annuncia frase per frase mentre arriva, invece che tutta alla fine. */
+  speakStream: boolean
   /** Scorciatoie cambiate dalla persona: identificativo del comando e combinazione, per esempio "Mod+Shift+K". */
   shortcuts: Record<string, string>
 }
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   textSize: 'normal',
   ui: 'visual',
+  speakStream: false,
   shortcuts: {},
 }
 
@@ -46,6 +49,7 @@ export function mergeSettings(base: Settings, input: unknown): Settings {
   if (oneOf(raw.theme, ['system', 'light', 'dark'] as const)) next.theme = raw.theme
   if (oneOf(raw.textSize, ['normal', 'large', 'larger'] as const)) next.textSize = raw.textSize
   if (oneOf(raw.ui, ['visual', 'essential'] as const)) next.ui = raw.ui
+  if (typeof raw.speakStream === 'boolean') next.speakStream = raw.speakStream
   if (typeof raw.shortcuts === 'object' && raw.shortcuts !== null) {
     // L'elenco ricevuto sostituisce quello di prima: così una scorciatoia si può anche ripristinare.
     next.shortcuts = {}

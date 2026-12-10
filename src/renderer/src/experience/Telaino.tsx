@@ -145,7 +145,7 @@ export function Telaino(props: {
   const viewBox = `0 0 ${width.toFixed(0)} ${height.toFixed(0)}`
 
   return (
-    <figure className="telaino" data-status={run.status}>
+    <figure className="telaino" data-status={run.status} data-motion={props.motion ? "on" : "off"}>
       <div
         className="telaino-stage"
         ref={stage}

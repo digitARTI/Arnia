@@ -691,6 +691,23 @@ export function App(props: {
       return next
     }
     const final = { has: false, name: '', text: '' }
+    // La lettura frase per frase: ciò che è arrivato ma non è ancora una frase intera.
+    // Le frasi complete arrivate nello stesso momento si dicono insieme, così nessuna si perde;
+    // Ferma o la fine della risposta cancellano ciò che non è ancora stato detto.
+    const stream = {
+      on: settings.speakStream && !mode.answers && message === undefined,
+      pending: '',
+      ready: '',
+      spoke: false,
+      timer: 0 as ReturnType<typeof setTimeout> | 0,
+      cancel() {
+        if (this.timer) clearTimeout(this.timer)
+        this.timer = 0
+        const unsaid = this.ready
+        this.ready = ''
+        return unsaid
+      },
+    }
     let warnedLocal = false
     setRunning(true)
     setResult('')
@@ -937,8 +954,19 @@ export function App(props: {
               announce(t('tool.failed', { name, message: event.result.replace(/^Error: /, '') }))
             }
           } else if (event.type === 'delta') {
-            // Il testo compare mentre arriva, ma viene annunciato solo per intero alla fine.
+            // Il testo compare mentre arriva. Di solito si annuncia per intero alla fine;
+            // con la lettura frase per frase si dice ogni frase appena è completa.
             setResult((text) => text + event.text)
+            if (stream.on) {
+              stream.pending += event.text
+              const whole = /^[\s\S]*[.!?…:;](?=\s)|^[\s\S]*\n/.exec(stream.pending)
+              if (whole && whole[0].trim()) {
+                stream.ready = `${stream.ready} ${whole[0].trim()}`.trim()
+                stream.pending = stream.pending.slice(whole[0].length)
+                stream.spoke = true
+                stream.timer ||= setTimeout(() => announce(stream.cancel(), false), 0)
+              }
+            }
           } else if (event.type === 'output') {
             Object.assign(final, { has: true, name: moduleOf(event.moduleId)?.name ?? '', text: event.text })
             report.outputs.push(event.text)
@@ -949,15 +977,23 @@ export function App(props: {
               say(final.has ? 'agent' : 'note', final.has ? final.text : t('chat.noAnswer'))
               announce(final.has ? t('chat.reply', { name: snapshot.name, text: final.text }) : t('chat.noAnswer'))
             } else {
-              conclude(final.has ? t('run.done', { name: final.name, text: final.text }) : t(hasOutput ? 'run.doneNoOutput' : 'run.doneEmpty'))
+              conclude(
+                final.has && stream.spoke
+                  ? t('run.doneSpoken', { name: final.name, rest: `${stream.cancel()} ${stream.pending.trim()}`.trim() }).trim()
+                  : final.has
+                    ? t('run.done', { name: final.name, text: final.text })
+                    : t(hasOutput ? 'run.doneNoOutput' : 'run.doneEmpty'),
+              )
             }
             report.outcome = 'done'
           } else if (event.type === 'stopped') {
+            stream.cancel()
             say('note', t('run.stopped'))
             hint()
             conclude(t('run.stopped'))
             report.outcome = 'stopped'
           } else if (event.type === 'error') {
+            stream.cancel()
             say('note', t('run.error', { reason: reason(event) }))
             hint()
             conclude(t('run.error', { reason: reason(event) }), true)
@@ -1090,7 +1126,9 @@ export function App(props: {
       zone.querySelector<HTMLElement>('button, input, textarea, select') ??
       zone
     target.focus()
-    announce(t('announce.zone', { name: t(`zone.${zones[next]}`) }), false)
+    // Il nome della zona lo dice già lo screen reader entrando nella regione: qui resta
+    // solo nella cronologia degli annunci, per non sentirlo due volte.
+    setLog((entries) => [...entries, t('announce.zone', { name: t(`zone.${zones[next]}`) })])
   }
 
   const needsSelection = (kind: DialogKind) => () => {
