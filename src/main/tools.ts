@@ -2,8 +2,12 @@
 // principale: i file solo dentro la cartella di lavoro, il web solo verso indirizzi pubblici.
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { isIP } from 'node:net'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP, type LookupFunction } from 'node:net'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { Readable } from 'node:stream'
+import { readLimited } from '../shared/http'
 
 const MAX_READ_BYTES = 1024 * 1024
 const MAX_TEXT_CHARS = 30_000
@@ -27,7 +31,8 @@ export interface ToolContext {
   /** La cartella di lavoro dell'agente, già autorizzata dalla persona. */
   folder?: string
   signal?: AbortSignal
-  fetchFn?: typeof fetch
+  /** Scarica una pagina collegandosi all'indirizzo già controllato. Sostituibile nelle prove. */
+  fetchFn?: (url: URL, init: PinnedInit) => Promise<Response>
   /** Risolve un nome di sito nei suoi indirizzi. Sostituibile nelle prove. */
   resolveHost?: (host: string) => Promise<string[]>
 }
@@ -158,21 +163,100 @@ async function writeOne(ctx: ToolContext, args: Record<string, unknown>): Promis
   return `Written ${shown(root, target)} (${args.content.length} characters).`
 }
 
-/** Vero per gli indirizzi che non sono su Internet: il computer stesso e la rete di casa o d'ufficio. */
+/** Gli otto gruppi di un indirizzo IPv6, oppure null se non lo è. Accetta anche la forma con un IPv4 in coda. */
+function ipv6Groups(address: string): number[] | null {
+  let text = address
+  const tail = text.match(/(\d+\.\d+\.\d+\.\d+)$/)
+  if (tail) {
+    const [a, b, c, d] = tail[1].split('.').map(Number)
+    text = `${text.slice(0, -tail[1].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+  const halves = text.split('::')
+  if (halves.length > 2) return null
+  const head = halves[0] ? halves[0].split(':') : []
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - head.length - rest.length
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null
+  const groups = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill('0'), ...rest].map((g) => parseInt(g, 16))
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null
+}
+
+function privateIpv4(address: string): boolean {
+  const [x, y, z] = address.split('.').map(Number)
+  return (
+    x === 0 ||
+    x === 10 ||
+    x === 127 ||
+    (x === 100 && y >= 64 && y <= 127) || // rete condivisa dei fornitori (100.64.0.0/10)
+    (x === 169 && y === 254) ||
+    (x === 172 && y >= 16 && y <= 31) ||
+    (x === 192 && y === 0 && (z === 0 || z === 2)) || // 192.0.0.0/24 e documentazione
+    (x === 192 && y === 168) ||
+    (x === 198 && (y === 18 || y === 19)) || // prove di rete (198.18.0.0/15)
+    (x === 198 && y === 51 && z === 100) ||
+    (x === 203 && y === 0 && z === 113) ||
+    x >= 224
+  )
+}
+
+/** Vero per gli indirizzi che non sono su Internet: il computer stesso, la rete di casa o d'ufficio, gli intervalli riservati. */
 export function isPrivateAddress(address: string): boolean {
-  const a = address.toLowerCase().replace(/^\[|\]$/g, '')
-  if (isIP(a) === 4) {
-    const [x, y] = a.split('.').map(Number)
-    return x === 0 || x === 10 || x === 127 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || x >= 224
-  }
-  if (isIP(a) === 6) {
-    if (a.startsWith('::ffff:')) return isPrivateAddress(a.slice(7))
-    return a === '::' || a === '::1' || a.startsWith('fc') || a.startsWith('fd') || /^fe[89ab]/.test(a)
-  }
-  return true
+  const a = address.toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '')
+  if (isIP(a) === 4) return privateIpv4(a)
+  if (isIP(a) !== 6) return true
+  const g = ipv6Groups(a)
+  if (!g) return true
+  const v4 = `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`
+  // ::ffff:a.b.c.d porta a un indirizzo IPv4: vale la regola di quello.
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return privateIpv4(v4)
+  // ::/96 (compreso :: e ::1, e gli IPv4 "compatibili") e 64:ff9b::/96 (traduzione verso IPv4) non si usano.
+  if (g.slice(0, 6).every((x) => x === 0)) return true
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return true
+  // fc00::/7 locali, fe80::/10 e fec0::/10 di collegamento e di sito, ff00::/8 multicast.
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) >= 0xfe80 || (g[0] & 0xff00) === 0xff00
 }
 
 const systemLookup = async (host: string): Promise<string[]> => (await dnsLookup(host, { all: true })).map((r) => r.address)
+
+export interface PinnedInit {
+  /** L'indirizzo, già controllato, a cui collegarsi. */
+  address: string
+  headers: Record<string, string>
+  signal?: AbortSignal
+}
+
+/**
+ * Scarica un indirizzo collegandosi a `address` invece di chiedere di nuovo il nome al DNS: così il sito
+ * non può rispondere con un indirizzo pubblico al controllo e con uno locale al collegamento (DNS rebinding).
+ * Per https il certificato si controlla sempre sul nome del sito.
+ */
+export function pinnedFetch(url: URL, init: PinnedInit): Promise<Response> {
+  return new Promise<Response>((resolvePage, reject) => {
+    const family = isIP(init.address)
+    if (!family) return reject(new Error('Not an address.'))
+    const lookup = ((_host: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) => {
+      if (options?.all) callback(null, [{ address: init.address, family }])
+      else callback(null, init.address, family)
+    }) as unknown as LookupFunction
+    const send = url.protocol === 'https:' ? httpsRequest : httpRequest
+    const request = send(url, { method: 'GET', headers: { ...init.headers, 'Accept-Encoding': 'identity' }, signal: init.signal, lookup }, (incoming) => {
+      const status = incoming.statusCode ?? 0
+      if (status < 200 || status > 599) {
+        incoming.destroy()
+        return reject(new Error(`Unexpected status ${status}.`))
+      }
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(incoming.headers)) {
+        for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, String(one))
+      }
+      const empty = status === 204 || status === 205 || status === 304
+      if (empty) incoming.resume()
+      resolvePage(new Response(empty ? null : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>), { status, headers }))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+}
 
 const BLOCK = /<(script|style|noscript|svg|head)\b/gi
 
@@ -237,7 +321,7 @@ export function pageText(html: string): string {
 }
 
 async function fetchUrl(ctx: ToolContext, args: Record<string, unknown>): Promise<string> {
-  const fetchFn = ctx.fetchFn ?? fetch
+  const fetchFn = ctx.fetchFn ?? pinnedFetch
   const resolveHost = ctx.resolveHost ?? systemLookup
   let url: URL
   try {
@@ -262,21 +346,31 @@ async function fetchUrl(ctx: ToolContext, args: Record<string, unknown>): Promis
     }
     let response: Response
     try {
-      response = await fetchFn(url, { redirect: 'manual', signal, headers: { Accept: 'text/html,text/plain,*/*;q=0.5' } })
+      // Il collegamento va al primo indirizzo controllato: il nome non si risolve una seconda volta.
+      response = await fetchFn(url, { address: addresses[0], signal, headers: { Accept: 'text/html,text/plain,*/*;q=0.5' } })
     } catch (error) {
       if (ctx.signal?.aborted) throw error
       throw new ToolError('web', `The site did not answer: ${url.hostname}`)
     }
     const location = response.headers.get('location')
     if (response.status >= 300 && response.status < 400 && location) {
+      void response.body?.cancel().catch(() => {})
       url = new URL(location, url)
       continue
     }
-    if (!response.ok) throw new ToolError('web', `The site answered with error ${response.status}.`)
+    const drop = () => void response.body?.cancel().catch(() => {})
+    if (!response.ok) {
+      drop()
+      throw new ToolError('web', `The site answered with error ${response.status}.`)
+    }
     const type = response.headers.get('content-type') ?? ''
-    if (type && !/text\/|json|xml/.test(type)) throw new ToolError('not-text', `The address is not a text page (${type}).`)
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    const body = new TextDecoder().decode(bytes.subarray(0, MAX_PAGE_BYTES))
+    if (type && !/text\/|json|xml/.test(type)) {
+      drop()
+      throw new ToolError('not-text', `The address is not a text page (${type}).`)
+    }
+    // Si legge al massimo MAX_PAGE_BYTES: una pagina senza fine non riempie la memoria.
+    const { bytes } = await readLimited(response, MAX_PAGE_BYTES)
+    const body = new TextDecoder().decode(bytes)
     return clip(/html/.test(type) || /^\s*<(!doctype|html)/i.test(body) ? pageText(body) : body, 20_000) || 'The page has no text.'
   }
   throw new ToolError('web', 'Too many redirects.')

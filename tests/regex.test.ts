@@ -3,7 +3,7 @@
 import { pageText } from '../src/main/tools'
 import { fill, references } from '../src/shared/variables'
 
-const fast = (work: () => unknown, ms = 300): number => {
+const fast = (work: () => unknown): number => {
   const start = performance.now()
   work()
   return performance.now() - start
