@@ -1,0 +1,110 @@
+# Pacchetti per Windows e macOS a ogni tag v*: prima tutte le prove, poi i pacchetti,
+# poi una release in bozza con i file e le loro impronte SHA-256. La pubblica una persona.
+# Niente aggiornamenti automatici: l'app non controlla da sola se ci sono versioni nuove.
+name: Pacchetti
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pacchetti-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+  ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+  # Nessuna firma da sviluppatore registrato (decisione 4.8): sul Mac basta la firma ad-hoc.
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  prove:
+    uses: ./.github/workflows/prove.yml
+
+  pacchetti:
+    name: Pacchetto ${{ matrix.nome }}
+    needs: prove
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            nome: macOS
+            comando: pacchetto:mac
+            # macos-latest ha processori Apple: si prova la versione arm64.
+            eseguibile: dist/mac-arm64/Arnia.app/Contents/MacOS/Arnia
+            file: |
+              dist/*.dmg
+              dist/*.zip
+          - os: windows-latest
+            nome: Windows
+            comando: pacchetto:win
+            eseguibile: dist/win-unpacked/Arnia.exe
+            file: dist/*.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Il tag corrisponde alla versione in package.json
+        shell: bash
+        run: |
+          versione="v$(node -p "require('./package.json').version")"
+          if [ "$versione" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Il tag $GITHUB_REF_NAME non corrisponde alla versione $versione di package.json"
+            exit 1
+          fi
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/electron
+            .cache/electron-builder
+          key: pacchetti-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: pacchetti-${{ runner.os }}-
+      - run: npm ci
+      - run: npm run build
+      - run: npm run ${{ matrix.comando }} -- --publish never
+      - name: Il pacchetto si avvia
+        shell: bash
+        run: ARNIA_PACCHETTO="$PWD/${{ matrix.eseguibile }}" npx playwright test e2e/pacchetto.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pacchetti-${{ matrix.nome }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Release in bozza
+    needs: pacchetti
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pacchetti-*
+          path: pacchetti
+          merge-multiple: true
+      - name: Impronte SHA-256
+        working-directory: pacchetti
+        run: |
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Crea la release in bozza
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" pacchetti/* \
+            --draft \
+            --verify-tag \
+            --title "Arnia $GITHUB_REF_NAME" \
+            --notes "Pacchetti non firmati da uno sviluppatore registrato. Come installarli con lo screen reader: docs/installazione.md. Controlla l'impronta del file scaricato con SHA256SUMS.txt."

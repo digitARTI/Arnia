@@ -2,6 +2,11 @@ node_modules/
 out/
 dist/
 *.log
+coverage/
+test-results/
+playwright-report/
+.cache/
+tools/lint/node_modules/
 
 # Screenshot e prove locali
 .playwright-mcp/

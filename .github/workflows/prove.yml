@@ -1,27 +1,94 @@
-# Controllo dei tipi, prove automatiche e compilazione a ogni modifica.
+# Controlli a ogni modifica: un giro veloce su Linux (tipi, lint, copertura, dipendenze)
+# e le prove complete, unitarie ed end-to-end, su Windows, macOS e Linux.
 name: Prove
 
 on:
   push:
+    branches: [main]
   pull_request:
+  # Riusato da release.yml prima di costruire i pacchetti.
+  workflow_call:
 
 permissions:
   contents: read
 
+# Una nuova modifica sullo stesso ramo annulla il giro precedente.
+concurrency:
+  group: prove-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Il binario di Electron fuori da node_modules, così la cache sopravvive a npm ci.
+  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+
 jobs:
+  veloce:
+    name: Tipi, lint, copertura e dipendenze
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Qui non si avvia l'app: niente download di Electron.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/lint/package-lock.json
+      - run: npm ci
+      - run: npm run lint:prepara
+      - run: npm run typecheck
+      # Per ora il lint è solo un avviso: gli errori sono elencati in docs/rapporto-qualita.md.
+      - name: Lint (solo avviso)
+        run: |
+          npm run lint || echo "::warning title=Lint::ESLint ha trovato errori. Per ora non bloccano, vedi docs/rapporto-qualita.md"
+      - run: npm run coverage
+      - name: Dipendenze dell'app senza vulnerabilità note
+        run: npm audit --omit=dev
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: copertura
+          path: coverage/
+          retention-days: 14
+
   prove:
+    name: Prove su ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # Il job macOS è rimasto una volta appeso in attesa di un runner: meglio fallire e rilanciarlo.
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci
-      - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Prove end-to-end
+        if: runner.os != 'Linux'
+        run: npm run e2e
+      - name: Prove end-to-end (schermo virtuale)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.os }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
