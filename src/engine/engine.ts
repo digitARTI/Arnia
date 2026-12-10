@@ -203,7 +203,8 @@ export class Engine {
       if (!this.conversations.has(message.conversationId)) this.conversations.set(message.conversationId, new Map())
       memory = memoryOf(this.conversations.get(message.conversationId)!)
     }
-    void this.execute(runId, run, project, message, plan, memory)
+    // Prima la risposta a run.start, poi gli eventi: si comincia al giro successivo.
+    setImmediate(() => void this.execute(runId, run, project, message, plan, memory))
     return { ok: true, kept: plan?.done ?? [] }
   }
 
