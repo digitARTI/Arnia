@@ -102,6 +102,12 @@ export function Telaino(props: {
     const from = edges.find((e) => e.to === run.current && run.cells[e.from] === 'done')
     if (from) setFlight((f) => ({ d: from.d, key: (f?.key ?? 0) + 1 }))
   }, [run.current, run.cells, edges, props.motion])
+  // Finito il volo l'ape se ne va davvero: niente ali che battono per sempre.
+  useEffect(() => {
+    if (!flight) return
+    const timer = setTimeout(() => setFlight(null), 1300)
+    return () => clearTimeout(timer)
+  }, [flight])
 
   // Parallasse: il telaino si inclina appena verso il puntatore. Un aggiornamento per fotogramma.
   const stage = useRef<HTMLDivElement>(null)
@@ -162,7 +168,6 @@ export function Telaino(props: {
             {edges.map((e, i) => (
               <g key={i} className={`telaino-trail${run.cells[e.from] === 'done' ? ' is-walked' : ''}`}>
                 <path className="diagram-edge" d={e.d} />
-                <path className="telaino-chevron" d="M -6 -6 L 4 0 L -6 6" transform={`translate(${e.hx.toFixed(1)} ${e.hy.toFixed(1)}) rotate(${e.angle.toFixed(1)})`} />
               </g>
             ))}
             {cells.map((c) => {
@@ -196,6 +201,17 @@ export function Telaino(props: {
                 </g>
               )
             })}
+            {/* Le frecce stanno sopra le celle, su un tondo di cera: si legge da dove a dove va il flusso. */}
+            {edges.map((e, i) => (
+              <g
+                key={`v${i}`}
+                className={`telaino-way${run.cells[e.from] === 'done' ? ' is-walked' : ''}`}
+                transform={`translate(${e.hx.toFixed(1)} ${e.hy.toFixed(1)}) rotate(${e.angle.toFixed(1)})`}
+              >
+                <circle className="telaino-knot" r="13" />
+                <path className="telaino-chevron" d="M -6.5 -6.5 L 7 0 L -6.5 6.5 L -2.5 0 Z" />
+              </g>
+            ))}
           </svg>
           {props.motion && flight && (
             <svg className="telaino-layer telaino-air" viewBox={viewBox} aria-hidden="true" focusable="false">

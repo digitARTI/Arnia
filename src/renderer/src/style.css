@@ -66,7 +66,7 @@
   --shell-2: #2a4a39;
   --shell-fg: #f4eed9;
   --shell-muted: #c3d3c5;
-  --shell-line: #5f8169;
+  --shell-line: #7a9c84;
 
   --ground: #e6ece3;
   --surface: #f9fbf7;
@@ -96,15 +96,16 @@
   --stage-light: #fff6dc;
 
   /* Il polline: un colore per famiglia di moduli, con il testo che ci sta sopra. */
-  --pollen-words: #e07b24;
-  --pollen-words-ink: #23190f;
-  --pollen-guide: #e0bd36;
+  /* Nessun polline somiglia al miele: il miele dice soltanto "sta lavorando" e "selezionato". */
+  --pollen-words: #b04a2e;
+  --pollen-words-ink: #ffffff;
+  --pollen-guide: #b9c46a;
   --pollen-guide-ink: #23190f;
-  --pollen-mind: #c98a2c;
-  --pollen-mind-ink: #23190f;
-  --pollen-knowledge: #557696;
+  --pollen-mind: #9c3f66;
+  --pollen-mind-ink: #ffffff;
+  --pollen-knowledge: #4a6a8a;
   --pollen-knowledge-ink: #ffffff;
-  --pollen-paths: #6f8f32;
+  --pollen-paths: #55702a;
   --pollen-paths-ink: #ffffff;
   --pollen-guard: #6b4c9a;
   --pollen-guard-ink: #ffffff;
@@ -128,7 +129,7 @@
     --shell-2: #163024;
     --shell-fg: #f2e8cc;
     --shell-muted: #b2c3b4;
-    --shell-line: #3f5f4a;
+    --shell-line: #5f8a6c;
     --ground: #15120d;
     --surface: #201b14;
     --surface-2: #2a231a;
@@ -162,7 +163,7 @@
   --shell-2: #163024;
   --shell-fg: #f2e8cc;
   --shell-muted: #b2c3b4;
-  --shell-line: #3f5f4a;
+  --shell-line: #5f8a6c;
   --ground: #15120d;
   --surface: #201b14;
   --surface-2: #2a231a;
@@ -257,7 +258,7 @@ kbd { font-family: var(--font-mono); font-size: 0.8125rem; }
 .bar-primary { background: var(--honey); border-color: var(--honey); color: var(--on-honey); min-width: 11.5rem; justify-content: center; }
 /* Esegui e Ferma si danno il cambio nello stesso posto, larghi uguali: la barra non si muove. */
 .bar-primary:hover { background: var(--honey); border-color: var(--shell-fg); }
-.bar-primary .bar-keys { color: var(--on-honey); opacity: 0.75; }
+.bar-primary .bar-keys { color: var(--on-honey); }
 .icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .icon .icon-fill { fill: currentColor; stroke: none; }
 
@@ -287,7 +288,7 @@ section[data-current] > h2::before { background: var(--honey); }
   :root[data-ui='visual'] .zones {
     flex: 1; min-height: 0;
     grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr) minmax(17rem, 22rem);
-    grid-template-rows: auto minmax(0, 1fr) minmax(10rem, 28%);
+    grid-template-rows: minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(10rem, 26%);
     grid-template-areas:
       'library diagram properties'
       'structure diagram properties'
@@ -300,7 +301,7 @@ section[data-current] > h2::before { background: var(--honey); }
       'structure log problems';
   }
   :root[data-ui='visual'] .zones > section { overflow: auto; }
-  :root[data-ui='visual'] [data-zone='library'] { grid-area: library; max-height: 24rem; }
+  :root[data-ui='visual'] [data-zone='library'] { grid-area: library; }
   :root[data-ui='visual'] [data-zone='structure'] { grid-area: structure; }
   :root[data-ui='visual'] [data-zone='properties'] { grid-area: properties; }
   :root[data-ui='visual'] [data-zone='problems'] { grid-area: problems; }
@@ -341,19 +342,12 @@ section[data-current] > h2::before { background: var(--honey); }
   border: 1.5px solid transparent; cursor: default;
 }
 [role='option'] small { display: block; color: var(--ink-muted); }
-[role='option'] > span:not(.hex), .tree-text { min-width: 0; overflow-wrap: anywhere; }
+[role='option'] > span, .tree-text { min-width: 0; overflow-wrap: anywhere; }
 [role='option']:hover, .tree-label:hover { background: var(--surface-2); }
 [aria-selected='true'] > .tree-label, [role='option'][aria-selected='true'] {
   background: var(--honey-soft); border-color: var(--honey-ink);
 }
 
-/* La cella esagonale, in piccolo. */
-.hex {
-  flex: none; display: inline-block; width: 1rem; height: 1.125rem; margin-top: 0.1875rem;
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  background: var(--pollen, var(--line));
-}
-.hex-large { width: 1.5rem; height: 1.7rem; }
 /* Lo stesso esagono accanto ai moduli della Libreria e della Struttura, disegnato dal foglio di
    stile: non entra nel testo e gli screen reader non lo leggono. */
 [role='option'][data-pollen] { display: grid; grid-template-columns: 1rem 1fr; column-gap: 0.625rem; }
@@ -477,7 +471,7 @@ button:disabled { cursor: default; opacity: 0.65; }
 .telaino-wax path { fill: none; stroke: var(--wax-line); stroke-width: 2; }
 .telaino-cells { transform: translateZ(22px); }
 .telaino-air { transform: translateZ(48px); pointer-events: none; }
-.telaino-trail .diagram-edge { stroke: var(--frame-dark); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; }
+.telaino-trail .diagram-edge { stroke: var(--ink-muted); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; }
 .telaino-trail.is-walked .diagram-edge { stroke: var(--honey-ink); stroke-dasharray: none; stroke-width: 4; }
 .telaino-chevron { fill: none; stroke: var(--frame-dark); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .telaino-trail.is-walked .telaino-chevron { stroke: var(--honey-ink); }
@@ -496,7 +490,13 @@ button:disabled { cursor: default; opacity: 0.65; }
 .telaino-cell.run-done .cell-cap { opacity: 0.88; }
 .telaino-cell.run-done text { fill: #3a2a10; }
 .telaino-cell.run-failed .cell-rim { fill: var(--danger); stroke: var(--danger); stroke-opacity: 1; }
-.telaino-cell.run-skipped { opacity: 0.5; }
+.telaino-cell.run-skipped .cell-fill, .telaino-cell.run-skipped .cell-rim { opacity: 0.45; }
+.telaino-cell.run-skipped .cell-rim { stroke-dasharray: 6 5; stroke-opacity: 1; }
+/* La cella che lavora non si riconosce solo dal miele: ha anche un bordo scuro e spesso. */
+.telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: var(--ink); stroke-opacity: 1; stroke-width: 5; }
+.telaino-knot { fill: var(--surface); stroke: var(--frame-dark); stroke-width: 2; }
+.telaino-way .telaino-chevron { fill: var(--ink); stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.telaino-way.is-walked .telaino-knot { fill: var(--honey-soft); stroke: var(--honey-ink); }
 .bee-body { fill: #23190f; }
 .bee-stripe { stroke: #f2a81d; stroke-width: 2.4; fill: none; }
 .bee-wing { fill: #ffffff; fill-opacity: 0.85; stroke: #23190f; stroke-opacity: 0.25; }
@@ -504,6 +504,7 @@ button:disabled { cursor: default; opacity: 0.65; }
   position: absolute; inset-inline: 1rem; bottom: 0.5rem; margin: 0;
   padding: 0.4375rem 0.75rem; border-radius: var(--radius-small);
   background: rgb(35 25 15 / 86%); color: #f8eed4; font-weight: 600;
+  border: 1px solid var(--line);
 }
 
 /* ---------- Finestre ---------- */
@@ -533,7 +534,7 @@ button:disabled { cursor: default; opacity: 0.65; }
 }
 .chat { list-style: none; margin: 0 0 0.75rem; padding: 0; max-height: 40vh; overflow: auto; border: 1.5px solid var(--line); border-radius: var(--radius-small); }
 .chat article { padding: 0.5rem 0.625rem; white-space: pre-wrap; border-inline-start: 3px solid transparent; }
-.chat article[tabindex='0'] { border-inline-start-color: var(--line-strong, var(--line)); }
+.chat article[tabindex='0'] { border-inline-start-color: var(--line); }
 .chat article:focus-visible { background: var(--honey-soft); border-inline-start-color: var(--honey-ink); }
 .chat-note { color: var(--ink-muted); }
 textarea.review { width: 100%; font: inherit; }
@@ -548,28 +549,23 @@ textarea.review { width: 100%; font: inherit; }
   :root[data-ui='visual'] [role='option'], :root[data-ui='visual'] .tree-label {
     transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
   }
-  :root[data-ui='visual'] .hex { transition: rotate 240ms var(--ease), scale 240ms var(--ease); }
-  :root[data-ui='visual'] [role='option']:hover .hex,
-  :root[data-ui='visual'] [aria-selected='true'] > .tree-label .hex,
-  :root[data-ui='visual'] [role='option'][aria-selected='true'] .hex { rotate: 30deg; scale: 1.15; }
   :root[data-ui='visual'] .bar-button { transition: background-color 160ms var(--ease), border-color 160ms var(--ease); }
-  :root[data-ui='visual'] .bar-primary.is-running { animation: pulse 1.6s var(--ease) infinite; }
+  :root[data-ui='visual'] .bar-primary.is-running { animation: pulse 1.6s var(--ease) 2; }
   :root[data-ui='visual'] .steps li, :root[data-ui='visual'] .log li { animation: step-in 260ms var(--ease) both; }
   :root[data-ui='visual'] .steps li[data-stamp]::after { animation: stamp 340ms 120ms var(--ease) both; }
   :root[data-ui='visual'] .telaino-frame { transition: transform 600ms var(--ease); }
   :root[data-ui='visual'] .telaino-cell .cell-fill { transition: fill 240ms var(--ease); }
   :root[data-ui='visual'] .telaino-cell .cell-cap { transition: opacity 320ms var(--ease); }
-  :root[data-ui='visual'] .telaino-cell.run-running .cell-fill { animation: glow 1.4s ease-in-out infinite alternate; }
+  :root[data-ui='visual'] .telaino-cell.run-running .cell-fill { animation: glow 1.4s ease-in-out 2 alternate; }
   :root[data-ui='visual'] .telaino-trail .diagram-edge { transition: stroke 300ms var(--ease); }
   :root[data-ui='visual'] .backdrop { animation: fade 180ms var(--ease) both; }
   :root[data-ui='visual'] [role='dialog'] { animation: rise 220ms var(--ease) both; }
-  :root[data-ui='visual'] .bee-wing { animation: buzz 90ms linear infinite alternate; transform-origin: center; transform-box: fill-box; }
+  :root[data-ui='visual'] .bee-wing { animation: buzz 90ms linear 14 alternate; transform-origin: center; transform-box: fill-box; }
 }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--honey-glow); } }
 @keyframes step-in { from { opacity: 0; translate: -10px 0; } }
 @keyframes stamp { from { opacity: 0; scale: 1.6; } }
 @keyframes glow { to { filter: drop-shadow(0 0 18px var(--honey-glow)) brightness(1.06); } }
-@keyframes march { to { stroke-dashoffset: -22; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 10px; scale: 0.985; } }
 @keyframes buzz { to { scale: 1 0.6; } }
@@ -587,10 +583,12 @@ textarea.review { width: 100%; font: inherit; }
 @media (forced-colors: active) {
   section, [role='dialog'], .result, .preview, input, select, textarea, button, .bar-button { border-color: CanvasText; }
   section[data-current] { outline: 3px solid Highlight; box-shadow: none; }
-  section > h2::before, .hex, .mark { forced-color-adjust: none; background: CanvasText; }
+  section > h2::before, section[data-current] > h2::before { forced-color-adjust: none; background: CanvasText; }
+  [role='option']:not([aria-selected='true']), [aria-selected='false'] > .tree-label { border-color: Canvas; }
   [aria-selected='true'] > .tree-label, [role='option'][aria-selected='true'] {
     background: Highlight; color: HighlightText; forced-color-adjust: none;
   }
+  [role='option'][aria-selected='true'] small { color: HighlightText; }
   .app-bar { border-bottom: 2px solid CanvasText; }
   .bar-primary { background: ButtonText; color: ButtonFace; forced-color-adjust: none; }
   .steps li[data-stamp]::after { color: CanvasText; }
@@ -598,6 +596,13 @@ textarea.review { width: 100%; font: inherit; }
   .diagram-node.is-selected rect, .telaino-cell.is-selected .cell-rim { stroke: Highlight; fill: Canvas; }
   .telaino-cell.run-running .cell-fill { fill: Highlight; }
   .telaino-cell .cell-cap { display: none; }
+  .telaino-cell.run-done .cell-fill { stroke: CanvasText; stroke-width: 6; }
+  .telaino-cell.run-failed .cell-rim { fill: Canvas; stroke: CanvasText; stroke-width: 4; stroke-dasharray: 2 4; }
+  .telaino-cell.run-skipped .cell-fill, .telaino-cell.run-skipped .cell-rim { opacity: 1; }
+  .telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: CanvasText; stroke-width: 5; }
+  .telaino-knot, .telaino-way.is-walked .telaino-knot { fill: Canvas; stroke: CanvasText; }
+  .telaino-way .telaino-chevron { fill: CanvasText; stroke: CanvasText; }
+  .telaino-cell.run-done text, .telaino-cell.run-skipped text, .telaino-cell.run-failed text { fill: CanvasText; }
   .diagram-node text, .diagram-node .diagram-type, .diagram-arrow, .telaino-cell text { fill: CanvasText; }
   .telaino-cell.run-running text { fill: HighlightText; }
   .diagram-edge, .telaino-chevron { stroke: CanvasText; }
@@ -611,21 +616,10 @@ textarea.review { width: 100%; font: inherit; }
 .field-error::before { content: '!' / ''; display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-inline-end: 0.375rem; border-radius: 50%; background: var(--danger); color: var(--surface); font-size: 0.8125rem; }
 @media (forced-colors: active) { .field-error::before { background: CanvasText; color: Canvas; } }
 
-/* Con lo zoom al 200% o in una finestra bassa, niente scorrimenti dentro gli scorrimenti:
-   la finestra scorre tutta insieme e i suoi pezzi si allungano. */
+/* Con lo zoom al 200% o in una finestra bassa: niente scorrimenti dentro gli scorrimenti (la
+   finestra scorre tutta insieme) e la barra in alto non resta incollata, perché occuperebbe metà schermo. */
 @media (max-height: 34rem), (max-width: 40rem) {
   .chat, .guide, .step-received, [role='dialog'] [role='listbox'] { max-height: none; overflow: visible; }
-  :root[data-ui='visual'] [data-zone='library'] { max-height: none; }
-}
-
-/* Con lo zoom forte la barra in alto non resta incollata: occuperebbe metà dello schermo. */
-@media (max-height: 34rem), (max-width: 40rem) {
   .app-bar { position: static; }
   .bar-keys { display: none; }
-}
-
-/* Contrasto forzato: nella riga selezionata anche la descrizione prende il colore della selezione. */
-@media (forced-colors: active) {
-  [role='option'][aria-selected='true'], [aria-selected='true'] > .tree-label { background: Highlight; color: HighlightText; forced-color-adjust: none; }
-  [role='option'][aria-selected='true'] small { color: HighlightText; }
 }
