@@ -2,7 +2,8 @@
 // (per esempio dist/mac-arm64/Arnia.app/Contents/MacOS/Arnia o dist/win-unpacked/Arnia.exe).
 // Usa una cartella dei dati temporanea, per non toccare quella vera.
 import { _electron as electron, expect, test } from '@playwright/test'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import { cartellaTemporanea } from './support/arnia'
 
 const eseguibile = process.env.ARNIA_PACCHETTO
@@ -21,6 +22,11 @@ test('il pacchetto si avvia e mostra la Struttura', async () => {
     expect(info.packaged).toBe(true)
     expect(info.userData).toBe(dati)
     await expect(page).toHaveTitle(/Arnia/)
+    // Il motore delle esecuzioni parte come processo a parte e apre il suo archivio (node:sqlite nel pacchetto).
+    await expect
+      .poll(() => app.evaluate(({ app }) => app.getAppMetrics().some((m) => m.type === 'Utility' && (m.serviceName === 'Arnia motore' || m.name === 'Arnia motore'))))
+      .toBe(true)
+    await expect.poll(() => existsSync(join(dati, 'archivio.db'))).toBe(true)
   } finally {
     await app.close()
   }
