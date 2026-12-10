@@ -156,3 +156,52 @@ describe('tempo massimo molto lungo (F6)', () => {
     expect(await runProject(p, h)).toBe('done')
   })
 })
+
+describe('chi usa uno strumento (punto 1)', () => {
+  const agent = (config: Record<string, unknown>): Project => {
+    const p = assistant()
+    const m = p.modules.find((x) => x.type === 'model')!
+    m.type = 'agent'
+    m.config = { profile: 'ollama', model: 'm', ...config }
+    return p
+  }
+  const toolTurns = (): Partial<RunHost> => {
+    let turn = 0
+    return {
+      chat: async () =>
+        turn++ % 2 === 0 ? { text: '', toolCalls: [{ id: 'c', name: 'write_file', arguments: '{"path":"a.txt","content":"x"}' }] } : { text: 'fatto' },
+    }
+  }
+
+  it('la richiesta dice il percorso del modulo che agisce e se sta in un progetto incluso', async () => {
+    const requests: { moduleId: string; path: string[]; inner: boolean; folder: string }[] = []
+    const callTool: RunHost['callTool'] = async (moduleId, request) => {
+      requests.push({ moduleId, path: request.path ?? [], inner: request.inner ?? false, folder: request.folder })
+      return 'ok'
+    }
+    const top = agent({ writeFiles: true, folder: '/lavoro' })
+    await runProject(top, host('ciao', { ...toolTurns(), callTool }).h)
+    expect(requests).toEqual([{ moduleId: 'modello', path: ['modello'], inner: false, folder: '/lavoro' }])
+
+    requests.length = 0
+    await runProject(withLoop({}, {}, agent({ writeFiles: true, folder: '/lavoro' })), host('uno\ndue', { ...toolTurns(), callTool }).h)
+    expect(requests).toEqual([
+      { moduleId: 'ciclo', path: ['ciclo', 'modello'], inner: true, folder: '/lavoro' },
+      { moduleId: 'ciclo', path: ['ciclo', 'modello'], inner: true, folder: '/lavoro' },
+    ])
+  })
+
+  it('anche la Conoscenza dice il percorso del modulo', async () => {
+    const p = assistant()
+    p.modules.push({ id: 'docs', type: 'knowledge', name: 'Documenti', config: { folder: '/docs' } })
+    p.connections.push(link('domanda.text', 'docs.query'))
+    const seen: string[][] = []
+    await runProject(withLoop({}, {}, p), host('uno', {
+      knowledge: async (_id, request) => {
+        seen.push(request.path ?? [])
+        return { text: '', files: 0, used: [], passages: 0, cut: false, tooLarge: [], tooLargeCount: 0, notText: [], notTextCount: 0, truncated: false }
+      },
+    }).h)
+    expect(seen).toEqual([['ciclo', 'docs']])
+  })
+})

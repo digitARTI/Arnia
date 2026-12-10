@@ -119,6 +119,14 @@ export interface ToolRequest {
   folder: string
   /** Per uno strumento di un server MCP: il codice del server. */
   server?: string
+  /**
+   * Il modulo che agisce davvero: il suo codice, preceduto da quelli dei moduli esterni se sta in un progetto incluso.
+   * I permessi si leggono dalla configurazione di questo modulo, mai da quella del modulo esterno.
+   */
+  /** Il motore lo mette sempre; manca solo nelle richieste che l'interfaccia compone da sé (Conoscenza). */
+  path?: string[]
+  /** Vero se il modulo che agisce sta in un progetto incluso (Sotto-agente o Per ogni elemento). */
+  inner?: boolean
 }
 
 /** Uno strumento offerto da un server MCP. */
@@ -392,9 +400,14 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           set: (key, messages) => host.memory!.set(`${outerId}/${prefix}/${key}`, messages),
         },
         // Gli strumenti di un progetto incluso agiscono a nome del modulo esterno.
-        callTool: host.callTool ? (_innerId, request, signal) => host.callTool!(outerId, request, signal) : undefined,
+        // Il percorso dice quale modulo interno agisce: i permessi si leggono dalla sua configurazione.
+        callTool: host.callTool
+          ? (_innerId, request, signal) => host.callTool!(outerId, { ...request, path: [outerId, ...(request.path ?? [_innerId])], inner: true }, signal)
+          : undefined,
         serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
-        knowledge: host.knowledge ? (_innerId, request, signal) => host.knowledge!(outerId, request, signal) : undefined,
+        knowledge: host.knowledge
+          ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])] }, signal)
+          : undefined,
         // Un'approvazione chiesta da un progetto incluso arriva alla stessa persona, a nome del modulo esterno.
         review: host.review
           ? (innerId, request, signal) =>
@@ -545,7 +558,9 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
                 try {
                   reply = await host.callTool(
                     module.id,
-                    far ? { name: far.name, args, folder: '', server: far.server } : { name: call.name, args, folder: text(module.config.folder) },
+                    far
+                      ? { name: far.name, args, folder: '', server: far.server, path: [module.id], inner: false }
+                      : { name: call.name, args, folder: text(module.config.folder), path: [module.id], inner: false },
                     controller.signal,
                   )
                   ok = true
@@ -579,7 +594,11 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           if (!host.knowledge) throw new Error('Documents cannot be read here.')
           const mode = module.config.mode === 'all' ? 'all' : 'search'
           const maxChars = typeof module.config.maxChars === 'number' && module.config.maxChars >= 200 ? module.config.maxChars : 6000
-          const { text: found, ...counts } = await host.knowledge(module.id, { folder: text(module.config.folder), query, mode, maxChars }, controller.signal)
+          const { text: found, ...counts } = await host.knowledge(
+            module.id,
+            { folder: text(module.config.folder), query, mode, maxChars, path: [module.id] },
+            controller.signal,
+          )
           if (controller.signal.aborted) return ended()
           values.set(`${module.id}.text`, found)
           host.emit({ type: 'step', moduleId: module.id, received: [query], produced: found, knowledge: { ...counts, mode, maxChars } })

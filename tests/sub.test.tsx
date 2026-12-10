@@ -144,7 +144,7 @@ describe('Sotto-agente', () => {
       },
     })
     expect(r.output).toBe('Letto.')
-    expect(asked).toEqual([['sub', { name: 'read_file', args: { path: 'a.txt' }, folder: 'C:\\x' }]])
+    expect(asked).toEqual([['sub', { name: 'read_file', args: { path: 'a.txt' }, folder: 'C:\\x', path: ['sub', 'agente'], inner: true }]])
     expect(r.events.find((e) => e.type === 'tool')).toMatchObject({ moduleId: 'sub', via: 'Agente', ok: true })
   })
 

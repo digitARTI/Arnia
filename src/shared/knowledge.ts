@@ -9,6 +9,8 @@ export interface KnowledgeRequest {
   mode: 'search' | 'all'
   /** Quanto testo passare al massimo, in caratteri. */
   maxChars: number
+  /** Il modulo Conoscenza che chiede, preceduto dai moduli esterni se sta in un progetto incluso. */
+  path?: string[]
 }
 
 export interface KnowledgeResult {
