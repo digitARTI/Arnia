@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { annuncio, apriProgetto, avviaArnia, cartellaTemporanea, finestreDiSistema, MOD, progettoDiProva } from './support/arnia'
+import { annuncio, apriProgetto, avviaArnia, cartellaTemporanea, finestreDiSistema, MOD, progettoDiProva, scorciatoia } from './support/arnia'
 
 test('dopo un arresto improvviso le modifiche non salvate si recuperano', async () => {
   const dati = cartellaTemporanea()
@@ -12,7 +12,7 @@ test('dopo un arresto improvviso le modifiche non salvate si recuperano', async 
   await apriProgetto(primo, file)
   const tree = primo.page.getByRole('tree')
   await tree.getByRole('treeitem', { name: /^Modello\./ }).focus()
-  await primo.page.keyboard.press(`${MOD}+D`)
+  await scorciatoia(primo, `${MOD}+D`)
   await expect(annuncio(primo.page)).toContainText('duplicato come Modello 2')
   await expect(primo.page).toHaveTitle(/^•/)
   // La bozza viene scritta poco dopo la modifica.
@@ -27,7 +27,7 @@ test('dopo un arresto improvviso le modifiche non salvate si recuperano', async 
     await expect(secondo.page).toHaveTitle(/^•/)
     // Salvato, la bozza sparisce.
     await finestreDiSistema(secondo.app, { salva: file })
-    await secondo.page.keyboard.press(`${MOD}+S`)
+    await scorciatoia(secondo, `${MOD}+S`)
     await expect(secondo.page).not.toHaveTitle(/^•/)
     await expect.poll(() => existsSync(join(dati, 'bozza.json'))).toBe(false)
   } finally {

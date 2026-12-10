@@ -2,7 +2,7 @@
 // qui si calcolano gli stili, quindi si può controllare anche il contrasto dei colori.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { aggiungiServizio, apriProgetto, avviaArnia, chiudiArnia, esegui, FINE, annuncio, MOD, progettoDiProva, type Arnia } from './support/arnia'
+import { aggiungiServizio, apriProgetto, avviaArnia, chiudiArnia, esegui, FINE, annuncio, MOD, progettoDiProva, type Arnia, scorciatoia } from './support/arnia'
 import { avviaFintoModello, type FintoModello } from './support/finto-modello'
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
@@ -50,12 +50,12 @@ for (const tema of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: tema })
     await controlla(page, 'schermata principale')
 
-    await page.keyboard.press(`${MOD}+Shift+N`)
+    await scorciatoia(arnia, `${MOD}+Shift+N`)
     await expect(page.getByRole('dialog', { name: 'Da quale template vuoi partire?' })).toBeVisible()
     await controlla(page, 'scelta del template')
     await page.keyboard.press('Escape')
 
-    await page.keyboard.press(`${MOD}+Comma`)
+    await scorciatoia(arnia, `${MOD}+Comma`)
     await expect(page.getByRole('dialog', { name: 'Impostazioni' })).toBeVisible()
     await controlla(page, 'Impostazioni')
     await page.keyboard.press('Escape')

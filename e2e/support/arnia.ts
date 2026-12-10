@@ -7,11 +7,51 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { accelerator, COMMANDS, keysOf, menuOwnsKeys, type CommandId } from '../../src/shared/commands'
 
 export const ROOT = resolve(__dirname, '../..')
 
 /** Ctrl su Windows e Linux, Cmd sul Mac: l'app accetta entrambi, ma sul Mac il menu usa Cmd. */
 export const MOD = 'ControlOrMeta'
+
+/** Il comando che sul Mac riceve il menu nativo per questi tasti (scritti come per page.keyboard), se c'è. */
+function comandoDelMenu(tasti: string): CommandId | null {
+  const voluti = tasti
+    .split('+')
+    .map((parte) => (parte === MOD || parte === 'Meta' ? 'Mod' : parte === 'Comma' ? ',' : parte === 'Period' ? '.' : parte))
+    .join('+')
+    .toLowerCase()
+  const ids = Object.keys(COMMANDS) as CommandId[]
+  return ids.find((id) => menuOwnsKeys(id) && keysOf(id, undefined, true)[0]?.toLowerCase() === voluti) ?? null
+}
+
+/**
+ * Preme una scorciatoia come la preme una persona. Sul Mac le scorciatoie con Cmd dei comandi globali
+ * le riceve il menu nativo (src/main/services.ts) e l'interfaccia le lascia a lui; i tasti finti di Playwright
+ * arrivano solo alla pagina e il menu non li vede. Lì si sceglie la voce del menu con quella scorciatoia,
+ * che è ciò che fa il tasto vero. Su Windows e Linux, e per tutti gli altri tasti, si preme davvero.
+ */
+export async function scorciatoia(arnia: Pick<Arnia, 'app' | 'page'>, tasti: string): Promise<void> {
+  const id = process.platform === 'darwin' ? comandoDelMenu(tasti) : null
+  if (!id) return arnia.page.keyboard.press(tasti)
+  const voce = accelerator(id, undefined, true)
+  const esito = await arnia.app.evaluate(({ Menu }, voce) => {
+    const cerca = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
+      for (const item of items) {
+        if (item.accelerator === voce) return item
+        const dentro = item.submenu ? cerca(item.submenu.items) : undefined
+        if (dentro) return dentro
+      }
+      return undefined
+    }
+    const item = cerca(Menu.getApplicationMenu()?.items ?? [])
+    if (!item) return 'assente'
+    if (!item.enabled) return 'disattivata'
+    item.click()
+    return 'ok'
+  }, voce)
+  if (esito !== 'ok') throw new Error(`voce del menu per ${tasti} (${voce}): ${esito}`)
+}
 
 export type Arnia = { app: ElectronApplication; page: Page; dati: string }
 
@@ -107,7 +147,7 @@ export const zonaAttiva = (page: Page) =>
  */
 export async function apriProgetto(arnia: Arnia, path: string, { ricevuto = true } = {}): Promise<void> {
   await finestreDiSistema(arnia.app, { apri: path })
-  await arnia.page.keyboard.press(`${MOD}+O`)
+  await scorciatoia(arnia, `${MOD}+O`)
   await expect(annuncio(arnia.page)).toContainText('aperto')
   if (!ricevuto) return
   const riepilogo = arnia.page.getByRole('dialog', { name: /^Che cosa può fare / })
