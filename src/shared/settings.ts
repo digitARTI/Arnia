@@ -11,6 +11,11 @@ export interface Settings {
   /** 'system' segue il tema del sistema operativo. */
   theme: 'system' | 'light' | 'dark'
   textSize: 'normal' | 'large' | 'larger'
+  /**
+   * Il template d'interfaccia. 'visual': profondità, movimento e il telaino animato, per chi guarda.
+   * 'essential': niente movimento né effetti, pensata per gli screen reader. Si cambia senza riavviare.
+   */
+  ui: 'visual' | 'essential'
   /** Scorciatoie cambiate dalla persona: identificativo del comando e combinazione, per esempio "Mod+Shift+K". */
   shortcuts: Record<string, string>
 }
@@ -22,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   verbosity: 'normal',
   theme: 'system',
   textSize: 'normal',
+  ui: 'visual',
   shortcuts: {},
 }
 
@@ -39,6 +45,7 @@ export function mergeSettings(base: Settings, input: unknown): Settings {
   if (oneOf(raw.verbosity, ['brief', 'normal', 'detailed'] as const)) next.verbosity = raw.verbosity
   if (oneOf(raw.theme, ['system', 'light', 'dark'] as const)) next.theme = raw.theme
   if (oneOf(raw.textSize, ['normal', 'large', 'larger'] as const)) next.textSize = raw.textSize
+  if (oneOf(raw.ui, ['visual', 'essential'] as const)) next.ui = raw.ui
   if (typeof raw.shortcuts === 'object' && raw.shortcuts !== null) {
     // L'elenco ricevuto sostituisce quello di prima: così una scorciatoia si può anche ripristinare.
     next.shortcuts = {}

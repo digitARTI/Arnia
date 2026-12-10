@@ -32,6 +32,19 @@ export function SettingsDialog(props: {
           English
         </option>
       </select>
+      <label htmlFor={`${id}-ui`}>{t('settings.ui')}</label>
+      <select
+        id={`${id}-ui`}
+        aria-describedby={`${id}-ui-help`}
+        value={settings.ui}
+        onChange={(e) => onChange({ ui: e.target.value as Settings['ui'] })}
+      >
+        <option value="visual">{t('ui.visual')}</option>
+        <option value="essential">{t('ui.essential')}</option>
+      </select>
+      <p className="help" id={`${id}-ui-help`}>
+        {t('settings.ui.help')}
+      </p>
       <label htmlFor={`${id}-mode`}>{t('settings.mode')}</label>
       <select
         id={`${id}-mode`}
@@ -116,7 +129,8 @@ export function settingsDialog(ctx: {
       onChange={(patch) => {
         changeSettings(patch)
         const next = { ...settings, ...patch }
-        if (patch.theme || patch.textSize) announce(t('settings.changed.generic'), false)
+        if (patch.ui) announce(t(`settings.changed.ui.${patch.ui}`), false)
+        else if (patch.theme || patch.textSize) announce(t('settings.changed.generic'), false)
         else if (patch.verbosity) announce(t(`settings.changed.verbosity.${patch.verbosity}`), false)
         else if (patch.lang) announce(translator(next.lang === 'system' ? systemLang : next.lang)('settings.changed.lang'), false)
         else if (patch.mode) announce(t(`settings.changed.${patch.mode}`), false)

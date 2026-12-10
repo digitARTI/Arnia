@@ -6,12 +6,22 @@ export const ZONES = ['library', 'structure', 'properties', 'problems', 'log', '
 export type Zone = (typeof ZONES)[number]
 export type ZoneRefs = MutableRefObject<Partial<Record<Zone, HTMLElement | null>>>
 
-export function ZoneSection(props: { zone: Zone; t: Translate; refs: ZoneRefs; wide?: boolean; children: ReactNode }) {
+export function ZoneSection(props: {
+  zone: Zone
+  t: Translate
+  refs: ZoneRefs
+  wide?: boolean
+  /** La zona dove sta il focus: nell'esperienza visiva si illumina. */
+  current?: boolean
+  children: ReactNode
+}) {
   const headingId = useId()
   return (
     <section
       aria-labelledby={headingId}
       className={props.wide ? 'zone-wide' : undefined}
+      data-zone={props.zone}
+      data-current={props.current || undefined}
       tabIndex={-1}
       ref={(el) => {
         props.refs.current[props.zone] = el

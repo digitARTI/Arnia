@@ -12,7 +12,14 @@ export interface RunSession {
 }
 
 /** Un passo mostrato nel Registro. */
-export type RunStep = { name: string; received: string[]; produced: string; note?: string }
+export type RunStep = {
+  name: string
+  received: string[]
+  produced: string
+  note?: string
+  /** Solo per il disegno: il timbro accanto al passo. Il testo del passo dice già com'è andato. */
+  state?: 'done' | 'failed' | 'skipped' | 'note'
+}
 export type InputRequest = { moduleId: string; question: string }
 /** Un agente chiede di scrivere un file: l'esecuzione aspetta la risposta. */
 export type ReviewAsk = ReviewRequest & { name: string; turn: number }

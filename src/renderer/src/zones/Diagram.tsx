@@ -18,17 +18,7 @@ export function Diagram(props: {
   const { project, lang, t } = props
   const plan = useMemo(() => layout(project), [project])
   if (project.modules.length === 0) return <p>{t('diagram.empty')}</p>
-  const name = (id: string) => project.modules.find((m) => m.id === id)?.name ?? id
-  const linked = new Set(plan.edges.flatMap((e) => [e.from, e.to]))
-  const description = [
-    t(plan.edges.length === 1 ? 'diagram.summary.one' : 'diagram.summary.other', {
-      name: project.name,
-      modules: String(project.modules.length),
-      n: String(plan.edges.length),
-    }),
-    ...plan.edges.map((e) => t('diagram.link', { from: name(e.from), to: name(e.to) })),
-    ...project.modules.filter((m) => !linked.has(m.id)).map((m) => t('diagram.alone', { name: m.name })),
-  ].join(' ')
+  const description = diagramDescription(project, t, plan)
   return (
     <figure className="diagram">
       <svg width={plan.width} height={plan.height} viewBox={`0 0 ${plan.width} ${plan.height}`} aria-hidden="true">
@@ -67,9 +57,23 @@ export function Diagram(props: {
           )
         })}
       </svg>
-      <figcaption>
-        {description} {t('diagram.note')}
-      </figcaption>
+      <figcaption>{description}</figcaption>
     </figure>
   )
+}
+
+/** Il diagramma detto a parole: quanti moduli e collegamenti, chi manda a chi, chi è isolato. */
+export function diagramDescription(project: Project, t: Translate, plan = layout(project)): string {
+  const name = (id: string) => project.modules.find((m) => m.id === id)?.name ?? id
+  const linked = new Set(plan.edges.flatMap((e) => [e.from, e.to]))
+  return [
+    t(plan.edges.length === 1 ? 'diagram.summary.one' : 'diagram.summary.other', {
+      name: project.name,
+      modules: String(project.modules.length),
+      n: String(plan.edges.length),
+    }),
+    ...plan.edges.map((e) => t('diagram.link', { from: name(e.from), to: name(e.to) })),
+    ...project.modules.filter((m) => !linked.has(m.id)).map((m) => t('diagram.alone', { name: m.name })),
+    t('diagram.note'),
+  ].join(' ')
 }

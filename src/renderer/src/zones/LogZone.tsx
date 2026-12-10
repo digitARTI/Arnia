@@ -20,7 +20,7 @@ export function LogZone(props: { t: Translate; result: string; steps: RunStep[];
           <h3>{t('steps.title')}</h3>
           <ol className="steps">
             {steps.map((s, i) => (
-              <li key={i}>
+              <li key={i} data-state={s.state} data-stamp={s.state ? t(`stamp.${s.state}`) : undefined}>
                 <strong>{s.name}.</strong>{' '}
                 {[
                   ...s.received.filter(Boolean).map((text) => t('steps.received', { text: clip(text, 300) })),

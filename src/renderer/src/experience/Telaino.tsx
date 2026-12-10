@@ -1,0 +1,216 @@
+// Il telaino: il diagramma dell'esperienza visiva. Il progetto è un favo tenuto controluce;
+// ogni modulo è una cella e, durante l'esecuzione, l'ape porta il lavoro da una cella all'altra
+// e le celle finite si chiudono con la cera.
+//
+// Tutto il disegno è nascosto agli screen reader: le stesse informazioni stanno nella
+// Struttura e, in breve, nella didascalia sotto il disegno, identica a quella del diagramma piatto.
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import type { Project } from '../../../shared/project'
+import { layout } from '../../../shared/layout'
+import { builtinModules, type Lang } from '../../../shared/modules'
+import type { Translate } from '../i18n'
+import { pollenOf } from './pollen'
+import type { RunView } from './runView'
+
+/** Raggio della cella e spazio di cera tra una cella e l'altra. */
+const R = 62
+const GAP = 7
+const S = R + GAP / Math.sqrt(3)
+const COL = 1.5 * S
+const ROW = Math.sqrt(3) * S
+const PAD = 26
+
+const hexPath = (cx: number, cy: number, r: number) =>
+  Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i
+    return `${i === 0 ? 'M' : 'L'} ${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`
+  }).join(' ') + ' Z'
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
+
+export function Telaino(props: {
+  project: Project
+  lang: Lang
+  t: Translate
+  selectedId: string | undefined
+  troubled: Set<string | undefined>
+  onSelect: (id: string) => void
+  run: RunView
+  /** Falso con il movimento ridotto: niente ape in volo, niente parallasse. */
+  motion: boolean
+  /** La descrizione testuale del diagramma, la stessa del diagramma piatto. */
+  caption: string
+}) {
+  const { project, lang, t, run } = props
+  const plan = useMemo(() => layout(project), [project])
+
+  // Le celle stanno sul reticolo del favo: colonne affiancate, quelle dispari mezza cella più in basso.
+  const cells = useMemo(
+    () =>
+      plan.nodes.map((n) => ({
+        id: n.id,
+        cx: PAD + R + n.column * COL,
+        cy: PAD + ROW / 2 + n.row * ROW + (n.column % 2 === 1 ? ROW / 2 : 0),
+      })),
+    [plan],
+  )
+  const at = new Map(cells.map((c) => [c.id, c]))
+  const columns = Math.max(1, ...plan.nodes.map((n) => n.column + 1))
+  const rows = Math.max(1, ...plan.nodes.map((n) => n.row + 1)) + (columns > 1 ? 0.5 : 0)
+  const width = PAD * 2 + 2 * R + (columns - 1) * COL
+  const height = PAD * 2 + rows * ROW
+
+  // La cera vuota del telaino: celle senza modulo sullo stesso reticolo, solo da guardare.
+  const foundation = useMemo(() => {
+    const paths: string[] = []
+    for (let c = -1; c <= columns; c++) {
+      for (let r = -1; r <= Math.ceil(rows); r++) {
+        const cx = PAD + R + c * COL
+        const cy = PAD + ROW / 2 + r * ROW + (Math.abs(c) % 2 === 1 ? ROW / 2 : 0)
+        paths.push(hexPath(cx, cy, R))
+      }
+    }
+    return paths.join(' ')
+  }, [columns, rows])
+
+  // Il percorso di un collegamento: un arco leggero da centro a centro, così passa tra le celle.
+  const edges = plan.edges.map((e) => {
+    const a = at.get(e.from)!
+    const b = at.get(e.to)!
+    const mx = (a.cx + b.cx) / 2
+    const my = (a.cy + b.cy) / 2
+    const dx = b.cx - a.cx
+    const dy = b.cy - a.cy
+    const bend = 0.16
+    const qx = mx - dy * bend
+    const qy = my + dx * bend
+    // Il punto a metà della curva e la sua direzione: lì sta la freccia.
+    const hx = 0.25 * a.cx + 0.5 * qx + 0.25 * b.cx
+    const hy = 0.25 * a.cy + 0.5 * qy + 0.25 * b.cy
+    const angle = (Math.atan2(b.cy - a.cy, b.cx - a.cx) * 180) / Math.PI
+    return { ...e, d: `M ${a.cx} ${a.cy} Q ${qx} ${qy} ${b.cx} ${b.cy}`, hx, hy, angle }
+  })
+
+  // L'ape: quando un modulo comincia a lavorare vola dalla cella che gli ha passato il lavoro.
+  const [flight, setFlight] = useState<{ d: string; key: number } | null>(null)
+  const lastCurrent = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (run.current === lastCurrent.current) return
+    lastCurrent.current = run.current
+    if (!run.current || !props.motion) return
+    const from = edges.find((e) => e.to === run.current && run.cells[e.from] === 'done')
+    if (from) setFlight((f) => ({ d: from.d, key: (f?.key ?? 0) + 1 }))
+  }, [run.current, run.cells, edges, props.motion])
+
+  // Parallasse: il telaino si inclina appena verso il puntatore. Un aggiornamento per fotogramma.
+  const stage = useRef<HTMLDivElement>(null)
+  const frame = useRef(0)
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!props.motion || !stage.current) return
+    const box = stage.current.getBoundingClientRect()
+    const x = ((event.clientX - box.left) / box.width) * 2 - 1
+    const y = ((event.clientY - box.top) / box.height) * 2 - 1
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => {
+      stage.current?.style.setProperty('--px', x.toFixed(3))
+      stage.current?.style.setProperty('--py', y.toFixed(3))
+    })
+  }
+  const onPointerLeave = () => {
+    cancelAnimationFrame(frame.current)
+    stage.current?.style.setProperty('--px', '0')
+    stage.current?.style.setProperty('--py', '0')
+  }
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+
+  if (project.modules.length === 0) return <p>{t('diagram.empty')}</p>
+
+  const done = Object.values(run.cells).filter((s) => s === 'done' || s === 'failed' || s === 'skipped').length
+  const currentName = project.modules.find((m) => m.id === run.current)?.name ?? ''
+  const narration =
+    run.status === 'idle'
+      ? t('telaino.idle')
+      : run.status === 'done'
+        ? t('telaino.done')
+        : run.status === 'stopped'
+          ? t('telaino.stopped')
+          : run.status === 'failed'
+            ? t('telaino.failed', { name: project.modules.find((m) => m.id === run.failedAt)?.name ?? currentName })
+            : [
+                t('telaino.step', { i: String(Math.min(done + 1, project.modules.length)), n: String(project.modules.length) }),
+                run.waiting ? t('telaino.waiting') : currentName ? t('telaino.running', { name: currentName }) : '',
+              ]
+                .filter(Boolean)
+                .join(' ')
+  const viewBox = `0 0 ${width.toFixed(0)} ${height.toFixed(0)}`
+
+  return (
+    <figure className="telaino" data-status={run.status}>
+      <div
+        className="telaino-stage"
+        ref={stage}
+        aria-hidden="true"
+        onPointerMove={onPointerMove}
+        onPointerLeave={onPointerLeave}
+      >
+        <div className="telaino-frame" style={{ aspectRatio: `${width.toFixed(0)} / ${height.toFixed(0)}` }}>
+          <svg className="telaino-layer telaino-wax" viewBox={viewBox} aria-hidden="true" focusable="false">
+            <path d={foundation} />
+          </svg>
+          <svg className="telaino-layer telaino-cells" viewBox={viewBox} aria-hidden="true" focusable="false">
+            {edges.map((e, i) => (
+              <g key={i} className={`telaino-trail${run.cells[e.from] === 'done' ? ' is-walked' : ''}`}>
+                <path className="diagram-edge" d={e.d} />
+                <path className="telaino-chevron" d="M -6 -6 L 4 0 L -6 6" transform={`translate(${e.hx.toFixed(1)} ${e.hy.toFixed(1)}) rotate(${e.angle.toFixed(1)})`} />
+              </g>
+            ))}
+            {cells.map((c) => {
+              const module = project.modules.find((m) => m.id === c.id)!
+              const type = builtinModules.get(module.type)?.label[lang] ?? module.type
+              const state = run.cells[c.id]
+              const classes = [
+                'telaino-cell',
+                c.id === props.selectedId ? 'is-selected' : '',
+                props.troubled.has(c.id) ? 'has-problem' : '',
+                state ? `run-${state}` : '',
+                c.id === run.current ? 'is-current' : '',
+              ]
+              return (
+                <g
+                  key={c.id}
+                  className={classes.filter(Boolean).join(' ')}
+                  data-module={c.id}
+                  data-pollen={pollenOf(module.type)}
+                  onClick={() => props.onSelect(c.id)}
+                >
+                  <path className="cell-rim" d={hexPath(c.cx, c.cy, R)} />
+                  <path className="cell-fill" d={hexPath(c.cx, c.cy, R - 7)} />
+                  <path className="cell-cap" d={hexPath(c.cx, c.cy, R - 7)} />
+                  <text className="cell-name" x={c.cx} y={c.cy - 2} textAnchor="middle">
+                    {clip(module.name, 14)}
+                  </text>
+                  <text className="cell-type" x={c.cx} y={c.cy + 18} textAnchor="middle">
+                    {clip(type, 18)}
+                  </text>
+                </g>
+              )
+            })}
+          </svg>
+          {props.motion && flight && (
+            <svg className="telaino-layer telaino-air" viewBox={viewBox} aria-hidden="true" focusable="false">
+              <g key={flight.key} className="bee">
+                <animateMotion dur="0.9s" fill="freeze" rotate="auto" path={flight.d} keySplines="0.3 0 0.2 1" keyTimes="0;1" calcMode="spline" />
+                <ellipse className="bee-wing" cx="-3" cy="-7" rx="6" ry="3.6" />
+                <ellipse className="bee-wing" cx="4" cy="-7" rx="6" ry="3.6" />
+                <ellipse className="bee-body" cx="0" cy="0" rx="10" ry="6.2" />
+                <path className="bee-stripe" d="M -3.5 -5.8 V 5.8 M 2.2 -6 V 6" />
+              </g>
+            </svg>
+          )}
+        </div>
+        <p className="telaino-narration">{narration}</p>
+      </div>
+      <figcaption>{props.caption}</figcaption>
+    </figure>
+  )
+}

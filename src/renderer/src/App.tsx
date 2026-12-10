@@ -20,7 +20,7 @@ import {
   type OutlineNode,
   type Problem,
 } from '../../shared/graph'
-import { COMMANDS, matchesCommand, type CommandId, type CommandInfo } from '../../shared/commands'
+import { COMMANDS, matchesCommand, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
 import { runProject, type Usage, type ReviewVerdict, type RunEvent, type ServerTool } from '../../shared/engine'
 import type { McpPolicy, McpServerInfo } from '../../shared/mcp'
 import { createHistory, record, redo, undo } from '../../shared/history'
@@ -47,14 +47,18 @@ import {
   type Services,
   type ToolFailure,
 } from './services'
-import { clip, COMMAND_IDS, emptyProject, fileName, initialProject, money, usesModel } from './util'
+import { clip, COMMAND_IDS, emptyProject, fileName, initialProject, isMac, money, usesModel } from './util'
 import { ZONES, ZoneSection, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
 import { describeNode, flatten, Tree } from './zones/Tree'
 import { Properties } from './zones/Properties'
 import { Problems } from './zones/Problems'
 import { LogZone } from './zones/LogZone'
-import { Diagram } from './zones/Diagram'
+import { Diagram, diagramDescription } from './zones/Diagram'
+import { AppBar, type BarCommand } from './experience/AppBar'
+import { Telaino } from './experience/Telaino'
+import { IDLE, nextView, type RunSignal, type RunView } from './experience/runView'
+import { switchExperience, useExperience } from './experience/useExperience'
 import type { DialogKind } from './dialogs/common'
 import { servicesFlow, type ServiceStep } from './dialogs/ServicesFlow'
 import { serversFlow, type McpStep } from './dialogs/ServersFlow'
@@ -107,6 +111,9 @@ export function App(props: {
   const [capture, setCapture] = useState<CommandId | null>(null)
   const dirty = project !== file.saved
   const [running, setRunning] = useState(false)
+  /** Lo stato dell'esecuzione per il disegno: il telaino e i timbri del Registro. */
+  const [runView, setRunView] = useState<RunView>(IDLE)
+  const signal = (next: RunSignal) => setRunView((view) => nextView(view, next))
   const [result, setResult] = useState('')
   const [inputRequest, setInputRequest] = useState<InputRequest | null>(null)
   const runRef = useRef<RunSession | null>(null)
@@ -141,6 +148,14 @@ export function App(props: {
     // I nomi dei servizi predefiniti dipendono dalla lingua: si rileggono dopo il cambio.
     void services?.setSettings(patch).then(() => patch.lang && setProfilesVersion((v) => v + 1))
   }
+  const { motion } = useExperience(settings.ui)
+  const toggleExperience = () => {
+    const ui = settings.ui === 'visual' ? 'essential' : 'visual'
+    switchExperience(() => changeSettings({ ui }), motion)
+    announce(t(`settings.changed.ui.${ui}`), false)
+  }
+  /** La zona dove sta il focus, per illuminarla. */
+  const [currentZone, setCurrentZone] = useState<string | null>(null)
   useEffect(() => {
     document.documentElement.lang = lang
   }, [lang])
@@ -666,11 +681,12 @@ export function App(props: {
     setRunning(true)
     setResult('')
     setSteps([])
+    signal({ type: 'start' })
     if (plainRun) announce(t(mode.step ? 'step.started' : 'run.started'))
     /** Dopo un'esecuzione fermata o interrotta: ricorda che i moduli riusciti non vanno rifatti per forza. */
     const hint = () => {
       if (plainRun && saved.done.length > 0) {
-        setSteps((list) => [...list, { name: t('resume.title'), received: [], produced: '', note: t('resume.hint') }])
+        setSteps((list) => [...list, { name: t('resume.title'), state: 'note', received: [], produced: '', note: t('resume.hint') }])
       }
     }
 
@@ -818,6 +834,16 @@ export function App(props: {
           }
         },
         emit: (event) => {
+          // Il disegno segue solo i moduli di questo progetto, non quelli di un progetto incluso.
+          if (!(event as { via?: string }).via) {
+            if (event.type === 'module-start') signal({ type: 'module', id: event.moduleId })
+            else if (event.type === 'module-end') signal({ type: 'moduleEnd', id: event.moduleId })
+            else if (event.type === 'step' && event.failure) signal({ type: 'failed', id: event.moduleId })
+            else if (event.type === 'skipped') signal({ type: 'skipped', id: event.moduleId })
+          }
+          if (event.type === 'done') signal({ type: 'end', outcome: 'done' })
+          else if (event.type === 'stopped') signal({ type: 'end', outcome: 'stopped' })
+          else if (event.type === 'error') signal({ type: 'end', outcome: 'failed', at: event.moduleId })
           if (event.type === 'module-start') {
             const module = moduleOf(event.moduleId)
             if (module && (module.type === 'subagent' || module.type === 'loop')) announce(t('run.sub', { name: module.name }))
@@ -840,6 +866,7 @@ export function App(props: {
               ...list,
               {
                 name,
+                state: event.failure ? 'failed' : 'done',
                 received: event.received,
                 produced: event.produced,
                 note:
@@ -861,11 +888,11 @@ export function App(props: {
             if (!saved.done.includes(event.moduleId)) saved.done.push(event.moduleId)
           } else if (event.type === 'resumed') {
             const names = event.kept.map((id) => moduleOf(id)?.name ?? id).join(', ')
-            setSteps((list) => [...list, { name: t('resume.title'), received: [], produced: '', note: t('resume.kept', { names }) }])
+            setSteps((list) => [...list, { name: t('resume.title'), state: 'note', received: [], produced: '', note: t('resume.kept', { names }) }])
             announce(t('resume.announce', { names }))
           } else if (event.type === 'usage') {
             const limit = event.maxCostUsd === null ? '' : t('usage.limit', { max: money(event.maxCostUsd, lang) })
-            setSteps((list) => [...list, { name: t('usage.total'), received: [], produced: '', note: [spent(event.total), limit].filter(Boolean).join(' ') }])
+            setSteps((list) => [...list, { name: t('usage.total'), state: 'note', received: [], produced: '', note: [spent(event.total), limit].filter(Boolean).join(' ') }])
           } else if (event.type === 'retry') {
             setResult('')
             announce(
@@ -873,7 +900,7 @@ export function App(props: {
             )
           } else if (event.type === 'skipped') {
             const name = fullName(event)
-            setSteps((list) => [...list, { name, received: [], produced: '', note: t('steps.skipped') }])
+            setSteps((list) => [...list, { name, state: 'skipped', received: [], produced: '', note: t('steps.skipped') }])
           } else if (event.type === 'tool-start') {
             const name = fullName(event)
             const arg = (key: string) => (typeof event.args[key] === 'string' ? clip(event.args[key], 120) : '')
@@ -890,7 +917,7 @@ export function App(props: {
             const args = Object.entries(event.args)
               .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
               .join(', ')
-            setSteps((list) => [...list, { name: t('tool.step', { name, tool }), received: [args], produced: event.result }])
+            setSteps((list) => [...list, { name: t('tool.step', { name, tool }), state: event.ok ? 'done' : 'failed', received: [args], produced: event.result }])
             // Un rifiuto è già stato detto con parole sue.
             if (!event.ok && (event.server || toolDef(event.name)) && !event.result.startsWith('Error: The user refused')) {
               announce(t('tool.failed', { name, message: event.result.replace(/^Error: /, '') }))
@@ -1097,6 +1124,7 @@ export function App(props: {
     tests: () => setCaseStep({ step: 'list' }),
     runTests: () => void runCases(),
     palette: () => setDialog('palette'),
+    experience: toggleExperience,
   }
   const saveAndClose = async () => {
     if (await doSave(false)) services?.closeWindow()
@@ -1115,7 +1143,10 @@ export function App(props: {
   const lastFocus = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const remember = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement && mainRef.current?.contains(event.target)) lastFocus.current = event.target
+      if (event.target instanceof HTMLElement && mainRef.current?.contains(event.target)) {
+        lastFocus.current = event.target
+        setCurrentZone(event.target.closest<HTMLElement>('[data-zone]')?.dataset.zone ?? null)
+      }
     }
     document.addEventListener('focusin', remember)
     return () => document.removeEventListener('focusin', remember)
@@ -1229,14 +1260,22 @@ export function App(props: {
 
   return (
     <>
-      <main ref={mainRef} inert={busy} aria-busy={running || undefined}>
-        <h1>Arnia</h1>
-        <p className="hint">{t('zones.hint')}</p>
-        <div className="zones">
-          <ZoneSection zone="library" t={t} refs={zoneRefs}>
+      <main ref={mainRef} inert={busy}>
+        <AppBar
+          t={t}
+          projectName={project.name}
+          dirty={dirty}
+          running={running}
+          ui={settings.ui}
+          keysOf={(command) => shortcutText(command, lang, isMac, overrides)}
+          onCommand={(command: BarCommand) => actions[command]()}
+        />
+        <p className="hint zones-hint">{t('zones.hint')}</p>
+        <div className={showDiagram ? 'zones' : 'zones no-diagram'}>
+          <ZoneSection zone="library" t={t} refs={zoneRefs} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />
           </ZoneSection>
-          <ZoneSection zone="structure" t={t} refs={zoneRefs}>
+          <ZoneSection zone="structure" t={t} refs={zoneRefs} current={currentZone === 'structure'}>
             {flat.length === 0 ? (
               <p>{t('structure.empty')}</p>
             ) : (
@@ -1250,7 +1289,7 @@ export function App(props: {
               />
             )}
           </ZoneSection>
-          <ZoneSection zone="properties" t={t} refs={zoneRefs}>
+          <ZoneSection zone="properties" t={t} refs={zoneRefs} current={currentZone === 'properties'}>
             {selected && selectedDef ? (
               <Properties
                 key={selected.id}
@@ -1318,22 +1357,36 @@ export function App(props: {
               <p>{t('properties.none')}</p>
             )}
           </ZoneSection>
-          <ZoneSection zone="problems" t={t} refs={zoneRefs}>
+          <ZoneSection zone="problems" t={t} refs={zoneRefs} current={currentZone === 'problems'}>
             <Problems t={t} problems={problems} text={problemText} onGo={setFocusRequest} />
           </ZoneSection>
-          <ZoneSection zone="log" t={t} refs={zoneRefs}>
+          <ZoneSection zone="log" t={t} refs={zoneRefs} current={currentZone === 'log'}>
             <LogZone t={t} result={result} steps={steps} log={log} />
           </ZoneSection>
           {showDiagram && (
-            <ZoneSection zone="diagram" t={t} refs={zoneRefs} wide>
-              <Diagram
-                project={project}
-                lang={lang}
-                t={t}
-                selectedId={selected?.id}
-                troubled={new Set(problems.map((p) => p.moduleId))}
-                onSelect={(id) => setFocusRequest({ moduleId: id })}
-              />
+            <ZoneSection zone="diagram" t={t} refs={zoneRefs} wide current={currentZone === 'diagram'}>
+              {settings.ui === 'visual' ? (
+                <Telaino
+                  project={project}
+                  lang={lang}
+                  t={t}
+                  selectedId={selected?.id}
+                  troubled={new Set(problems.map((p) => p.moduleId))}
+                  onSelect={(id) => setFocusRequest({ moduleId: id })}
+                  run={{ ...runView, waiting: !!(inputRequest || approval || review || stepAsk) }}
+                  motion={motion}
+                  caption={diagramDescription(project, t)}
+                />
+              ) : (
+                <Diagram
+                  project={project}
+                  lang={lang}
+                  t={t}
+                  selectedId={selected?.id}
+                  troubled={new Set(problems.map((p) => p.moduleId))}
+                  onSelect={(id) => setFocusRequest({ moduleId: id })}
+                />
+              )}
             </ZoneSection>
           )}
         </div>

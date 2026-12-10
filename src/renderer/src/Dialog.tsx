@@ -1,8 +1,31 @@
 // Finestre di dialogo modali: il focus entra all'apertura, non esce con Tab,
 // Esc chiude e il focus torna dov'era.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 const FOCUSABLE = 'button, input, textarea, select, [tabindex="0"]'
+
+/** Solo i controlli che si possono davvero raggiungere: niente disattivati né nascosti. */
+const reachable = (box: HTMLElement) =>
+  [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => !(el as HTMLInputElement).disabled && !el.closest('[hidden]') && !el.hidden,
+  )
+
+/** I testi che le finestre usano da sole, forniti dall'app nella lingua scelta. */
+export const DialogTexts = createContext({
+  /** Il messaggio di un campo obbligatorio rimasto vuoto. */
+  required: (field: string) => `${field}: ?`,
+})
+
+/** Il messaggio d'errore di un campo, legato al campo con aria-describedby. */
+function FieldError(props: { id: string; text?: string }) {
+  if (!props.text) return null
+  return (
+    <p className="field-error" id={props.id}>
+      {props.text}
+    </p>
+  )
+}
+
 
 export function Dialog(props: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -11,7 +34,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     const box = ref.current
-    const first = box?.querySelector<HTMLElement>('[data-autofocus]') ?? box?.querySelector<HTMLElement>(FOCUSABLE)
+    const first = box?.querySelector<HTMLElement>('[data-autofocus]') ?? (box ? reachable(box)[0] : undefined)
     first?.focus()
     return () => {
       if (previous?.isConnected) previous.focus()
@@ -25,7 +48,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
       return
     }
     if (event.key !== 'Tab' || !ref.current) return
-    const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    const items = reachable(ref.current)
     if (items.length === 0) return
     const first = items[0]
     const last = items[items.length - 1]
@@ -40,7 +63,8 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
 
   return (
     <div className="backdrop">
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} onKeyDown={onKeyDown}>
+      {/* Niente aria-modal: lo sfondo è già inert, e così gli annunci restano udibili anche a finestra aperta. */}
+      <div role="dialog" aria-labelledby={titleId} ref={ref} onKeyDown={onKeyDown}>
         <h2 id={titleId}>{props.title}</h2>
         {props.children}
       </div>
@@ -182,13 +206,18 @@ export function PromptDialog(props: {
   onClose: () => void
 }) {
   const [value, setValue] = useState(props.initial)
+  const [error, setError] = useState('')
+  const texts = useContext(DialogTexts)
   const id = useId()
   return (
     <Dialog title={props.title} onClose={props.onClose}>
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault()
-          if (value.trim()) props.onSubmit(value.trim())
+          if (value.trim()) return props.onSubmit(value.trim())
+          setError(texts.required(props.label))
+          document.getElementById(id)?.focus()
         }}
       >
         <label htmlFor={id}>{props.label}</label>
@@ -197,10 +226,16 @@ export function PromptDialog(props: {
           type="text"
           data-autofocus
           aria-required="true"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value)
+            setError('')
+          }}
           onFocus={(e) => e.target.select()}
         />
+        <FieldError id={`${id}-error`} text={error} />
         <div className="dialog-actions">
           <button type="submit">{props.okText}</button>
           <button type="button" onClick={props.onClose}>
@@ -232,17 +267,30 @@ export function FormDialog(props: {
   onClose: () => void
 }) {
   const [values, setValues] = useState(props.initial)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const texts = useContext(DialogTexts)
   const baseId = useId()
+  const change = (field: string, value: string) => {
+    setValues((v) => ({ ...v, [field]: value }))
+    setErrors(({ [field]: _gone, ...rest }) => rest)
+  }
   return (
     <Dialog title={props.title} onClose={props.onClose}>
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault()
-          if (props.fields.every((f) => !f.required || (values[f.id] ?? '').trim())) props.onSubmit(values)
+          const missing = props.fields.filter((f) => f.required && !(values[f.id] ?? '').trim())
+          if (missing.length === 0) return props.onSubmit(values)
+          // Ogni campo vuoto dice il suo errore, e il focus va sul primo.
+          setErrors(Object.fromEntries(missing.map((f) => [f.id, texts.required(f.label)])))
+          document.getElementById(`${baseId}-${missing[0].id}`)?.focus()
         }}
       >
         {props.fields.map((f, i) => {
           const id = `${baseId}-${f.id}`
+          const error = errors[f.id]
+          const described = [error ? `${id}-error` : '', f.help ? `${id}-help` : ''].filter(Boolean).join(' ') || undefined
           return (
             <div key={f.id}>
               <label htmlFor={id}>{f.label}</label>
@@ -253,9 +301,11 @@ export function FormDialog(props: {
                   rows={8}
                   data-autofocus={i === 0 ? true : undefined}
                   spellCheck={false}
-                  aria-describedby={f.help ? `${id}-help` : undefined}
+                  aria-required={f.required || undefined}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={described}
                   value={values[f.id] ?? ''}
-                  onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))}
+                  onChange={(e) => change(f.id, e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                       e.preventDefault()
@@ -273,10 +323,12 @@ export function FormDialog(props: {
                 autoComplete="off"
                 spellCheck={false}
                 aria-required={f.required || undefined}
-                aria-describedby={f.help ? `${id}-help` : undefined}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={described}
                 value={values[f.id] ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, [f.id]: e.target.value }))}
+                onChange={(e) => change(f.id, e.target.value)}
               />
+              <FieldError id={`${id}-error`} text={error} />
               {f.help && (
                 <p className="help" id={`${id}-help`}>
                   {f.help}
