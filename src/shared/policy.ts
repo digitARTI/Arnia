@@ -1,0 +1,198 @@
+// Le regole dei permessi, in un posto solo. Le usano il processo principale, che le applica,
+// e l'interfaccia, che le mostra: così il riepilogo "Che cosa può fare" dice ciò che succede davvero.
+import { builtinModules, embedded, type Registry } from './modules'
+import { loadProject, type Project, type ProjectModule } from './project'
+import { toolDef } from './tools'
+
+/** Quanti progetti possono stare uno dentro l'altro: lo stesso limite del motore. */
+const MAX_DEPTH = 5
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+
+/**
+ * La configurazione di un modulo con le sole chiavi che il suo tipo dichiara. Una chiave in più
+ * (per esempio `confirmWrites` su un Sotto-agente) non deve poter cambiare nulla.
+ * Per un tipo sconosciuto la configurazione resta com'è: il progetto non si esegue comunque.
+ */
+export function cleanConfig(
+  type: string,
+  config: Record<string, unknown>,
+  registry: Registry = builtinModules,
+): { config: Record<string, unknown>; dropped: string[] } {
+  const def = registry.get(type)
+  if (!def) return { config, dropped: [] }
+  const declared = new Set(def.fields.map((field) => field.id))
+  const kept: Record<string, unknown> = {}
+  const dropped: string[] = []
+  for (const [key, value] of Object.entries(config)) {
+    if (declared.has(key)) kept[key] = value
+    else dropped.push(key)
+  }
+  return { config: kept, dropped }
+}
+
+export interface Dropped {
+  /** Il nome del modulo, preceduto da quelli dei moduli esterni se sta in un progetto incluso. */
+  module: string
+  keys: string[]
+}
+
+/** Il progetto con le sole chiavi dichiarate in ogni modulo, anche nei progetti inclusi. Si usa all'apertura. */
+export function sanitizeProject(project: Project, registry: Registry = builtinModules, trail: string[] = []): { project: Project; dropped: Dropped[] } {
+  const dropped: Dropped[] = []
+  const modules = project.modules.map((m): ProjectModule => {
+    const clean = cleanConfig(m.type, m.config, registry)
+    const name = [...trail, m.name].join(' › ')
+    if (clean.dropped.length > 0) dropped.push({ module: name, keys: clean.dropped })
+    if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
+      const loaded = loadProject(clean.config.project)
+      if (loaded.ok) {
+        const inner = sanitizeProject(loaded.project, registry, [...trail, m.name])
+        dropped.push(...inner.dropped)
+        return { ...m, config: { ...clean.config, project: inner.project } }
+      }
+    }
+    return { ...m, config: clean.config }
+  })
+  return { project: { ...project, modules }, dropped }
+}
+
+/** Il modulo indicato da un percorso di codici: il primo è nel progetto, gli altri nei progetti inclusi. */
+export function moduleAt(project: Project, path: string[]): ProjectModule | null {
+  if (path.length === 0 || path.length > MAX_DEPTH + 1) return null
+  const [first, ...rest] = path
+  const found = project.modules.find((m) => m.id === first)
+  if (!found) return null
+  if (rest.length === 0) return found
+  if (found.type !== 'subagent' && found.type !== 'loop') return null
+  const inner = embedded(found.config)
+  return inner ? moduleAt(inner, rest) : null
+}
+
+/** Che cosa un modulo vuole usare. */
+export interface ToolUse {
+  /** Il nome dello strumento integrato, 'knowledge' per il modulo Conoscenza, o il nome dello strumento del server. */
+  name: string
+  /** La cartella su cui lavora. */
+  folder: string
+  /** Per uno strumento di un server MCP: il codice del server. */
+  server?: string
+}
+
+export type Refusal = 'not-allowed' | 'outside-limits'
+
+/**
+ * Vero se il modulo, così com'è configurato, può usare lo strumento su quella cartella.
+ * I limiti del progetto (`permissions.folders` e `permissions.tools`), quando non sono vuoti, restringono ancora.
+ */
+export function allowedUse(project: Project, module: ProjectModule, use: ToolUse): Refusal | null {
+  const c = module.config
+  if (use.name === 'knowledge' && !use.server) {
+    if (module.type !== 'knowledge' || typeof c.folder !== 'string' || !c.folder || c.folder !== use.folder) return 'not-allowed'
+  } else if (use.server) {
+    const servers = Array.isArray(c.servers) ? c.servers : []
+    if (module.type !== 'agent' || !servers.includes(use.server)) return 'not-allowed'
+  } else {
+    const def = toolDef(use.name)
+    if (!def || module.type !== 'agent' || c[def.enabledBy] !== true) return 'not-allowed'
+    if (def.enabledBy !== 'web' && (typeof c.folder !== 'string' || !c.folder || c.folder !== use.folder)) return 'not-allowed'
+  }
+  const limits = project.permissions
+  const usesFolder = use.name === 'knowledge' || (!use.server && toolDef(use.name)?.enabledBy !== 'web')
+  if (usesFolder && limits.folders.length > 0 && !limits.folders.includes(use.folder)) return 'outside-limits'
+  const toolName = use.server ? `${use.server}/${use.name}` : use.name
+  if (limits.tools.length > 0 && !limits.tools.includes(toolName) && !(use.server && limits.tools.includes(use.server))) return 'outside-limits'
+  return null
+}
+
+export interface ApprovalQuestion {
+  /** Lo strumento integrato o quello del server. */
+  name: string
+  server?: string
+  /** Vero se il modulo che agisce sta in un progetto incluso (Sotto-agente o Per ogni elemento). */
+  inner: boolean
+  /** La configurazione del modulo che agisce: mai quella del modulo esterno. */
+  config: Record<string, unknown>
+  /** Per uno strumento di un server: vero se per questo progetto la persona ha scelto "Consenti sempre". */
+  serverAlways?: boolean
+}
+
+/**
+ * Vero se prima di usare lo strumento bisogna chiedere alla persona.
+ * - Uno strumento integrato che agisce fuori dall'app (scrivere un file) chiede sempre, tranne che
+ *   in un Agente del progetto (non incluso) con "Scrivi senza chiedere".
+ * - Uno strumento di un server MCP chiede sempre, tranne con "Consenti sempre" scelto per questo progetto,
+ *   e mai da un progetto incluso.
+ */
+export function needsApproval(q: ApprovalQuestion): boolean {
+  if (q.server) return q.inner || q.serverAlways !== true
+  if (toolDef(q.name)?.sideEffects !== true) return false
+  return q.inner || q.config.confirmWrites !== 'always'
+}
+
+/** Gli strumenti che portano nell'esecuzione dati del computer o della Conoscenza. */
+export function readsLocalData(use: { name: string; server?: string }): boolean {
+  // Uno strumento di un server può leggere qualsiasi cosa: si considera sempre un dato locale.
+  return Boolean(use.server) || ['list_files', 'read_file', 'search_files', 'knowledge'].includes(use.name)
+}
+
+/** Ciò che un'esecuzione ha fatto finora, per decidere quando chiedere prima di aprire una pagina web. */
+export interface WebState {
+  /** Vero se l'esecuzione ha già letto file, documenti della Conoscenza o risposte di un server. */
+  readLocal: boolean
+  /** I siti già approvati dalla persona in questa esecuzione. */
+  sites: Set<string>
+}
+
+/** Il sito di un indirizzo, come si mostra e si ricorda: lo schema e il nome con la porta. null se non è un indirizzo. */
+export function siteOf(url: string): string | null {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Vero se prima di aprire l'indirizzo bisogna chiedere: dopo aver letto dati locali, ogni sito nuovo potrebbe
+ * riceverne una parte dentro l'indirizzo stesso.
+ */
+export function needsSiteApproval(state: WebState, url: string): boolean {
+  if (!state.readLocal) return false
+  const site = siteOf(url)
+  return site === null || !state.sites.has(site)
+}
+
+/** Da dove viene un progetto aperto: salvato da Arnia su questo computer, oppure ricevuto (scaricato, copiato). */
+export type Origin = 'this-computer' | 'received'
+
+/**
+ * Vero se prima della prima esecuzione bisogna mostrare il riepilogo "Che cosa può fare" e chiedere conferma.
+ * Un progetto creato o salvato con Arnia su questo computer non lo chiede; uno ricevuto sì, finché la persona non conferma.
+ */
+export function needsConsent(origin: Origin, consented: boolean): boolean {
+  return origin === 'received' && !consented
+}
+
+/**
+ * I moduli (con il percorso nei progetti inclusi) che interrogano un servizio in rete senza un prezzo,
+ * in un progetto con un limite di spesa: il motore non li esegue, e l'elenco Problemi li deve segnalare.
+ */
+export function unpricedModels(project: Project, isLocal: (profile: string) => boolean, capped = false, trail: string[] = []): string[] {
+  const limited = capped || project.permissions.maxCostUsd !== null
+  const found: string[] = []
+  for (const m of project.modules) {
+    const c = record(m.config)
+    const priced = (typeof c.priceIn === 'number' && c.priceIn >= 0) || (typeof c.priceOut === 'number' && c.priceOut >= 0)
+    if (limited && (m.type === 'model' || m.type === 'agent') && !priced && !isLocal(typeof c.profile === 'string' ? c.profile : '')) {
+      found.push([...trail, m.name].join(' › '))
+    }
+    if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
+      const inner = embedded(c)
+      if (inner) found.push(...unpricedModels(inner, isLocal, limited, [...trail, m.name]))
+    }
+  }
+  return found
+}

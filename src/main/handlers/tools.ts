@@ -1,0 +1,179 @@
+// I gestori delle richieste dell'interfaccia che riguardano esecuzioni, strumenti, cartelle e server MCP.
+// Non dipendono da Electron: ricevono tutto ciò che serve in `deps`, così si provano con dati malformati o ostili.
+// Ogni argomento arriva dall'interfaccia e va trattato come non fidato.
+import type { Lang } from '../../shared/modules'
+import { needsConsent, type Origin } from '../../shared/policy'
+import { powerLines } from '../../shared/powers'
+import { loadProject } from '../../shared/project'
+import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpResult } from '../../shared/mcp'
+import type { KnowledgeResult } from '../../shared/knowledge'
+import type { Confirmation, ToolGate } from '../gate'
+import type { Grants } from '../grants'
+
+const isString = (value: unknown): value is string => typeof value === 'string'
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export interface ToolHandlerDeps {
+  gate: ToolGate
+  grants: Grants
+  mcp: {
+    list(): McpServerInfo[]
+    get(id: string): { name: string; kind: 'stdio' | 'http'; target: string } | null
+    save(input: SaveMcpInput): SaveMcpResult
+    setPolicy(id: string, tool: string, policy: McpPolicy): McpServerInfo | null
+    knows(id: string, tool: string): boolean
+  }
+  hub: {
+    callTool(server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string>
+    discover(id: string, signal?: AbortSignal): Promise<McpServerInfo>
+    close(id: string): void
+  }
+  runTool(name: string, args: Record<string, unknown>, ctx: { folder?: string; signal?: AbortSignal }): Promise<string>
+  knowledge(folder: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<KnowledgeResult>
+  /** Chiede alla persona con una finestra di sistema. */
+  confirm(question: Confirmation): Promise<boolean>
+  /** La finestra di sistema per scegliere una cartella. null se la persona rinuncia. */
+  chooseFolder(): Promise<string | null>
+  /** Da dove viene il file di progetto aperto a quel percorso, e come ricordare che la persona ha confermato. */
+  origins: { of(path: string): Origin | null; trust(path: string): void }
+  /** Le richieste in corso, da fermare con llm:abort. */
+  running: Map<string, AbortController>
+  lang(): Lang
+}
+
+type Failure = { ok: false; code: string; message: string }
+const failure = (code: string, message = ''): Failure => ({ ok: false, code, message })
+
+export function createToolHandlers(deps: ToolHandlerDeps) {
+  /** Il codice di errore di uno strumento, se ne ha uno. */
+  const codeOf = (error: unknown): string => {
+    const code = (error as { code?: unknown } | null)?.code
+    return isString(code) ? code : 'failed'
+  }
+  const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+  /** Esegue un lavoro che si può fermare con llm:abort, sotto il codice di richiesta dato. */
+  const abortable = async (requestId: string, work: (signal: AbortSignal) => Promise<string>) => {
+    const controller = new AbortController()
+    deps.running.set(requestId, controller)
+    try {
+      return { ok: true as const, text: await work(controller.signal) }
+    } catch (error) {
+      if (controller.signal.aborted) return failure('aborted')
+      return failure(codeOf(error), messageOf(error))
+    } finally {
+      deps.running.delete(requestId)
+    }
+  }
+
+  /** Le scelte sugli strumenti dei server viste da un progetto: "Consenti sempre" vale solo per quello. */
+  const listFor = (project: unknown): McpServerInfo[] =>
+    deps.mcp.list().map((server) => ({
+      ...server,
+      tools: server.tools.map((tool) => {
+        if (isString(project) && deps.grants.hasServerTool(project, server.id, tool.name)) return { ...tool, policy: 'always' as const }
+        // Un "Consenti sempre" globale, di prima che valesse per progetto, ora chiede di nuovo.
+        return { ...tool, policy: tool.policy === 'always' ? ('ask' as const) : tool.policy }
+      }),
+    }))
+
+  return {
+    /**
+     * Registra un'esecuzione. `path` è il file del progetto, se è stato aperto da un file: se il file è stato
+     * ricevuto e la persona non ha ancora confermato, prima chiede con il riepilogo di ciò che il progetto può fare.
+     */
+    'run:begin': async (req: unknown) => {
+      if (!isRecord(req)) return { ok: false as const, code: 'invalid' }
+      const loaded = loadProject(req.project)
+      if (!loaded.ok) return { ok: false as const, code: 'invalid' }
+      const path = isString(req.path) ? req.path : null
+      const origin = path ? deps.origins.of(path) : null
+      if (path && origin && needsConsent(origin, false)) {
+        const lines = powerLines(loaded.project, deps.lang())
+        if (!(await deps.confirm({ kind: 'consent', project: loaded.project.name, lines }))) return { ok: false as const, code: 'no-consent' }
+        deps.origins.trust(path)
+      }
+      return deps.gate.begin(loaded.project)
+    },
+
+    'run:end': (runId: unknown) => {
+      deps.gate.end(runId)
+    },
+
+    'tool:run': async (req: unknown) => {
+      if (!isRecord(req) || !isString(req.requestId)) return failure('bad-request', 'The request is not valid.')
+      const requestId = req.requestId
+      const allowed = await deps.gate.authorize(req)
+      if (!allowed.ok) return failure(allowed.code, allowed.message)
+      const result = await abortable(requestId, async (signal) => {
+        if (allowed.server) return deps.hub.callTool(allowed.server, allowed.name, allowed.args, signal)
+        if (allowed.name === 'knowledge') return JSON.stringify(await deps.knowledge(allowed.folder, allowed.args, signal))
+        return deps.runTool(allowed.name, allowed.args, { folder: allowed.name === 'fetch_url' ? undefined : allowed.folder, signal })
+      })
+      if (result.ok) deps.gate.done(allowed)
+      return result
+    },
+
+    /** Sceglie una cartella con la finestra di sistema e la autorizza per quel progetto soltanto. */
+    'folder:choose': async (project: unknown) => {
+      if (!isString(project) || !project) return null
+      const folder = await deps.chooseFolder()
+      if (!folder) return null
+      deps.grants.addFolder(project, folder)
+      return folder
+    },
+
+    'mcp:list': (project?: unknown) => listFor(project),
+
+    /** Un server che è un programma si aggiunge solo dopo che la persona ha visto il comando che verrà eseguito. */
+    'mcp:save': async (input: unknown) => {
+      const clean: SaveMcpInput = {}
+      if (isRecord(input)) {
+        for (const field of ['name', 'kind', 'target', 'token'] as const) if (isString(input[field])) clean[field] = input[field]
+      }
+      if (clean.kind !== 'http' && isString(clean.target) && clean.target.trim() && isString(clean.name) && clean.name.trim()) {
+        if (!(await deps.confirm({ kind: 'server-command', name: clean.name.trim(), command: clean.target.trim() }))) {
+          return { ok: false as const, code: 'refused' as const }
+        }
+      }
+      return deps.mcp.save(clean)
+    },
+
+    /**
+     * "Chiedi" ed "Escludi" valgono per tutti i progetti; "Consenti sempre" solo per il progetto indicato,
+     * e solo dopo una conferma che mostra il server e il suo comando o indirizzo.
+     */
+    'mcp:policy': async (req: unknown) => {
+      if (!isRecord(req) || !isString(req.id) || !isString(req.tool) || !['ask', 'always', 'off'].includes(req.policy as string)) return null
+      const { id, tool } = req
+      const policy = req.policy as McpPolicy
+      const server = deps.mcp.get(id)
+      if (!server || !deps.mcp.knows(id, tool)) return null
+      if (policy === 'always') {
+        if (!isString(req.project) || !req.project) return null
+        if (!(await deps.confirm({ kind: 'server-always', project: req.project, server: server.name, tool, target: server.target }))) return null
+        deps.mcp.setPolicy(id, tool, 'ask')
+        deps.grants.setServerTool(req.project, id, tool, true)
+      } else {
+        deps.mcp.setPolicy(id, tool, policy)
+        if (isString(req.project)) deps.grants.setServerTool(req.project, id, tool, false)
+      }
+      return listFor(req.project).find((s) => s.id === id) ?? null
+    },
+
+    'mcp:discover': async (req: unknown): Promise<DiscoverResult> => {
+      if (!isRecord(req) || !isString(req.id) || !deps.mcp.get(req.id)) {
+        return { ok: false, code: 'unknown-server', message: String(isRecord(req) ? req.id : req) }
+      }
+      if (req.fresh === true) deps.hub.close(req.id)
+      try {
+        const info = await deps.hub.discover(req.id)
+        return { ok: true, server: listFor(req.project).find((s) => s.id === info.id) ?? info }
+      } catch (error) {
+        return { ok: false, code: 'failed', message: messageOf(error) }
+      }
+    },
+  }
+}
+
+export type ToolHandlers = ReturnType<typeof createToolHandlers>

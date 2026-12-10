@@ -9,6 +9,10 @@ export interface KnowledgeRequest {
   mode: 'search' | 'all'
   /** Quanto testo passare al massimo, in caratteri. */
   maxChars: number
+  /** Il modulo Conoscenza che chiede, preceduto dai moduli esterni se sta in un progetto incluso. */
+  path?: string[]
+  /** Identificativo deterministico della chiamata (vedi ToolRequest in engine.ts). */
+  site?: string
 }
 
 export interface KnowledgeResult {
@@ -95,8 +99,10 @@ export function stems(text: string): string[] {
     .map((word) => (word.length <= 4 || /\d/.test(word) ? word : word.slice(0, Math.max(4, word.length - 2))))
 }
 
+// Il testo di un file non deve poter chiudere il suo involucro né aprirne un altro: i segni "<document" e
+// "</document" dentro il testo perdono il "<". Il nome non può contenere virgolette né parentesi angolari.
 const wrap = (name: string, body: string, part?: string): string =>
-  `<document name="${name.replace(/"/g, "'")}"${part ? ` part="${part}"` : ''}>\n${body}\n</document>`
+  `<document name="${name.replace(/"/g, "'").replace(/[<>]/g, '_')}"${part ? ` part="${part}"` : ''}>\n${body.replace(/<(\/?\s*document)/gi, '‹$1')}\n</document>`
 
 /** Sceglie che cosa passare: i brani più vicini alla domanda, oppure tutti i documenti finché ci stanno. */
 export function select(

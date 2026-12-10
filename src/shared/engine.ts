@@ -29,6 +29,8 @@ export type RunErrorCode =
 const MAX_DEPTH = 5
 /** Quanti elementi insieme, quando un ciclo lavora in parallelo. */
 const PARALLEL = 3
+/** Il ritardo più lungo che un timer accetta (circa 24,8 giorni): oltre, il timer si riarma. */
+const MAX_TIMER_MS = 2 ** 31 - 1
 
 export type RunEvent =
   | { type: 'module-start'; moduleId: string }
@@ -108,6 +110,8 @@ export interface ModelCall {
   tools?: ToolSpec[]
   /** Chiede al servizio una risposta che sia un oggetto di dati. */
   json?: boolean
+  /** Identificativo deterministico della chiamata: vedi `site` in ToolRequest. */
+  site?: string
 }
 
 export interface ToolRequest {
@@ -117,6 +121,20 @@ export interface ToolRequest {
   folder: string
   /** Per uno strumento di un server MCP: il codice del server. */
   server?: string
+  /**
+   * Il modulo che agisce davvero: il suo codice, preceduto da quelli dei moduli esterni se sta in un progetto incluso.
+   * I permessi si leggono dalla configurazione di questo modulo, mai da quella del modulo esterno.
+   */
+  /** Il motore lo mette sempre; manca solo nelle richieste che l'interfaccia compone da sé (Conoscenza). */
+  path?: string[]
+  /** Vero se il modulo che agisce sta in un progetto incluso (Sotto-agente o Per ogni elemento). */
+  inner?: boolean
+  /**
+   * Identificativo deterministico della chiamata: il modulo, preceduto da quelli esterni con l'elemento del ciclo
+   * tra parentesi quadre, e l'ordinale della chiamata di quel modulo. Per esempio «ciclo[2]/agente#3».
+   * La stessa esecuzione dà sempre gli stessi identificativi: serviranno al motore in background per riprendere.
+   */
+  site?: string
 }
 
 /** Uno strumento offerto da un server MCP. */
@@ -189,6 +207,13 @@ export interface RunHost {
   language?: 'it' | 'en'
   /** Vero se per questo servizio conviene unire le istruzioni alla richiesta (modelli piccoli sul computer). */
   joinsInstructions?(profile: string): boolean
+  /**
+   * Per i progetti inclusi: conta una richiesta a un modello anche nel limite del progetto esterno.
+   * false vuol dire che quel limite è superato.
+   */
+  onStep?(): boolean
+  /** Per i progetti inclusi: vero se il progetto esterno ha un limite di spesa. */
+  costCapped?: boolean
 }
 
 export type RunOutcome = 'done' | 'stopped' | 'error'
@@ -229,7 +254,13 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   let budget = project.permissions.maxMinutes * 60_000
   let since = Date.now()
   let waiting = 0
-  let timer = setTimeout(expire, budget)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Un timer non accetta più di circa 24,8 giorni: per un tempo più lungo si riarma a ogni scadenza.
+  const arm = (ms: number): void => {
+    const now = Math.min(Math.max(ms, 0), MAX_TIMER_MS)
+    timer = setTimeout(() => (ms > MAX_TIMER_MS ? arm(ms - MAX_TIMER_MS) : expire()), now)
+  }
+  arm(budget)
   const human = async <T>(ask: () => Promise<T>): Promise<T> => {
     if (waiting++ === 0) {
       clearTimeout(timer)
@@ -240,7 +271,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     } finally {
       if (--waiting === 0) {
         since = Date.now()
-        timer = setTimeout(expire, Math.max(budget, 0))
+        arm(budget)
       }
     }
   }
@@ -264,23 +295,45 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   // Utilizzo dei modelli, modulo per modulo. I progetti inclusi lo riferiscono al modulo che li contiene.
   const usage = new Map<string, Usage>()
   const total = (): Usage => [...usage.values()].reduce(sum, NO_USAGE)
+  const capped = project.permissions.maxCostUsd !== null || host.costCapped === true
+  // L'ordinale delle chiamate di ogni modulo, per l'identificativo deterministico.
+  const ordinals = new Map<string, number>()
+  const siteOf = (moduleId: string): string => {
+    const n = (ordinals.get(moduleId) ?? 0) + 1
+    ordinals.set(moduleId, n)
+    return `${moduleId}#${n}`
+  }
   const spend = (moduleId: string, spent: Usage): void => {
     usage.set(moduleId, sum(usage.get(moduleId) ?? NO_USAGE, spent))
     host.onUsage?.(spent)
     const max = project.permissions.maxCostUsd
+    // Una spesa sconosciuta con un limite impostato conta come limite superato: altrimenti il limite non scatterebbe più.
+    if (max !== null && spent.cost === null) throw new Failure({ type: 'error', code: 'max-cost', moduleId, cause: 'no-price' })
     // Il costo si conosce solo a richiesta finita: il limite ferma l'esecuzione dopo la richiesta che lo supera.
     if (max !== null && (total().cost ?? 0) > max) throw new Failure({ type: 'error', code: 'max-cost', moduleId })
   }
+  /** Conta una richiesta a un modello. false se si supera il limite di richieste, di questo progetto o di quello esterno. */
+  let steps = 0
+  const step = (): boolean => {
+    steps += 1
+    const outer = host.onStep?.() ?? true
+    return steps <= project.permissions.maxSteps && outer
+  }
   /** Interroga un modello per conto di un modulo e ne conta token e spesa. */
   const ask = async (module: ProjectModule, call: ModelCall): Promise<ChatResult> => {
-    const result = await host.chat(call, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
+    const price = (key: string) => (typeof module.config[key] === 'number' && (module.config[key] as number) >= 0 ? (module.config[key] as number) : undefined)
+    const [priceIn, priceOut] = [price('priceIn'), price('priceOut')]
+    const free = host.local?.(call.profile) === true
+    // Con un limite di spesa, un servizio in rete senza prezzo non si interroga: la sua spesa non si potrebbe contare.
+    if (capped && !free && priceIn === undefined && priceOut === undefined) {
+      throw new Failure({ type: 'error', code: 'max-cost', moduleId: module.id, cause: 'no-price' })
+    }
+    const result = await host.chat({ ...call, site: siteOf(module.id) }, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
     if (controller.signal.aborted) return result
     const inputTokens = result.usage?.inputTokens ?? Math.ceil(call.messages.reduce((n, m) => n + m.content.length, 0) / 4)
     const outputTokens = result.usage?.outputTokens ?? Math.ceil(result.text.length / 4)
-    const price = (key: string) => (typeof module.config[key] === 'number' && (module.config[key] as number) >= 0 ? (module.config[key] as number) : undefined)
-    const [priceIn, priceOut] = [price('priceIn'), price('priceOut')]
     const cost =
-      host.local?.(call.profile) === true
+      free
         ? 0
         : priceIn === undefined && priceOut === undefined
           ? null
@@ -338,30 +391,39 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   type ErrorEvent = Extract<RunEvent, { type: 'error' }>
   // Esegue un progetto incluso. I suoi Ingressi ricevono ciò che `feed` restituisce; i suoi passi
   // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
-  const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '') => {
+  const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '', signal: AbortSignal = controller.signal) => {
     const outputs = new Map<string, string>()
     const state: { failure: ErrorEvent | null } = { failure: null }
+    const outerSite = (site: string | undefined): string => `${outerId}${prefix ? `[${prefix}]` : ''}/${site ?? ''}`
     const via = (event: { moduleId?: string; via?: string }): string =>
       [prefix, sub.modules.find((m) => m.id === event.moduleId)?.name ?? event.moduleId, event.via].filter(Boolean).join(' › ')
     const outcome = await runProject(
       sub,
       {
         askInput: async (innerId) => feed(innerId),
-        chat: (call, onDelta, signal) => host.chat(call, onDelta, signal),
+        chat: (call, onDelta, signal) => host.chat({ ...call, site: outerSite(call.site) }, onDelta, signal),
         joinsInstructions: host.joinsInstructions ? (profile) => host.joinsInstructions!(profile) : undefined,
         local: host.local ? (profile) => host.local!(profile) : undefined,
         language: host.language,
         // Ciò che spende un progetto incluso conta per il modulo che lo contiene, e per il limite di questo progetto.
         onUsage: (spent) => spend(outerId, spent),
+        // Anche le sue richieste contano nel limite di questo progetto.
+        onStep: step,
+        costCapped: capped,
         // Ogni modulo interno ha la sua memoria, distinta per modulo esterno e per elemento.
         memory: host.memory && {
           get: (key) => host.memory!.get(`${outerId}/${prefix}/${key}`),
           set: (key, messages) => host.memory!.set(`${outerId}/${prefix}/${key}`, messages),
         },
         // Gli strumenti di un progetto incluso agiscono a nome del modulo esterno.
-        callTool: host.callTool ? (_innerId, request, signal) => host.callTool!(outerId, request, signal) : undefined,
+        // Il percorso dice quale modulo interno agisce: i permessi si leggono dalla sua configurazione.
+        callTool: host.callTool
+          ? (_innerId, request, signal) => host.callTool!(outerId, { ...request, path: [outerId, ...(request.path ?? [_innerId])], inner: true, site: outerSite(request.site) }, signal)
+          : undefined,
         serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
-        knowledge: host.knowledge ? (_innerId, request, signal) => host.knowledge!(outerId, request, signal) : undefined,
+        knowledge: host.knowledge
+          ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])], site: outerSite(request.site) }, signal)
+          : undefined,
         // Un'approvazione chiesta da un progetto incluso arriva alla stessa persona, a nome del modulo esterno.
         review: host.review
           ? (innerId, request, signal) =>
@@ -376,13 +438,12 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           }
         },
       },
-      controller.signal,
+      signal,
       depth + 1,
     )
     return { outcome, outputs, failure: state.failure }
   }
 
-  let steps = 0
   try {
     for (const module of order) {
       if (controller.signal.aborted) return ended()
@@ -412,10 +473,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           values.set(`${module.id}.text`, withVariables(module.config.text))
           host.emit({ type: 'step', moduleId: module.id, received: [], produced: withVariables(module.config.text) })
         } else if (module.type === 'model') {
-          steps += 1
-          if (steps > project.permissions.maxSteps) {
-            throw new Failure({ type: 'error', code: 'max-steps', moduleId: module.id })
-          }
+          if (!step()) throw new Failure({ type: 'error', code: 'max-steps', moduleId: module.id })
           const asked = text(input(module, 'prompt'))
           // Con i campi della risposta il modello deve dare un oggetto con quei campi, e solo quello.
           const fields = fieldNames(module.config)
@@ -476,8 +534,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           // Le pagine web lette davvero: servono per l'elenco delle fonti, che non si lascia scrivere al modello.
           const pages: string[] = []
           for (let turn = 0; turn < maxTurns && answer === null; turn++) {
-            steps += 1
-            if (steps > project.permissions.maxSteps) break
+            if (!step()) break
             const result = await ask(module, {
               profile: text(module.config.profile),
               model: text(module.config.model),
@@ -517,7 +574,9 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
                 try {
                   reply = await host.callTool(
                     module.id,
-                    far ? { name: far.name, args, folder: '', server: far.server } : { name: call.name, args, folder: text(module.config.folder) },
+                    far
+                      ? { name: far.name, args, folder: '', server: far.server, path: [module.id], inner: false, site: siteOf(module.id) }
+                      : { name: call.name, args, folder: text(module.config.folder), path: [module.id], inner: false, site: siteOf(module.id) },
                     controller.signal,
                   )
                   ok = true
@@ -551,7 +610,11 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           if (!host.knowledge) throw new Error('Documents cannot be read here.')
           const mode = module.config.mode === 'all' ? 'all' : 'search'
           const maxChars = typeof module.config.maxChars === 'number' && module.config.maxChars >= 200 ? module.config.maxChars : 6000
-          const { text: found, ...counts } = await host.knowledge(module.id, { folder: text(module.config.folder), query, mode, maxChars }, controller.signal)
+          const { text: found, ...counts } = await host.knowledge(
+            module.id,
+            { folder: text(module.config.folder), query, mode, maxChars, path: [module.id], site: siteOf(module.id) },
+            controller.signal,
+          )
           if (controller.signal.aborted) return ended()
           values.set(`${module.id}.text`, found)
           host.emit({ type: 'step', moduleId: module.id, received: [query], produced: found, knowledge: { ...counts, mode, maxChars } })
@@ -615,27 +678,41 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
               throw new Failure({ type: 'error', code: 'too-many-items', moduleId: module.id })
             }
             const results: Awaited<ReturnType<typeof runInner>>[] = []
+            // Il primo elemento che non riesce ferma anche quelli in corso: il ciclo ha un suo interruttore.
+            const cycle = new AbortController()
+            const halt = () => cycle.abort()
+            controller.signal.addEventListener('abort', halt)
+            let failed: Awaited<ReturnType<typeof runInner>> | undefined
             const one = async (index: number) => {
-              results[index] = await runInner(sub, module.id, () => items[index], String(index + 1))
-            }
-            if (module.config.parallel === true) {
-              let next = 0
-              const worker = async () => {
-                while (next < items.length && !controller.signal.aborted) await one(next++)
-              }
-              await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, worker))
-            } else {
-              for (let index = 0; index < items.length; index++) {
-                await one(index)
-                if (results[index].outcome !== 'done') break
+              const result = await runInner(sub, module.id, () => items[index], String(index + 1), cycle.signal)
+              results[index] = result
+              if (result.outcome === 'error' && !failed) {
+                failed = result
+                cycle.abort()
               }
             }
-            const done = results.filter(Boolean)
-            if (controller.signal.aborted || done.some((r) => r.outcome === 'stopped')) return ended()
-            const failed = done.find((r) => r.outcome === 'error')
+            try {
+              if (module.config.parallel === true) {
+                let next = 0
+                const worker = async () => {
+                  while (next < items.length && !cycle.signal.aborted) await one(next++)
+                }
+                await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, worker))
+              } else {
+                for (let index = 0; index < items.length; index++) {
+                  await one(index)
+                  if (results[index].outcome !== 'done') break
+                }
+              }
+            } finally {
+              controller.signal.removeEventListener('abort', halt)
+            }
+            if (controller.signal.aborted) return ended()
             if (failed) {
               throw new Failure(failed.failure ?? { type: 'error', code: 'module', moduleId: module.id })
             }
+            const done = results.filter(Boolean)
+            if (done.some((r) => r.outcome === 'stopped')) return ended()
             // Di ogni elemento si tiene il testo dell'ultima Uscita raggiunta.
             const joined = done.map((r) => [...r.outputs.values()].at(-1) ?? '').join('\n\n')
             values.set(`${module.id}.text`, joined)
@@ -685,7 +762,10 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         return 'error'
       }
       }
-      host.emit({ type: 'values', moduleId: module.id, values: Object.fromEntries([...values].filter(([key]) => key.startsWith(`${module.id}.`))) })
+      // Solo un modulo riuscito dice i suoi valori: uno passato sulla strada "Se fallisce" alla ripresa va rifatto.
+      if (!values.has(`${module.id}.error`)) {
+        host.emit({ type: 'values', moduleId: module.id, values: Object.fromEntries([...values].filter(([key]) => key.startsWith(`${module.id}.`))) })
+      }
       host.emit({ type: 'module-end', moduleId: module.id })
     }
     report()

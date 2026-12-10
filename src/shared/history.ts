@@ -31,13 +31,19 @@ export function record<T>(history: History<T>, next: T, label: string, mergeKey?
   }
 }
 
+/** Dopo Annulla o Ripeti la modifica seguente è sempre nuova: non si unisce al passo precedente. */
+const sealed = <T>(past: Step<T>[]): Step<T>[] => {
+  const last = past[past.length - 1]
+  return last?.mergeKey ? [...past.slice(0, -1), { state: last.state, label: last.label }] : past
+}
+
 export function undo<T>(history: History<T>): { history: History<T>; label: string } | null {
   const step = history.past[history.past.length - 1]
   if (!step) return null
   return {
     label: step.label,
     history: {
-      past: history.past.slice(0, -1),
+      past: sealed(history.past.slice(0, -1)),
       present: step.state,
       future: [{ state: history.present, label: step.label }, ...history.future],
     },

@@ -160,7 +160,7 @@ describe('nessuno strumento agisce fuori dai permessi', () => {
     ])
     expect(r.asked).toEqual([['conti']])
     expect(r.offered).toEqual(['conti__somma'])
-    expect(r.used).toEqual([{ name: 'somma', args: { a: 1 }, folder: '', server: 'conti' }])
+    expect(r.used).toEqual([{ name: 'somma', args: { a: 1 }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#2' }])
     expect(r.replies.slice(1)).toEqual([
       'conti__cancella: Error: the tool "conti__cancella" is not available.',
       'altro__somma: Error: the tool "altro__somma" is not available.',

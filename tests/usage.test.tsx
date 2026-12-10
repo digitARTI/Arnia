@@ -186,8 +186,10 @@ describe('limite di spesa', () => {
     expect(r.events.at(-1)).toMatchObject({ type: 'error', code: 'max-cost', moduleId: 'sotto' })
   })
 
-  it('senza prezzi non può fermare nulla', async () => {
-    expect((await run(plain({}, 0.000001), counted(100000, 100000))).outcome).toBe('done')
+  it('senza prezzi, con un limite, un servizio in rete non parte: la spesa non si potrebbe contare', async () => {
+    const r = await run(plain({}, 0.000001), counted(100000, 100000))
+    expect(r.outcome).toBe('error')
+    expect(r.events.at(-1)).toMatchObject({ type: 'error', code: 'max-cost', cause: 'no-price' })
   })
 })
 

@@ -87,7 +87,7 @@ describe('modulo Agente nel motore', () => {
       { text: 'Nella lista ci sono pane e latte.' },
     ])
     expect(await runProject(project(), h)).toBe('done')
-    expect(requests).toEqual([{ name: 'read_file', args: { path: 'lista.txt' }, folder: FOLDER }])
+    expect(requests).toEqual([{ name: 'read_file', args: { path: 'lista.txt' }, folder: FOLDER, path: ['agente'], inner: false, site: 'agente#2' }])
     expect(calls[0].tools?.map((tool) => tool.name)).toEqual(['list_files', 'read_file', 'search_files', 'write_file'])
     expect(calls[0].messages[0].content).toMatch(/^You can use tools\./)
     expect(calls[1].messages.slice(2)).toEqual([
@@ -298,7 +298,7 @@ describe('modulo Agente nell’interfaccia', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Consenti' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto.'))
-    expect(state.tools).toEqual([{ name: 'write_file', args: { path: 'nota.txt', content: 'Ciao' }, folder: FOLDER }])
+    expect(state.tools).toEqual([{ name: 'write_file', args: { path: 'nota.txt', content: 'Ciao' }, folder: FOLDER, path: ['agente'], inner: false, site: 'agente#2' }])
     const log = screen.getByRole('region', { name: 'Registro' })
     expect(log.textContent).toContain('Agente: vuole scrivere il file nota.txt.')
     expect(log.textContent).toContain('Agente: file nota.txt scritto.')

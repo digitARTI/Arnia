@@ -27,15 +27,21 @@ export interface Reference {
   path: string[]
 }
 
-const REF = /\{\{\s*([^{}]+?)\s*\}\}/g
+// Senza quantificatori pigri né spazi ai bordi nell'espressione: resta lineare anche con «{{» seguito da migliaia di spazi.
+const REF = /\{\{([^{}]*)\}\}/g
+
+const parse = (inner: string): Reference | null => {
+  if (!inner.trim()) return null
+  const [name, ...path] = inner.split('.').map((part) => part.trim())
+  return { raw: [name, ...path].join('.'), name, path }
+}
 
 /** I richiami {{…}} presenti in un testo, senza doppioni. */
 export function references(text: string): Reference[] {
   const found = new Map<string, Reference>()
   for (const match of text.matchAll(REF)) {
-    const [name, ...path] = match[1].split('.').map((part) => part.trim())
-    const raw = [name, ...path].join('.')
-    if (!found.has(raw)) found.set(raw, { raw, name, path })
+    const ref = parse(match[1])
+    if (ref && !found.has(ref.raw)) found.set(ref.raw, ref)
   }
   return [...found.values()]
 }
@@ -43,8 +49,8 @@ export function references(text: string): Reference[] {
 /** Sostituisce i richiami con ciò che `lookup` restituisce. Dove restituisce undefined il richiamo resta com'è. */
 export function fill(text: string, lookup: (ref: Reference) => string | undefined): string {
   return text.replace(REF, (whole, inner: string) => {
-    const [name, ...path] = inner.split('.').map((part) => part.trim())
-    return lookup({ raw: [name, ...path].join('.'), name, path }) ?? whole
+    const ref = parse(inner)
+    return (ref && lookup(ref)) ?? whole
   })
 }
 
@@ -82,7 +88,7 @@ export function parseStructured(reply: string, fields: string[]): Record<string,
   if (!found) return null
   const picked: Record<string, string> = {}
   for (const name of fields) {
-    if (!(name in found) || found[name] == null) return null
+    if (!Object.hasOwn(found, name) || found[name] == null) return null
     picked[name] = asText(found[name])
   }
   return picked
@@ -92,7 +98,7 @@ export function parseStructured(reply: string, fields: string[]): Record<string,
 export function pick(text: string, path: string[]): string | undefined {
   let value: unknown = objectIn(text)
   for (const part of path) {
-    if (value === null || typeof value !== 'object' || !(part in (value as Record<string, unknown>))) return undefined
+    if (value === null || typeof value !== 'object' || !Object.hasOwn(value, part)) return undefined
     value = (value as Record<string, unknown>)[part]
   }
   return value == null ? undefined : asText(value)
@@ -102,16 +108,16 @@ export type ParsedVariables = { ok: true; variables: Record<string, string> } | 
 
 /** Legge le variabili scritte una per riga come «nome = valore». Le righe vuote non contano. */
 export function parseVariables(text: string): ParsedVariables {
-  const variables: Record<string, string> = {}
+  const variables: Record<string, string> = Object.create(null) as Record<string, string>
   const lines = text.split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].trim()) continue
     const at = lines[i].indexOf('=')
     const name = at === -1 ? '' : lines[i].slice(0, at).trim()
-    if (!validName(name) || slotOf(name) || name in variables) return { ok: false, line: i + 1 }
+    if (!validName(name) || slotOf(name) || Object.hasOwn(variables, name)) return { ok: false, line: i + 1 }
     variables[name] = lines[i].slice(at + 1).trim()
   }
-  return { ok: true, variables }
+  return { ok: true, variables: { ...variables } }
 }
 
 export const formatVariables = (variables: Record<string, string>): string =>

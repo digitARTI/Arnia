@@ -3,6 +3,7 @@
 // Le finestre di sistema per aprire e salvare sono sostituite dal percorso in ARNIA_FILE.
 import { app, type BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
+import { devEnv } from './dev'
 
 type Modifier = 'control' | 'shift' | 'alt'
 
@@ -186,8 +187,9 @@ export function runKeyTest(win: BrowserWindow): void {
       zones.push(await read<string>(`document.activeElement?.closest('section')?.querySelector('h2')?.textContent ?? '?'`))
     }
     log.push({ passo: 'zone con F6', zones })
-    if (process.env.ARNIA_PDF) {
-      writeFileSync(process.env.ARNIA_PDF, await wc.printToPDF({ landscape: true, printBackground: true }))
+    const pdf = devEnv('ARNIA_PDF')
+    if (pdf) {
+      writeFileSync(pdf, await wc.printToPDF({ landscape: true, printBackground: true }))
     }
   }
 
