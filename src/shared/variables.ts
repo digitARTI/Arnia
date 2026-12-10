@@ -88,7 +88,7 @@ export function parseStructured(reply: string, fields: string[]): Record<string,
   if (!found) return null
   const picked: Record<string, string> = {}
   for (const name of fields) {
-    if (!(name in found) || found[name] == null) return null
+    if (!Object.hasOwn(found, name) || found[name] == null) return null
     picked[name] = asText(found[name])
   }
   return picked
@@ -98,7 +98,7 @@ export function parseStructured(reply: string, fields: string[]): Record<string,
 export function pick(text: string, path: string[]): string | undefined {
   let value: unknown = objectIn(text)
   for (const part of path) {
-    if (value === null || typeof value !== 'object' || !(part in (value as Record<string, unknown>))) return undefined
+    if (value === null || typeof value !== 'object' || !Object.hasOwn(value, part)) return undefined
     value = (value as Record<string, unknown>)[part]
   }
   return value == null ? undefined : asText(value)
@@ -108,16 +108,16 @@ export type ParsedVariables = { ok: true; variables: Record<string, string> } | 
 
 /** Legge le variabili scritte una per riga come «nome = valore». Le righe vuote non contano. */
 export function parseVariables(text: string): ParsedVariables {
-  const variables: Record<string, string> = {}
+  const variables: Record<string, string> = Object.create(null) as Record<string, string>
   const lines = text.split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].trim()) continue
     const at = lines[i].indexOf('=')
     const name = at === -1 ? '' : lines[i].slice(0, at).trim()
-    if (!validName(name) || slotOf(name) || name in variables) return { ok: false, line: i + 1 }
+    if (!validName(name) || slotOf(name) || Object.hasOwn(variables, name)) return { ok: false, line: i + 1 }
     variables[name] = lines[i].slice(at + 1).trim()
   }
-  return { ok: true, variables }
+  return { ok: true, variables: { ...variables } }
 }
 
 export const formatVariables = (variables: Record<string, string>): string =>
