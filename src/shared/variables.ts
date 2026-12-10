@@ -27,15 +27,21 @@ export interface Reference {
   path: string[]
 }
 
-const REF = /\{\{\s*([^{}]+?)\s*\}\}/g
+// Senza quantificatori pigri né spazi ai bordi nell'espressione: resta lineare anche con «{{» seguito da migliaia di spazi.
+const REF = /\{\{([^{}]*)\}\}/g
+
+const parse = (inner: string): Reference | null => {
+  if (!inner.trim()) return null
+  const [name, ...path] = inner.split('.').map((part) => part.trim())
+  return { raw: [name, ...path].join('.'), name, path }
+}
 
 /** I richiami {{…}} presenti in un testo, senza doppioni. */
 export function references(text: string): Reference[] {
   const found = new Map<string, Reference>()
   for (const match of text.matchAll(REF)) {
-    const [name, ...path] = match[1].split('.').map((part) => part.trim())
-    const raw = [name, ...path].join('.')
-    if (!found.has(raw)) found.set(raw, { raw, name, path })
+    const ref = parse(match[1])
+    if (ref && !found.has(ref.raw)) found.set(ref.raw, ref)
   }
   return [...found.values()]
 }
@@ -43,8 +49,8 @@ export function references(text: string): Reference[] {
 /** Sostituisce i richiami con ciò che `lookup` restituisce. Dove restituisce undefined il richiamo resta com'è. */
 export function fill(text: string, lookup: (ref: Reference) => string | undefined): string {
   return text.replace(REF, (whole, inner: string) => {
-    const [name, ...path] = inner.split('.').map((part) => part.trim())
-    return lookup({ raw: [name, ...path].join('.'), name, path }) ?? whole
+    const ref = parse(inner)
+    return (ref && lookup(ref)) ?? whole
   })
 }
 

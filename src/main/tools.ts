@@ -174,13 +174,56 @@ export function isPrivateAddress(address: string): boolean {
 
 const systemLookup = async (host: string): Promise<string[]> => (await dnsLookup(host, { all: true })).map((r) => r.address)
 
-/** Toglie i tag di una pagina e lascia il testo. */
+const BLOCK = /<(script|style|noscript|svg|head)\b/gi
+
+/** Toglie i blocchi di codice (script, stili…) fino alla loro chiusura. Un blocco mai chiuso resta: lo toglie poi il passo dei tag. */
+function withoutBlocks(html: string): string {
+  const lower = html.toLowerCase()
+  const unclosed = new Set<string>()
+  let out = ''
+  let last = 0
+  BLOCK.lastIndex = 0
+  for (let match = BLOCK.exec(html); match; match = BLOCK.exec(html)) {
+    const name = match[1].toLowerCase()
+    if (unclosed.has(name)) continue
+    const close = lower.indexOf(`</${name}>`, BLOCK.lastIndex)
+    // Se manca la chiusura qui, manca anche per ogni apertura che segue: non si cerca più.
+    if (close === -1) {
+      unclosed.add(name)
+      continue
+    }
+    out += `${html.slice(last, match.index)} `
+    last = close + name.length + 3
+    BLOCK.lastIndex = last
+  }
+  return out + html.slice(last)
+}
+
+/** Sostituisce con uno spazio ogni tratto da `open` a `close`. Un tratto aperto e mai chiuso resta com'è. */
+function withoutSpans(text: string, open: string, close: string, minInside = 0): string {
+  let out = ''
+  let last = 0
+  for (let start = text.indexOf(open); start !== -1; ) {
+    const end = text.indexOf(close, start + open.length)
+    if (end === -1) break
+    if (end - start - open.length < minInside) {
+      start = text.indexOf(open, start + 1)
+      continue
+    }
+    out += `${text.slice(last, start)} `
+    last = end + close.length
+    start = text.indexOf(open, last)
+  }
+  return out + text.slice(last)
+}
+
+/**
+ * Toglie i tag di una pagina e lascia il testo. Lavora in tempo lineare anche con tag non chiusi:
+ * una pagina costruita apposta non deve poter bloccare il programma.
+ */
 export function pageText(html: string): string {
-  return html
-    .replace(/<(script|style|noscript|svg|head)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>|<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
+  const parts = withoutSpans(withoutBlocks(html), '<!--', '-->').replace(/<\/(p|div|li|h[1-6]|tr|section|article)>|<br\s*\/?>/gi, '\n')
+  return withoutSpans(parts, '<', '>', 1)
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
