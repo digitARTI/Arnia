@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname } from 'node:path'
 import type { McpPolicy, McpServerInfo, McpTool, SaveMcpInput, SaveMcpResult } from '../shared/mcp'
+import { textLimited } from '../shared/http'
 import { checkUrl, type SystemCrypto } from './profiles'
 
 export type { McpPolicy, McpServerInfo, McpTool, SaveMcpInput, SaveMcpResult }
@@ -26,6 +27,28 @@ const START_TIMEOUT = 60_000
 const CALL_TIMEOUT = 120_000
 const MAX_RESULT = 20_000
 const MAX_TOOLS = 100
+/** Quanto può essere lunga una risposta di un server in rete. */
+const MAX_REPLY_BYTES = 8 * 1024 * 1024
+
+// Le sole variabili d'ambiente che servono ad avviare un programma e a trovarne altri.
+// Tutto il resto (chiavi, codici d'accesso, impostazioni di Arnia) resta fuori dal programma del server.
+const KEPT_ENV = new Set(
+  [
+    'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM',
+    'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME',
+    'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'COMMONPROGRAMFILES',
+    'HOMEDRIVE', 'HOMEPATH', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS',
+  ],
+)
+
+/** L'ambiente minimo per un programma MCP. Su Windows i nomi delle variabili non distinguono le maiuscole. */
+export function minimalEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const kept: Record<string, string> = {}
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined && KEPT_ENV.has(name.toUpperCase())) kept[name] = value
+  }
+  return kept
+}
 
 /** Divide una riga di comando in programma e argomenti, rispettando le virgolette. */
 export function splitCommand(line: string): string[] {
@@ -221,7 +244,7 @@ class StdioTransport implements Transport {
     const windows = process.platform === 'win32'
     // Su Windows molti programmi (npx, uvx) sono file .cmd, che si avviano solo attraverso l'interprete:
     // lì la riga passa così com'è, come se la persona l'avesse scritta in un terminale.
-    const options = { cwd: homedir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] }
+    const options = { cwd: homedir(), env: minimalEnv(process.env), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] }
     this.child = windows ? spawn(command, { ...options, shell: true }) : spawn(program, args, options)
     const fail = (error: McpError) => {
       if (this.dead) return
@@ -329,7 +352,8 @@ class HttpTransport implements Transport {
     const work = (async () => {
       const response = await this.post({ jsonrpc: '2.0', id, method, params }, controller.signal)
       if (!response.ok) throw new McpError('http', `HTTP ${response.status}`)
-      const text = await response.text()
+      const { text, cut } = await textLimited(response, MAX_REPLY_BYTES)
+      if (cut) throw new McpError('protocol', 'The answer is too long.')
       const replies: RpcReply[] = []
       if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
         for (const event of text.split(/\r?\n\r?\n/)) {

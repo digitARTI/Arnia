@@ -70,9 +70,10 @@ describe('collegamento a un programma sul computer', () => {
       ['somma', 'ask', true],
       ['annota', 'ask', false],
       ['rompi', 'ask', false],
+      ['ambiente', 'ask', false],
     ])
     expect(info.tools[0].parameters).toMatchObject({ type: 'object', required: ['a', 'b'] })
-    expect(store().list()[0].tools).toHaveLength(3)
+    expect(store().list()[0].tools).toHaveLength(4)
     expect(await hub.callTool('prova', 'somma', { a: 1234, b: 4321 })).toBe('5555')
     expect(await hub.callTool('prova', 'somma', { a: 1, b: 1 })).toBe('2')
   }, 20000)
