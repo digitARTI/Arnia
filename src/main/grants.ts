@@ -1,0 +1,78 @@
+// Le autorizzazioni date dalla persona su questo computer, legate al progetto per cui le ha date:
+// le cartelle scelte con la finestra di sistema e gli strumenti dei server MCP con "Consenti sempre".
+// Una cartella scelta per un progetto non vale per un altro.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+const isString = (value: unknown): value is string => typeof value === 'string'
+
+/** Legge una mappa "progetto → elenco di testi" ignorando ciò che non ha quella forma. */
+function readMap(value: unknown): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>()
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return map
+  for (const [project, list] of Object.entries(value)) {
+    if (project === '__proto__' || !Array.isArray(list)) continue
+    const items = list.filter(isString)
+    if (items.length > 0) map.set(project, new Set(items))
+  }
+  return map
+}
+
+const plain = (map: Map<string, Set<string>>): Record<string, string[]> =>
+  Object.fromEntries([...map].filter(([, set]) => set.size > 0).map(([project, set]) => [project, [...set]]))
+
+export class Grants {
+  private folders = new Map<string, Set<string>>()
+  private servers = new Map<string, Set<string>>()
+
+  constructor(private file: string) {
+    try {
+      const data = JSON.parse(readFileSync(file, 'utf8')) as { folders?: unknown; servers?: unknown }
+      this.folders = readMap(data?.folders)
+      this.servers = readMap(data?.servers)
+    } catch {
+      // Nessuna autorizzazione ancora, o un file illeggibile: non si autorizza nulla.
+    }
+  }
+
+  private write(): void {
+    try {
+      mkdirSync(dirname(this.file), { recursive: true })
+      const temporary = `${this.file}.tmp`
+      writeFileSync(temporary, JSON.stringify({ version: 1, folders: plain(this.folders), servers: plain(this.servers) }, null, 2), 'utf8')
+      renameSync(temporary, this.file)
+    } catch (error) {
+      console.error('Autorizzazioni non salvate:', error)
+    }
+  }
+
+  hasFolder(project: string, folder: string): boolean {
+    return this.folders.get(project)?.has(folder) === true
+  }
+
+  addFolder(project: string, folder: string): void {
+    if (this.hasFolder(project, folder)) return
+    this.folders.set(project, new Set([...(this.folders.get(project) ?? []), folder]))
+    this.write()
+  }
+
+  /** Vero se per questo progetto la persona ha scelto "Consenti sempre" per lo strumento del server. */
+  hasServerTool(project: string, server: string, tool: string): boolean {
+    return this.servers.get(project)?.has(`${server}/${tool}`) === true
+  }
+
+  setServerTool(project: string, server: string, tool: string, always: boolean): void {
+    const key = `${server}/${tool}`
+    const set = new Set(this.servers.get(project) ?? [])
+    if (always === set.has(key)) return
+    if (always) set.add(key)
+    else set.delete(key)
+    this.servers.set(project, set)
+    this.write()
+  }
+
+  /** Gli strumenti dei server con "Consenti sempre" per un progetto, come «server/strumento». */
+  serverToolsOf(project: string): string[] {
+    return [...(this.servers.get(project) ?? [])]
+  }
+}

@@ -49,3 +49,47 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
   }
   return found
 }
+
+const LINES = {
+  it: {
+    model: '{module}: usa il servizio {profile}, modello {model}.',
+    read: '{module}: legge i file della cartella {folder}.',
+    writeAsks: '{module}: scrive file nella cartella {folder}, chiedendo ogni volta.',
+    writeFree: '{module}: scrive file nella cartella {folder} senza chiedere.',
+    web: '{module}: legge pagine web.',
+    server: '{module}: usa gli strumenti del server MCP {server}.',
+    review: '{module}: si ferma per farti approvare.',
+    none: 'Non usa modelli, file, pagine web né server.',
+    unset: 'non scelta',
+  },
+  en: {
+    model: '{module}: uses the service {profile}, model {model}.',
+    read: '{module}: reads the files of the folder {folder}.',
+    writeAsks: '{module}: writes files in the folder {folder}, asking every time.',
+    writeFree: '{module}: writes files in the folder {folder} without asking.',
+    web: '{module}: reads web pages.',
+    server: '{module}: uses the tools of the MCP server {server}.',
+    review: '{module}: stops for your approval.',
+    none: 'It uses no models, files, web pages or servers.',
+    unset: 'not chosen',
+  },
+} as const
+
+/**
+ * Il riepilogo "Che cosa può fare" in righe di testo semplice, una per potere.
+ * Serve dove non c'è l'interfaccia: la finestra di sistema che chiede conferma prima di eseguire un progetto ricevuto.
+ */
+export function powerLines(project: Project, lang: 'it' | 'en'): string[] {
+  const t = LINES[lang]
+  const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '')
+  const lines = powersOf(project).map((p) => {
+    const folder = 'folder' in p ? p.folder || t.unset : ''
+    if (p.kind === 'model') return fill(t.model, { module: p.module, profile: p.profile || t.unset, model: p.model || t.unset })
+    if (p.kind === 'read') return fill(t.read, { module: p.module, folder })
+    if (p.kind === 'write') return fill(p.asks ? t.writeAsks : t.writeFree, { module: p.module, folder })
+    if (p.kind === 'web') return fill(t.web, { module: p.module })
+    if (p.kind === 'server') return fill(t.server, { module: p.module, server: p.server })
+    return fill(t.review, { module: p.module })
+  })
+  return lines.length > 0 ? lines : [t.none]
+}

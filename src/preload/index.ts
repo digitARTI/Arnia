@@ -41,13 +41,20 @@ contextBridge.exposeInMainWorld('arnia', {
     }
   },
   abortChat: (requestId: string) => ipcRenderer.send('llm:abort', requestId),
-  chooseFolder: () => ipcRenderer.invoke('folder:choose'),
+  // La cartella vale solo per il progetto indicato (il suo codice).
+  chooseFolder: (project?: string) => ipcRenderer.invoke('folder:choose', project),
   readProjectFile: () => ipcRenderer.invoke('project:read'),
+  // Prima di un'esecuzione: il processo principale registra il progetto e ne controlla ogni strumento.
+  // `path` è il file da cui il progetto è stato aperto, se c'è: un progetto ricevuto chiede conferma.
+  beginRun: (project: unknown, path: string | null) => ipcRenderer.invoke('run:begin', { project, path }),
+  endRun: (runId: string) => ipcRenderer.send('run:end', runId),
+  // La richiesta deve contenere runId, path e inner, come li dà il motore.
   runTool: (request: unknown) => ipcRenderer.invoke('tool:run', request),
-  listServers: () => ipcRenderer.invoke('mcp:list'),
+  listServers: (project?: string) => ipcRenderer.invoke('mcp:list', project),
   saveServer: (input: unknown) => ipcRenderer.invoke('mcp:save', input),
   removeServer: (id: string) => ipcRenderer.invoke('mcp:remove', id),
-  discoverServer: (id: string, fresh: boolean) => ipcRenderer.invoke('mcp:discover', { id, fresh }),
-  setToolPolicy: (id: string, tool: string, policy: string) => ipcRenderer.invoke('mcp:policy', { id, tool, policy }),
+  discoverServer: (id: string, fresh: boolean, project?: string) => ipcRenderer.invoke('mcp:discover', { id, fresh, project }),
+  // "always" vale solo per il progetto indicato, e il processo principale chiede conferma con una finestra di sistema.
+  setToolPolicy: (id: string, tool: string, policy: string, project?: string) => ipcRenderer.invoke('mcp:policy', { id, tool, policy, project }),
   notify: (title: string, body: string) => ipcRenderer.send('window:notify', { title, body }),
 })
