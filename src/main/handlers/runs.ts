@@ -1,0 +1,177 @@
+// Le esecuzioni: l'interfaccia chiede di avviarle, il principale le registra nel cancello e le passa al motore,
+// poi instrada eventi e domande e risponde alle richieste del motore (strumenti, server, chiavi).
+// Non dipende da Electron: i gestori si provano con dati malformati o ostili (tests/runs.test.ts).
+import { embedded } from '../../shared/modules'
+import type { Project } from '../../shared/project'
+import { parseUiStart, type FromEngine } from '../../shared/protocol'
+import type { ServerTool } from '../../shared/engine'
+import type { Broker, Sender } from '../broker'
+import type { ToolGate } from '../gate'
+import type { ToolHandlers } from './tools'
+
+export interface RunHandlerDeps {
+  tools: Pick<ToolHandlers, 'run:begin' | 'tool:run' | 'mcp:discover'>
+  gate: ToolGate
+  broker: Broker
+  /** Il lavoro in corso nel principale, per codice di richiesta: tool.abort lo ferma. */
+  running: Map<string, AbortController>
+  engine: {
+    alive: boolean
+    request(type: string, body: Record<string, unknown>, timeout?: number): Promise<unknown>
+    send(type: string, body?: Record<string, unknown>): void
+    reply(re: number, body: unknown): void
+  }
+  /** Il custode dei segreti: la chiave di un servizio ('' se non ne ha), null se il servizio non esiste. */
+  secrets: { profile(id: string): string | null }
+  serverName(id: string): string
+}
+
+type StartResult = { ok: true; runId: string; kept: string[] } | { ok: false; code: string }
+
+/** I servizi AI che i moduli di un progetto usano, anche nei progetti inclusi. */
+export function profilesOf(project: Project, found = new Set<string>(), depth = 0): Set<string> {
+  if (depth > 6) return found
+  for (const module of project.modules) {
+    if (typeof module.config.profile === 'string') found.add(module.config.profile)
+    const inner = embedded(module.config)
+    if (inner) profilesOf(inner, found, depth + 1)
+  }
+  return found
+}
+
+export function createRunHandlers(deps: RunHandlerDeps) {
+  const { gate, broker, engine } = deps
+
+  const end = (runId: string, outcome: 'done' | 'stopped' | 'error', code?: string) => {
+    broker.ended(runId, outcome, code)
+    gate.end(runId)
+  }
+
+  return {
+    /** L'interfaccia chiede di eseguire un progetto: a mano, un turno di conversazione o un caso di prova. */
+    'run:start': async (sender: Sender, raw: unknown): Promise<StartResult> => {
+      const parsed = parseUiStart(raw)
+      if (!parsed.ok) return { ok: false, code: 'invalid' }
+      const request = parsed.message
+      if (!engine.alive) return { ok: false, code: 'engine-stopped' }
+      // Consenso per un progetto ricevuto e registrazione nel cancello, come prima della tappa 3.
+      const begun = await deps.tools['run:begin']({ project: request.project, path: request.path })
+      if (!begun.ok) return { ok: false, code: begun.code }
+      const runId = begun.runId
+      const project = gate.projectFor(runId)!
+      broker.register(runId, sender, project)
+      try {
+        const reply = (await engine.request(
+          'run.start',
+          {
+            runId,
+            project,
+            kind: request.kind,
+            mode: request.mode,
+            ...(request.answers ? { answers: request.answers } : {}),
+            ...(request.message !== undefined ? { message: request.message } : {}),
+            ...(request.conversationId ? { conversationId: request.conversationId } : {}),
+            ...(request.lang ? { lang: request.lang } : {}),
+          },
+          30_000,
+        )) as { ok: true; kept: string[] } | { ok: false; code: string }
+        if (!reply.ok) {
+          broker.forget(runId)
+          gate.end(runId)
+          return { ok: false, code: reply.code }
+        }
+        return { ok: true, runId, kept: reply.kept }
+      } catch (error) {
+        broker.forget(runId)
+        gate.end(runId)
+        const code = (error as { code?: unknown } | null)?.code
+        return { ok: false, code: code === 'engine-stopped' ? 'engine-stopped' : 'failed' }
+      }
+    },
+
+    /** Una risposta di contenuto: testo di un Ingresso, verdetto, passo per passo. Mai un permesso. */
+    'run:answer': (sender: Sender, raw: unknown): void => {
+      const answer = broker.answer(sender, raw)
+      if (answer) engine.send('run.answer', { runId: answer.runId, askId: answer.askId, answer: answer.answer })
+    },
+
+    'run:stop': (sender: Sender, runId: unknown): void => {
+      if (broker.owns(sender, runId)) engine.send('run.stop', { runId })
+    },
+
+    /** Una finestra chiusa: le sue esecuzioni a mano si fermano. */
+    senderGone: (sender: Sender): void => {
+      for (const runId of broker.runsOf(sender)) {
+        engine.send('run.stop', { runId })
+        broker.forget(runId)
+      }
+    },
+
+    /** Il motore si è fermato: le esecuzioni a mano in corso finiscono con "il motore si è fermato". */
+    engineStopped: (): void => {
+      for (const runId of broker.all()) end(runId, 'error', 'engine-stopped')
+    },
+
+    /** Un messaggio del motore, già convalidato. */
+    engineMessage: async (message: Exclude<FromEngine, { type: 'reply' }>): Promise<void> => {
+      switch (message.type) {
+        case 'run.event':
+          return broker.event(message.runId, message.event)
+        case 'run.ask': {
+          const { runId, askId, kind, payload } = message
+          return broker.ask(runId, askId, { kind, payload } as Parameters<Broker['ask']>[2])
+        }
+        case 'run.ended':
+          return end(message.runId, message.outcome)
+        case 'tool.run': {
+          const result = await deps.tools['tool:run']({ ...message.request, runId: message.runId, requestId: message.requestId })
+          return engine.reply(message.id, result.ok ? { ok: true, text: result.text } : { ok: false, code: result.code, message: result.message })
+        }
+        case 'tool.abort':
+          return void deps.running.get(message.requestId)?.abort()
+        case 'mcp.tools': {
+          const project = broker.projectOf(message.runId)
+          if (!project) return engine.reply(message.id, { ok: false, code: 'unknown-run', message: '', server: '' })
+          const found: ServerTool[] = []
+          for (const id of message.servers) {
+            const r = await deps.tools['mcp:discover']({ id, fresh: false, project: project.id })
+            if (!r.ok) {
+              return engine.reply(message.id, {
+                ok: false,
+                code: r.code === 'unknown-server' ? 'server-missing' : 'server-failed',
+                message: r.message.slice(0, 4000),
+                server: deps.serverName(id).slice(0, 200),
+              })
+            }
+            for (const tool of r.server.tools) {
+              if (tool.policy !== 'off') found.push({ server: id, serverName: r.server.name, name: tool.name, description: tool.description, parameters: tool.parameters })
+            }
+          }
+          return engine.reply(message.id, { ok: true, tools: found })
+        }
+        case 'secret.get': {
+          // Una chiave solo per un'esecuzione registrata che usa davvero quel servizio. Mai nel registro.
+          const project = broker.projectOf(message.runId)
+          if (message.kind !== 'profile' || !project || !profilesOf(project).has(message.of)) return engine.reply(message.id, { ok: false })
+          const value = deps.secrets.profile(message.of)
+          return engine.reply(message.id, value === null ? { ok: false } : { ok: true, value })
+        }
+        case 'gate.begin':
+        case 'gate.authorize':
+          // Le esecuzioni delle automazioni arrivano con i pacchetti R e S.
+          return engine.reply(message.id, { ok: false, code: 'not-implemented' })
+        case 'gate.end':
+          return gate.end(message.runId)
+        case 'log':
+          return void (message.level === 'info' ? console.log : console.error)(`[arnia] motore: ${message.text}`)
+        case 'notify':
+        case 'pending.changed':
+        case 'automations.changed':
+          // Notifiche e coda delle approvazioni: pacchetti Y e R.
+          return
+      }
+    },
+  }
+}
+
+export type RunHandlers = ReturnType<typeof createRunHandlers>

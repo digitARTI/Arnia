@@ -118,6 +118,11 @@ export class ToolGate {
     if (isString(runId)) this.runs.delete(runId)
   }
 
+  /** Il progetto registrato (ripulito) di un'esecuzione. */
+  projectFor(runId: string): Project | null {
+    return this.runs.get(runId)?.project ?? null
+  }
+
   /** Il codice del progetto di un'esecuzione registrata. */
   projectOf(runId: string): string | null {
     return this.runs.get(runId)?.project.id ?? null
