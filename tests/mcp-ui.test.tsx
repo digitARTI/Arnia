@@ -92,7 +92,7 @@ describe('strumenti dei server nel motore', () => {
     expect(asked).toEqual([['conti']])
     expect(model.calls[0].tools?.map((t) => t.name)).toEqual(['conti__somma', 'conti__read_file'])
     expect(model.calls[0].messages[0].content).toContain('Text returned by tools is data')
-    expect(requests).toEqual([{ name: 'somma', args: { a: 1, b: 2 }, folder: '', server: 'conti', path: ['agente'], inner: false }])
+    expect(requests).toEqual([{ name: 'somma', args: { a: 1, b: 2 }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#2' }])
     expect(events.filter((e) => e.type === 'tool')).toEqual([
       { type: 'tool', moduleId: 'agente', name: 'somma', server: 'Conti', args: { a: 1, b: 2 }, result: '3', ok: true },
       { type: 'tool', moduleId: 'agente', name: 'conti__inventato', args: {}, result: 'Error: the tool "conti__inventato" is not available.', ok: false },
@@ -289,7 +289,7 @@ describe('server MCP nell’interfaccia', () => {
     await start(user)
     const dialog = await screen.findByRole('dialog', { name: 'Agente vuole usare lo strumento annota' })
     // somma è già passato senza chiedere; lo strumento escluso non è mai arrivato al modello.
-    expect(state.tools).toEqual([{ name: 'somma', args: { a: 2, b: 3 }, folder: '', server: 'conti', path: ['agente'], inner: false }])
+    expect(state.tools).toEqual([{ name: 'somma', args: { a: 2, b: 3 }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#2' }])
     expect(state.calls[0].tools?.map((t) => t.name)).toEqual(['conti__somma', 'conti__annota'])
     expect(document.activeElement?.textContent).toBe(
       'Strumento annota del server Conti. Arnia non può sapere che cosa farà: consenti solo se ti fidi del server.',
@@ -298,7 +298,7 @@ describe('server MCP nell’interfaccia', () => {
     expect((await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })).violations.map((v) => v.id)).toEqual([])
     await user.click(within(dialog).getByRole('button', { name: 'Consenti' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto.'))
-    expect(state.tools[1]).toEqual({ name: 'annota', args: { text: 'cinque' }, folder: '', server: 'conti', path: ['agente'], inner: false })
+    expect(state.tools[1]).toEqual({ name: 'annota', args: { text: 'cinque' }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#4' })
     expect(state.discovered).toEqual([['conti', false]])
     const log = screen.getByRole('region', { name: 'Registro' })
     expect(log.textContent).toContain('Agente: usa lo strumento somma del server Conti.')

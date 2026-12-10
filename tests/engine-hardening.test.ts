@@ -205,3 +205,48 @@ describe('chi usa uno strumento (punto 1)', () => {
     expect(seen).toEqual([['ciclo', 'docs']])
   })
 })
+
+describe('identificativo deterministico delle chiamate (preparazione alla tappa 3)', () => {
+  const agentLoop = () => {
+    const p = assistant()
+    const m = p.modules.find((x) => x.type === 'model')!
+    m.type = 'agent'
+    m.config = { profile: 'ollama', model: 'm', readFiles: true, folder: '/f', priceIn: 1 }
+    return withLoop({ parallel: true }, {}, p)
+  }
+  const record = async () => {
+    const sites: string[] = []
+    const turns = new Map<string, number>()
+    await runProject(
+      agentLoop(),
+      host('uno\ndue', {
+        chat: async (call) => {
+          sites.push(`chat ${call.site}`)
+          const item = (call.site ?? '').split('/')[0]
+          const n = (turns.get(item) ?? 0) + 1
+          turns.set(item, n)
+          await wait(item === 'ciclo[1]' ? 15 : 5)
+          return n === 1 ? { text: '', toolCalls: [{ id: 'c', name: 'read_file', arguments: '{"path":"a"}' }] } : { text: 'ok' }
+        },
+        callTool: async (_id, request) => {
+          sites.push(`tool ${request.site}`)
+          return 'testo'
+        },
+      }).h,
+    )
+    return sites.sort()
+  }
+
+  it('ogni chiamata ha un identificativo fatto di modulo, elemento e ordinale, uguale a ogni esecuzione', async () => {
+    const first = await record()
+    expect(first).toEqual([
+      'chat ciclo[1]/modello#1',
+      'chat ciclo[1]/modello#3',
+      'chat ciclo[2]/modello#1',
+      'chat ciclo[2]/modello#3',
+      'tool ciclo[1]/modello#2',
+      'tool ciclo[2]/modello#2',
+    ])
+    expect(await record()).toEqual(first)
+  })
+})

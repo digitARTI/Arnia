@@ -11,6 +11,8 @@ export interface KnowledgeRequest {
   maxChars: number
   /** Il modulo Conoscenza che chiede, preceduto dai moduli esterni se sta in un progetto incluso. */
   path?: string[]
+  /** Identificativo deterministico della chiamata (vedi ToolRequest in engine.ts). */
+  site?: string
 }
 
 export interface KnowledgeResult {

@@ -50,6 +50,7 @@ describe('motore di esecuzione', () => {
           { role: 'system', content: 'Sei un assistente cortese. Rispondi in modo chiaro e breve.' },
           { role: 'user', content: 'Ciao' },
         ],
+        site: 'modello#1',
       },
     ])
     expect(events.filter((e) => e.type === 'delta').map((e) => e.type === 'delta' && e.text)).toEqual(['Buon', 'giorno'])

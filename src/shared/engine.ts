@@ -110,6 +110,8 @@ export interface ModelCall {
   tools?: ToolSpec[]
   /** Chiede al servizio una risposta che sia un oggetto di dati. */
   json?: boolean
+  /** Identificativo deterministico della chiamata: vedi `site` in ToolRequest. */
+  site?: string
 }
 
 export interface ToolRequest {
@@ -127,6 +129,12 @@ export interface ToolRequest {
   path?: string[]
   /** Vero se il modulo che agisce sta in un progetto incluso (Sotto-agente o Per ogni elemento). */
   inner?: boolean
+  /**
+   * Identificativo deterministico della chiamata: il modulo, preceduto da quelli esterni con l'elemento del ciclo
+   * tra parentesi quadre, e l'ordinale della chiamata di quel modulo. Per esempio «ciclo[2]/agente#3».
+   * La stessa esecuzione dà sempre gli stessi identificativi: serviranno al motore in background per riprendere.
+   */
+  site?: string
 }
 
 /** Uno strumento offerto da un server MCP. */
@@ -288,6 +296,13 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   const usage = new Map<string, Usage>()
   const total = (): Usage => [...usage.values()].reduce(sum, NO_USAGE)
   const capped = project.permissions.maxCostUsd !== null || host.costCapped === true
+  // L'ordinale delle chiamate di ogni modulo, per l'identificativo deterministico.
+  const ordinals = new Map<string, number>()
+  const siteOf = (moduleId: string): string => {
+    const n = (ordinals.get(moduleId) ?? 0) + 1
+    ordinals.set(moduleId, n)
+    return `${moduleId}#${n}`
+  }
   const spend = (moduleId: string, spent: Usage): void => {
     usage.set(moduleId, sum(usage.get(moduleId) ?? NO_USAGE, spent))
     host.onUsage?.(spent)
@@ -313,7 +328,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     if (capped && !free && priceIn === undefined && priceOut === undefined) {
       throw new Failure({ type: 'error', code: 'max-cost', moduleId: module.id, cause: 'no-price' })
     }
-    const result = await host.chat(call, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
+    const result = await host.chat({ ...call, site: siteOf(module.id) }, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
     if (controller.signal.aborted) return result
     const inputTokens = result.usage?.inputTokens ?? Math.ceil(call.messages.reduce((n, m) => n + m.content.length, 0) / 4)
     const outputTokens = result.usage?.outputTokens ?? Math.ceil(result.text.length / 4)
@@ -379,13 +394,14 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '', signal: AbortSignal = controller.signal) => {
     const outputs = new Map<string, string>()
     const state: { failure: ErrorEvent | null } = { failure: null }
+    const outerSite = (site: string | undefined): string => `${outerId}${prefix ? `[${prefix}]` : ''}/${site ?? ''}`
     const via = (event: { moduleId?: string; via?: string }): string =>
       [prefix, sub.modules.find((m) => m.id === event.moduleId)?.name ?? event.moduleId, event.via].filter(Boolean).join(' › ')
     const outcome = await runProject(
       sub,
       {
         askInput: async (innerId) => feed(innerId),
-        chat: (call, onDelta, signal) => host.chat(call, onDelta, signal),
+        chat: (call, onDelta, signal) => host.chat({ ...call, site: outerSite(call.site) }, onDelta, signal),
         joinsInstructions: host.joinsInstructions ? (profile) => host.joinsInstructions!(profile) : undefined,
         local: host.local ? (profile) => host.local!(profile) : undefined,
         language: host.language,
@@ -402,11 +418,11 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         // Gli strumenti di un progetto incluso agiscono a nome del modulo esterno.
         // Il percorso dice quale modulo interno agisce: i permessi si leggono dalla sua configurazione.
         callTool: host.callTool
-          ? (_innerId, request, signal) => host.callTool!(outerId, { ...request, path: [outerId, ...(request.path ?? [_innerId])], inner: true }, signal)
+          ? (_innerId, request, signal) => host.callTool!(outerId, { ...request, path: [outerId, ...(request.path ?? [_innerId])], inner: true, site: outerSite(request.site) }, signal)
           : undefined,
         serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
         knowledge: host.knowledge
-          ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])] }, signal)
+          ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])], site: outerSite(request.site) }, signal)
           : undefined,
         // Un'approvazione chiesta da un progetto incluso arriva alla stessa persona, a nome del modulo esterno.
         review: host.review
@@ -559,8 +575,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
                   reply = await host.callTool(
                     module.id,
                     far
-                      ? { name: far.name, args, folder: '', server: far.server, path: [module.id], inner: false }
-                      : { name: call.name, args, folder: text(module.config.folder), path: [module.id], inner: false },
+                      ? { name: far.name, args, folder: '', server: far.server, path: [module.id], inner: false, site: siteOf(module.id) }
+                      : { name: call.name, args, folder: text(module.config.folder), path: [module.id], inner: false, site: siteOf(module.id) },
                     controller.signal,
                   )
                   ok = true
@@ -596,7 +612,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           const maxChars = typeof module.config.maxChars === 'number' && module.config.maxChars >= 200 ? module.config.maxChars : 6000
           const { text: found, ...counts } = await host.knowledge(
             module.id,
-            { folder: text(module.config.folder), query, mode, maxChars, path: [module.id] },
+            { folder: text(module.config.folder), query, mode, maxChars, path: [module.id], site: siteOf(module.id) },
             controller.signal,
           )
           if (controller.signal.aborted) return ended()
