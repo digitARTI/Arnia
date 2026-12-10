@@ -1,0 +1,37 @@
+// Piccoli aiuti dell'editor, senza stato: testi, numeri, file e progetti di partenza.
+import assistente from '../../../examples/assistente.arnia.json'
+import { COMMANDS, type CommandId } from '../../shared/commands'
+import { loadProject, type Project } from '../../shared/project'
+import type { Lang } from '../../shared/modules'
+
+export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
+export const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
+export const COMMAND_IDS = Object.keys(COMMANDS) as CommandId[]
+
+export function emptyProject(name: string): Project {
+  return {
+    format: 'arnia.project',
+    version: 1,
+    id: 'nuovo-agente',
+    name,
+    description: '',
+    modules: [],
+    connections: [],
+    permissions: { folders: [], tools: [], maxSteps: 20, maxCostUsd: null, maxMinutes: 10 },
+  }
+}
+
+export function initialProject(): Project {
+  const loaded = loadProject(assistente)
+  if (!loaded.ok) throw new Error(`Esempio non valido: ${loaded.details.join('; ')}`)
+  return loaded.project
+}
+
+/** Accorcia un testo lungo, con i puntini alla fine. */
+export const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
+
+/** Una cifra in dollari: fino a sei decimali, perché una richiesta costa spesso molto meno di un centesimo. */
+export const money = (value: number, lang: Lang): string => value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+
+/** Vero per i moduli che interrogano un modello: hanno un servizio e un modello da scegliere. */
+export const usesModel = (module: { type: string }): boolean => module.type === 'model' || module.type === 'agent'

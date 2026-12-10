@@ -1,0 +1,24 @@
+// Una zona dell'editor: una sezione con il suo titolo, raggiungibile con F6.
+import { useId, type MutableRefObject, type ReactNode } from 'react'
+import type { Translate } from '../i18n'
+
+export const ZONES = ['library', 'structure', 'properties', 'problems', 'log', 'diagram'] as const
+export type Zone = (typeof ZONES)[number]
+export type ZoneRefs = MutableRefObject<Partial<Record<Zone, HTMLElement | null>>>
+
+export function ZoneSection(props: { zone: Zone; t: Translate; refs: ZoneRefs; wide?: boolean; children: ReactNode }) {
+  const headingId = useId()
+  return (
+    <section
+      aria-labelledby={headingId}
+      className={props.wide ? 'zone-wide' : undefined}
+      tabIndex={-1}
+      ref={(el) => {
+        props.refs.current[props.zone] = el
+      }}
+    >
+      <h2 id={headingId}>{props.t(`zone.${props.zone}`)}</h2>
+      {props.children}
+    </section>
+  )
+}

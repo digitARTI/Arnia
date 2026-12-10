@@ -1,0 +1,127 @@
+// Le impostazioni: lingua, modalità, aspetto, quanto parlano gli annunci, diagramma.
+import { useId, type ReactNode } from 'react'
+import type { Lang } from '../../../shared/modules'
+import type { Settings } from '../../../shared/settings'
+import { Dialog } from '../Dialog'
+import { translator, type Translate } from '../i18n'
+import type { Announce } from './common'
+
+export function SettingsDialog(props: {
+  t: Translate
+  settings: Settings
+  onChange: (patch: Partial<Settings>) => void
+  onClose: () => void
+}) {
+  const { t, settings, onChange } = props
+  const id = useId()
+  return (
+    <Dialog title={t('settings.title')} onClose={props.onClose}>
+      <p className="hint">{t('settings.hint')}</p>
+      <label htmlFor={`${id}-lang`}>{t('settings.lang')}</label>
+      <select
+        id={`${id}-lang`}
+        data-autofocus
+        value={settings.lang}
+        onChange={(e) => onChange({ lang: e.target.value as Settings['lang'] })}
+      >
+        <option value="system">{t('settings.lang.system')}</option>
+        <option value="it" lang="it">
+          Italiano
+        </option>
+        <option value="en" lang="en">
+          English
+        </option>
+      </select>
+      <label htmlFor={`${id}-mode`}>{t('settings.mode')}</label>
+      <select
+        id={`${id}-mode`}
+        aria-describedby={`${id}-mode-help`}
+        value={settings.mode}
+        onChange={(e) => onChange({ mode: e.target.value as Settings['mode'] })}
+      >
+        <option value="simple">{t('settings.mode.simple')}</option>
+        <option value="advanced">{t('settings.mode.advanced')}</option>
+      </select>
+      <p className="help" id={`${id}-mode-help`}>
+        {t('settings.mode.help')}
+      </p>
+      <label htmlFor={`${id}-theme`}>{t('settings.theme')}</label>
+      <select
+        id={`${id}-theme`}
+        aria-describedby={`${id}-display-help`}
+        value={settings.theme}
+        onChange={(e) => onChange({ theme: e.target.value as Settings['theme'] })}
+      >
+        <option value="system">{t('settings.theme.system')}</option>
+        <option value="light">{t('settings.theme.light')}</option>
+        <option value="dark">{t('settings.theme.dark')}</option>
+      </select>
+      <label htmlFor={`${id}-size`}>{t('settings.textSize')}</label>
+      <select
+        id={`${id}-size`}
+        aria-describedby={`${id}-display-help`}
+        value={settings.textSize}
+        onChange={(e) => onChange({ textSize: e.target.value as Settings['textSize'] })}
+      >
+        <option value="normal">{t('settings.textSize.normal')}</option>
+        <option value="large">{t('settings.textSize.large')}</option>
+        <option value="larger">{t('settings.textSize.larger')}</option>
+      </select>
+      <p className="help" id={`${id}-display-help`}>
+        {t('settings.display.help')}
+      </p>
+      <label htmlFor={`${id}-verbosity`}>{t('settings.verbosity')}</label>
+      <select
+        id={`${id}-verbosity`}
+        aria-describedby={`${id}-verbosity-help`}
+        value={settings.verbosity}
+        onChange={(e) => onChange({ verbosity: e.target.value as Settings['verbosity'] })}
+      >
+        <option value="brief">{t('settings.verbosity.brief')}</option>
+        <option value="normal">{t('settings.verbosity.normal')}</option>
+        <option value="detailed">{t('settings.verbosity.detailed')}</option>
+      </select>
+      <p className="help" id={`${id}-verbosity-help`}>
+        {t('settings.verbosity.help')}
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={settings.diagram} onChange={(e) => onChange({ diagram: e.target.checked })} />{' '}
+        {t('settings.diagram')}
+      </label>
+      <div className="dialog-actions">
+        <button type="button" onClick={props.onClose}>
+          {t('settings.close')}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** La finestra delle impostazioni: ogni cambio viene applicato subito e detto in breve. */
+export function settingsDialog(ctx: {
+  t: Translate
+  settings: Settings
+  /** La lingua del sistema, per quando le impostazioni dicono di seguirla. */
+  systemLang: Lang
+  close: () => void
+  changeSettings: (patch: Partial<Settings>) => void
+  announce: Announce
+}): ReactNode {
+  const { t, settings, systemLang, close, changeSettings, announce } = ctx
+  return (
+    <SettingsDialog
+      t={t}
+      settings={settings}
+      onClose={close}
+      onChange={(patch) => {
+        changeSettings(patch)
+        const next = { ...settings, ...patch }
+        if (patch.theme || patch.textSize) announce(t('settings.changed.generic'), false)
+        else if (patch.verbosity) announce(t(`settings.changed.verbosity.${patch.verbosity}`), false)
+        else if (patch.lang) announce(translator(next.lang === 'system' ? systemLang : next.lang)('settings.changed.lang'), false)
+        else if (patch.mode) announce(t(`settings.changed.${patch.mode}`), false)
+        else if (patch.diagram !== undefined) announce(t(patch.diagram ? 'diagram.shown' : 'diagram.hidden'), false)
+      }}
+    />
+  )
+}
