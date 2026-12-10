@@ -1,4 +1,5 @@
 // Connettore per i servizi compatibili OpenAI: servizi a chiave e AI in locale.
+import { textLimited } from './http'
 import type { Localized } from './modules'
 
 export interface Profile {
@@ -93,6 +94,11 @@ export class LlmError extends Error {
 
 type Fetch = typeof fetch
 
+/** Quanto può essere lungo il corpo di un errore o l'elenco dei modelli. */
+const MAX_SMALL_BODY = 1024 * 1024
+/** Quanto può essere lunga, in tutto, una risposta in streaming. */
+const MAX_STREAM_BYTES = 32 * 1024 * 1024
+
 interface WireToolDelta {
   index?: number
   id?: string
@@ -119,13 +125,14 @@ function headers(apiKey?: string): Record<string, string> {
 async function request(fetchFn: Fetch, url: string, init: RequestInit): Promise<Response> {
   let response: Response
   try {
-    response = await fetchFn(url, init)
+    // Nessun reindirizzamento: la chiave va solo all'indirizzo scelto dalla persona.
+    response = await fetchFn(url, { ...init, redirect: 'error' })
   } catch (error) {
     if (init.signal?.aborted) throw error
     throw new LlmError('unreachable', error instanceof Error ? error.message : String(error))
   }
   if (!response.ok) {
-    const body = await response.text().catch(() => '')
+    const body = (await textLimited(response, 64 * 1024).catch(() => ({ text: '' }))).text
     let message = body.slice(0, 300)
     try {
       const parsed = JSON.parse(body) as { error?: { message?: string } | string }
@@ -145,7 +152,14 @@ export async function listModels(
   fetchFn: Fetch = fetch,
 ): Promise<string[]> {
   const response = await request(fetchFn, `${baseUrl}/models`, { headers: headers(apiKey), signal })
-  const data = (await response.json()) as { data?: { id?: unknown }[] }
+  const { text, cut } = await textLimited(response, MAX_SMALL_BODY)
+  if (cut) throw new LlmError('bad-response', 'elenco dei modelli troppo lungo')
+  let data: { data?: { id?: unknown }[] }
+  try {
+    data = JSON.parse(text) as { data?: { id?: unknown }[] }
+  } catch {
+    throw new LlmError('bad-response', 'elenco dei modelli non valido')
+  }
   if (!Array.isArray(data.data)) throw new LlmError('bad-response', 'elenco dei modelli non valido')
   return data.data.map((m) => m.id).filter((id): id is string => typeof id === 'string')
 }
@@ -176,7 +190,11 @@ export async function streamChat(
   const decoder = new TextDecoder()
   const result: ChatResult = { text: '' }
   let buffer = ''
-  const calls: { index: number; call: ToolCall }[] = []
+  // Le richieste di strumenti, nell'ordine in cui sono comparse, e quella aperta per ogni indice:
+  // i frammenti di richieste diverse possono arrivare alternati.
+  const calls: ToolCall[] = []
+  const open = new Map<number, ToolCall>()
+  let received = 0
   const handle = (line: string) => {
     if (!line.startsWith('data:')) return
     const payload = line.slice(5).trim()
@@ -200,16 +218,15 @@ export async function streamChat(
     for (const part of chunk.choices?.[0]?.delta?.tool_calls ?? []) {
       // Una richiesta può arrivare a pezzi (stesso indice) oppure intera. Alcuni programmi danno
       // lo stesso indice a richieste diverse: un nuovo identificativo ne apre comunque una nuova.
-      const last = calls.at(-1)
-      const continues = last && last.index === (part.index ?? 0) && (!part.id || part.id === last.call.id)
-      if (continues) {
-        last.call.name += part.function?.name ?? ''
-        last.call.arguments += part.function?.arguments ?? ''
+      const index = typeof part.index === 'number' ? part.index : 0
+      const current = open.get(index)
+      if (current && (!part.id || part.id === current.id)) {
+        current.name += part.function?.name ?? ''
+        current.arguments += part.function?.arguments ?? ''
       } else {
-        calls.push({
-          index: part.index ?? 0,
-          call: { id: part.id || `call_${calls.length + 1}`, name: part.function?.name ?? '', arguments: part.function?.arguments ?? '' },
-        })
+        const call = { id: part.id || `call_${calls.length + 1}`, name: part.function?.name ?? '', arguments: part.function?.arguments ?? '' }
+        calls.push(call)
+        open.set(index, call)
       }
     }
     if (chunk.usage) {
@@ -222,13 +239,18 @@ export async function streamChat(
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    received += value.length
+    if (received > MAX_STREAM_BYTES) {
+      await reader.cancel().catch(() => {})
+      throw new LlmError('bad-response', 'risposta troppo lunga')
+    }
     buffer += decoder.decode(value, { stream: true })
     const lines = buffer.split('\n')
     buffer = lines.pop() ?? ''
     for (const line of lines) handle(line.trim())
   }
   handle(buffer.trim())
-  const toolCalls = calls.map((c) => c.call).filter((c) => c.name)
+  const toolCalls = calls.filter((c) => c.name)
   if (toolCalls.length > 0) result.toolCalls = toolCalls
   return result
 }
