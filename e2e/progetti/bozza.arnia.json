@@ -1,0 +1,120 @@
+{
+  "format": "arnia.project",
+  "version": 1,
+  "id": "bozza",
+  "name": "Bozza da approvare",
+  "description": "Scrive una bozza e si ferma per fartela approvare.",
+  "modules": [
+    {
+      "id": "domanda",
+      "type": "input",
+      "name": "Domanda",
+      "config": {
+        "question": "Che cosa devo scrivere?"
+      }
+    },
+    {
+      "id": "istruzioni",
+      "type": "instructions",
+      "name": "Istruzioni",
+      "config": {
+        "text": "Scrivi un testo breve e cortese."
+      }
+    },
+    {
+      "id": "modello",
+      "type": "model",
+      "name": "Scrive la bozza",
+      "config": {
+        "profile": "ollama",
+        "model": "",
+        "temperature": 0.5
+      }
+    },
+    {
+      "id": "controllo",
+      "type": "approval",
+      "name": "Controllo",
+      "config": {
+        "message": "Va bene questo testo?",
+        "allowEdit": true,
+        "notify": false
+      }
+    },
+    {
+      "id": "approvato",
+      "type": "output",
+      "name": "Testo approvato",
+      "config": {
+        "format": "plain"
+      }
+    },
+    {
+      "id": "scartato",
+      "type": "output",
+      "name": "Testo scartato",
+      "config": {
+        "format": "plain"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "module": "domanda",
+        "port": "text"
+      },
+      "to": {
+        "module": "modello",
+        "port": "prompt"
+      }
+    },
+    {
+      "from": {
+        "module": "istruzioni",
+        "port": "text"
+      },
+      "to": {
+        "module": "modello",
+        "port": "instructions"
+      }
+    },
+    {
+      "from": {
+        "module": "modello",
+        "port": "text"
+      },
+      "to": {
+        "module": "controllo",
+        "port": "text"
+      }
+    },
+    {
+      "from": {
+        "module": "controllo",
+        "port": "approved"
+      },
+      "to": {
+        "module": "approvato",
+        "port": "text"
+      }
+    },
+    {
+      "from": {
+        "module": "controllo",
+        "port": "rejected"
+      },
+      "to": {
+        "module": "scartato",
+        "port": "text"
+      }
+    }
+  ],
+  "permissions": {
+    "folders": [],
+    "tools": [],
+    "maxSteps": 20,
+    "maxCostUsd": null,
+    "maxMinutes": 10
+  }
+}

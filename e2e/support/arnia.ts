@@ -1,0 +1,116 @@
+// Avvio di Arnia per le prove end-to-end: l'app compilata in out/, una cartella dei dati
+// temporanea (ARNIA_DATI), lingua italiana, e le finestre di sistema sostituite da percorsi fissi.
+import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+export const ROOT = resolve(__dirname, '../..')
+
+/** Ctrl su Windows e Linux, Cmd sul Mac: l'app accetta entrambi, ma sul Mac il menu usa Cmd. */
+export const MOD = 'ControlOrMeta'
+
+export type Arnia = { app: ElectronApplication; page: Page; dati: string }
+
+export function cartellaTemporanea(prefix = 'arnia-e2e-'): string {
+  return mkdtempSync(join(tmpdir(), prefix))
+}
+
+export async function avviaArnia(options: { dati?: string; env?: Record<string, string> } = {}): Promise<Arnia> {
+  const dati = options.dati ?? cartellaTemporanea()
+  mkdirSync(dati, { recursive: true })
+  // Le prove leggono i nomi accessibili in italiano, qualunque sia la lingua del sistema.
+  writeFileSync(join(dati, 'settings.json'), JSON.stringify({ lang: 'it' }))
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('ARNIA_')) env[k] = v
+  delete env.ELECTRON_RENDERER_URL
+  const app = await electron.launch({
+    cwd: ROOT,
+    // Su Linux in CI la sandbox di Chromium non ha i permessi di cui ha bisogno.
+    args: [...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []), '.'],
+    env: { ...env, ARNIA_DATI: dati, ...options.env },
+  })
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await expect(page.getByRole('tree')).toBeVisible()
+  return { app, page, dati }
+}
+
+/** Sostituisce le finestre di sistema per aprire, salvare e scegliere cartelle. */
+export async function finestreDiSistema(
+  app: ElectronApplication,
+  percorsi: { apri?: string; salva?: string; cartella?: string },
+): Promise<void> {
+  await app.evaluate(({ dialog }, p) => {
+    dialog.showOpenDialog = (async (...args: unknown[]) => {
+      const options = args.at(-1) as { properties?: string[] }
+      const path = options.properties?.includes('openDirectory') ? p.cartella : p.apri
+      return path ? { canceled: false, filePaths: [path] } : { canceled: true, filePaths: [] }
+    }) as typeof dialog.showOpenDialog
+    dialog.showSaveDialog = (async () =>
+      p.salva ? { canceled: false, filePath: p.salva } : { canceled: true, filePath: '' }) as unknown as typeof dialog.showSaveDialog
+  }, percorsi)
+}
+
+/** Crea il servizio "Finto" che punta al finto modello e restituisce il suo identificativo. */
+export async function aggiungiServizio(page: Page, baseUrl: string): Promise<string> {
+  const result = await page.evaluate(
+    (url) => (window as unknown as { arnia: { saveProfile: (i: unknown) => Promise<{ ok: boolean; profile?: { id: string } }> } }).arnia.saveProfile({ name: 'Finto', baseUrl: url }),
+    baseUrl,
+  )
+  if (!result.ok || !result.profile) throw new Error(`servizio non creato: ${JSON.stringify(result)}`)
+  return result.profile.id
+}
+
+/** Copia un progetto di esempio in una cartella temporanea, facendolo puntare al finto servizio. */
+export function progettoDiProva(nome: string, servizio: string, cartella = cartellaTemporanea()): string {
+  const sorgente = nome.includes('/') ? nome : join(ROOT, 'examples', `${nome}.arnia.json`)
+  const project = JSON.parse(readFileSync(sorgente, 'utf8')) as { modules: { config: Record<string, unknown> }[] }
+  for (const m of project.modules) {
+    if ('profile' in m.config) {
+      m.config.profile = servizio
+      m.config.model = 'finto'
+    }
+  }
+  const path = join(cartella, `${nome.split('/').at(-1)!.replace(/\.arnia\.json$/, '')}.arnia.json`)
+  writeFileSync(path, JSON.stringify(project, null, 2))
+  return path
+}
+
+/** L'ultimo annuncio dell'app (le regioni role=status). */
+export const annuncio = (page: Page) => page.getByRole('status').last()
+
+/** Il nome della zona (regione con titolo) in cui si trova il fuoco. */
+export const zonaAttiva = (page: Page) =>
+  page.evaluate(() => {
+    const zone = document.activeElement?.closest('section, [role=region]')
+    return zone?.querySelector('h2')?.textContent ?? null
+  })
+
+/** Apre un progetto con Ctrl+O (Cmd+O sul Mac), con la finestra di sistema sostituita. */
+export async function apriProgetto(arnia: Arnia, path: string): Promise<void> {
+  await finestreDiSistema(arnia.app, { apri: path })
+  await arnia.page.keyboard.press(`${MOD}+O`)
+  await expect(annuncio(arnia.page)).toContainText('aperto')
+}
+
+/** Chiude l'app; se un avviso di sistema la trattiene, la termina dopo qualche secondo. */
+export async function chiudiArnia(arnia: Arnia): Promise<void> {
+  const closed = arnia.app.close().then(() => true)
+  const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000))
+  if (!(await Promise.race([closed, late]))) {
+    arnia.app.process().kill('SIGKILL')
+    await closed.catch(() => {})
+  }
+}
+
+/** Avvia l'esecuzione con F5 e risponde alla domanda dell'Ingresso. */
+export async function esegui(page: Page, risposta: string): Promise<void> {
+  await page.keyboard.press('F5')
+  const domanda = page.getByRole('dialog')
+  await expect(domanda.getByRole('textbox')).toBeFocused()
+  await page.keyboard.type(risposta)
+  await page.keyboard.press('Enter')
+}
+
+export const FINE = /^Esecuzione (terminata|interrotta|fermata)/
