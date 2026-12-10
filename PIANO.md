@@ -220,6 +220,8 @@ Scopo: agenti che usano strumenti, prendono decisioni e chiedono conferma.
 
 ## 8. Tappa 3: automazioni
 
+Progetto tecnico e decisioni in [docs/tappa-3.md](docs/tappa-3.md). Decisioni del 10 dicembre 2026: archivio con `node:sqlite` (già in Electron, nessuna dipendenza nativa); posta con `imapflow` e `mailparser`, IMAP generico con password per app, accesso OAuth di Microsoft rimandato alla tappa 4; tutte le esecuzioni, anche quelle a mano, passano dal motore separato; pannello Automazioni in una finestra a parte; nelle automazioni anche "Approvato" chiede una conferma di sistema.
+
 Scopo: agenti che partono da soli e lavorano a finestra chiusa.
 
 Preparazione già fatta (10 dicembre 2026): ogni chiamata del motore a modelli, strumenti e Conoscenza ha un identificativo deterministico (`site`: modulo, elemento del ciclo, ordinale, per esempio `ciclo[2]/agente#3`), che servirà a riprendere senza ripetere azioni (3.12); la regola dei permessi è in `src/shared/policy.ts` e il controllo nel processo principale non dipende dall'interfaccia (`src/main/gate.ts`), quindi il motore in un processo separato potrà usarli così come sono; i gestori di esecuzioni, strumenti, cartelle e server sono in `createToolHandlers(deps)` (`src/main/handlers/tools.ts`), provati con dati malformati; il tempo massimo accetta durate oltre i 24 giorni. Da fare: dividere il resto di `src/main/services.ts` (finestre, menu, file di progetto, chiavi, notifiche) allo stesso modo.
