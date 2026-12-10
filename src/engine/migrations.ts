@@ -1,0 +1,166 @@
+// Le migrazioni dell'archivio (docs/tappa-3.md, 3.3). Ognuna gira in una transazione BEGIN IMMEDIATE;
+// dopo l'ultima si scrive PRAGMA user_version. Questo file non importa node:sqlite: riceve solo `exec`.
+// Lo schema è completo fin dalla versione 1, inneschi compresi, così i pacchetti paralleli non
+// scrivono migrazioni in concorrenza. Una nuova versione si aggiunge in fondo, mai cambiando quelle già uscite.
+
+export interface MigrationDb {
+  exec(sql: string): void
+}
+
+const V1 = `
+CREATE TABLE meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+
+CREATE TABLE snapshots (
+  hash TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE automations (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  snapshot_hash TEXT NOT NULL REFERENCES snapshots (hash),
+  source_path TEXT,
+  trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('schedule', 'file', 'webhook', 'email')),
+  trigger_json TEXT NOT NULL,
+  inputs_json TEXT NOT NULL DEFAULT '{}',
+  missed TEXT NOT NULL DEFAULT 'catch-up' CHECK (missed IN ('catch-up', 'skip')),
+  concurrency TEXT NOT NULL DEFAULT 'queue' CHECK (concurrency IN ('queue', 'skip', 'parallel')),
+  max_parallel INTEGER NOT NULL DEFAULT 1 CHECK (max_parallel BETWEEN 1 AND 3),
+  ask_effects INTEGER NOT NULL DEFAULT 1,
+  notify_json TEXT NOT NULL DEFAULT '{}',
+  day_cap_usd REAL,
+  month_cap_usd REAL,
+  max_runs_day INTEGER NOT NULL DEFAULT 100,
+  pending_hours INTEGER NOT NULL DEFAULT 72,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'ok' CHECK (state IN ('ok', 'error')),
+  state_detail TEXT,
+  next_due INTEGER,
+  last_fired INTEGER,
+  ledger TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX automations_due ON automations (enabled, next_due);
+
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('manual', 'chat', 'case', 'automation', 'rerun')),
+  automation_id TEXT REFERENCES automations (id) ON DELETE SET NULL,
+  snapshot_hash TEXT REFERENCES snapshots (hash),
+  project_name TEXT NOT NULL DEFAULT '',
+  trigger_json TEXT,
+  dedup_key TEXT,
+  parent_run_id TEXT,
+  conversation_id TEXT,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'waiting', 'done', 'error', 'stopped', 'interrupted', 'skipped', 'refused')),
+  detail TEXT,
+  queued_at INTEGER NOT NULL,
+  started_at INTEGER,
+  ended_at INTEGER,
+  budget_left_ms INTEGER,
+  recoveries INTEGER NOT NULL DEFAULT 0,
+  calls INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL
+);
+CREATE INDEX runs_automation ON runs (automation_id, queued_at DESC);
+CREATE INDEX runs_status ON runs (status);
+CREATE INDEX runs_queued ON runs (queued_at DESC);
+CREATE UNIQUE INDEX runs_dedup ON runs (automation_id, dedup_key) WHERE dedup_key IS NOT NULL;
+
+CREATE TABLE events (
+  run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  json TEXT NOT NULL,
+  PRIMARY KEY (run_id, seq)
+) WITHOUT ROWID;
+
+CREATE TABLE llm_calls (
+  run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+  site TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok', 'failed')),
+  result_json TEXT,
+  error_json TEXT,
+  profile TEXT,
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  cost_usd REAL,
+  local INTEGER NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (run_id, site)
+);
+
+CREATE TABLE effects (
+  run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+  site TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  server TEXT,
+  side_effect INTEGER NOT NULL DEFAULT 0,
+  args_hash TEXT,
+  args_json TEXT,
+  status TEXT NOT NULL CHECK (status IN ('intent', 'done', 'failed', 'unknown', 'skipped')),
+  result TEXT,
+  verify_json TEXT,
+  intent_at INTEGER,
+  done_at INTEGER,
+  decided_by TEXT,
+  PRIMARY KEY (run_id, site)
+);
+CREATE INDEX effects_status ON effects (status);
+
+CREATE TABLE pending (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+  automation_id TEXT,
+  site TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('input', 'review', 'step', 'confirm', 'unknown-effect')),
+  question_json TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'answered', 'cancelled', 'expired')),
+  answer_json TEXT,
+  answered_via TEXT CHECK (answered_via IN ('window', 'native', 'tray')),
+  created_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  expires_at INTEGER,
+  UNIQUE (run_id, site, kind)
+);
+CREATE INDEX pending_open ON pending (status, created_at);
+
+CREATE TABLE spend (
+  day TEXT NOT NULL,
+  automation_id TEXT NOT NULL DEFAULT '',
+  calls INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  unpriced INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, automation_id)
+);
+
+CREATE TABLE trigger_state (
+  automation_id TEXT PRIMARY KEY REFERENCES automations (id) ON DELETE CASCADE,
+  json TEXT NOT NULL
+);
+
+CREATE TABLE trigger_seen (
+  automation_id TEXT NOT NULL REFERENCES automations (id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (automation_id, key)
+);
+CREATE INDEX trigger_seen_at ON trigger_seen (at);
+`
+
+/** Le migrazioni in ordine: la posizione n porta l'archivio dalla versione n alla n + 1. */
+export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1)]
+
+/** La versione dello schema che questo codice conosce. */
+export const SCHEMA_VERSION = MIGRATIONS.length
