@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { matchesCommand, shortcutText } from '../src/shared/commands'
+import { matchesCommand, menuHandles, shortcutText } from '../src/shared/commands'
 import { executionOrder, runProject, type ModelCall, type RunEvent, type RunHost } from '../src/shared/engine'
 import { listModels, LlmError, streamChat } from '../src/shared/openai'
 import { loadProject, type Project } from '../src/shared/project'
@@ -203,6 +203,13 @@ describe('scorciatoie', () => {
     expect(shortcutText('run', 'it', false)).toBe('F5')
     expect(matchesCommand('delete', key('Backspace', { metaKey: true }), undefined, true)).toBe(true)
     expect(matchesCommand('stop', key('.', { metaKey: true }), undefined, true)).toBe(true)
+  })
+
+  it('su Mac il menu riceve solo la prima combinazione; F5 resta all’interfaccia', () => {
+    expect(menuHandles('run', key('r', { metaKey: true }))).toBe(true)
+    expect(menuHandles('run', key('F5'))).toBe(false)
+    // I comandi che valgono solo fuori dai campi restano all'interfaccia: Cmd+Z nel testo annulla il testo.
+    expect(menuHandles('undo', key('z', { metaKey: true }))).toBe(false)
   })
 
   it('riconosce il tasto fisico quando il carattere cambia', () => {

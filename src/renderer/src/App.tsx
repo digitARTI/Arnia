@@ -20,7 +20,7 @@ import {
   type OutlineNode,
   type Problem,
 } from '../../shared/graph'
-import { COMMANDS, matchesCommand, menuOwnsKeys, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
+import { COMMANDS, matchesCommand, menuHandles, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
 import { runProject, type Usage, type ReviewVerdict, type RunEvent, type ServerTool } from '../../shared/engine'
 import type { McpPolicy, McpServerInfo } from '../../shared/mcp'
 import { createHistory, record, redo, undo } from '../../shared/history'
@@ -1224,7 +1224,7 @@ export function App(props: {
         )
       })
       // Su Mac questi tasti li riceve già il menu nativo: gestirli qui li farebbe scattare due volte.
-      if (!id || (isMac && menuOwnsKeys(id, live.current.overrides))) return
+      if (!id || (isMac && menuHandles(id, event, live.current.overrides))) return
       event.preventDefault()
       live.current.actions[id]()
     }
@@ -1323,7 +1323,7 @@ export function App(props: {
           keysOf={(command) => shortcutText(command, lang, isMac, overrides)}
           onCommand={(command: BarCommand) => actions[command]()}
         />
-        <p className="hint zones-hint">{t('zones.hint')}</p>
+        <p className="hint zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
         <div className={showDiagram ? 'zones' : 'zones no-diagram'}>
           <ZoneSection zone="library" t={t} refs={zoneRefs} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />

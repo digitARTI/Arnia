@@ -436,7 +436,7 @@ const messages = {
     'tpl.todo.other': 'Modello scelto: {model}. Restano {n} cose da completare, nella zona Problemi.',
     'tpl.noModel': 'Prima di eseguire, scegli il modello nelle Proprietà del modulo Modello.',
     'zones.hint':
-      'F6 passa alla zona successiva, Maiusc più F6 alla precedente. Ctrl più Maiusc più P apre l’elenco di tutti i comandi.',
+      'F6 passa alla zona successiva, Maiusc+F6 alla precedente. {palette} apre l’elenco di tutti i comandi.',
     'library.hint': 'Frecce per scorrere, Invio per aggiungere il modulo dopo quello selezionato nella Struttura. Sopra l’elenco c’è la ricerca.',
     'structure.label': 'Struttura di {name}',
     'structure.empty': 'Il progetto è vuoto. Aggiungi un modulo dalla Libreria.',
@@ -1011,7 +1011,7 @@ const messages = {
     'tpl.todo.other': 'Model chosen: {model}. {n} things are left to finish, in the Problems zone.',
     'tpl.noModel': 'Before running, choose the model in the Properties of the Model module.',
     'zones.hint':
-      'F6 moves to the next zone, Shift plus F6 to the previous one. Control plus Shift plus P opens the list of all commands.',
+      'F6 moves to the next zone, Shift+F6 to the previous one. {palette} opens the list of all commands.',
     'library.hint': 'Arrows to move, Enter to add the module after the one selected in the Structure. The search is above the list.',
     'structure.label': 'Structure of {name}',
     'structure.empty': 'The project is empty. Add a module from the Library.',

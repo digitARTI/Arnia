@@ -145,6 +145,14 @@ export function menuOwnsKeys(id: CommandId, overrides?: Overrides): boolean {
   return info.scope === 'global' && !!info.inFields && first.split('+').includes('Mod')
 }
 
+/**
+ * Se su Mac il tasto premuto lo riceve già il menu nativo. Il menu conosce solo la prima
+ * combinazione di ogni comando: le altre (per esempio F5 accanto a Cmd+R) restano all'interfaccia.
+ */
+export function menuHandles(id: CommandId, event: KeyLike, overrides?: Overrides): boolean {
+  return menuOwnsKeys(id, overrides) && matchesKeys(keysOf(id, overrides, true)[0], event, true)
+}
+
 const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Insert', 'NumLock', 'OS'])
 
 /**

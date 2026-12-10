@@ -2,3 +2,7 @@ node_modules/
 out/
 dist/
 *.log
+
+# Screenshot e prove locali
+.playwright-mcp/
+.impeccable/mocks/

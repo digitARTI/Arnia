@@ -58,7 +58,8 @@ export function Telaino(props: {
   const columns = Math.max(1, ...plan.nodes.map((n) => n.column + 1))
   const rows = Math.max(1, ...plan.nodes.map((n) => n.row + 1)) + (columns > 1 ? 0.5 : 0)
   const width = PAD * 2 + 2 * R + (columns - 1) * COL
-  const height = PAD * 2 + rows * ROW
+  // Alto quanto serve alle celle che ci sono, non al reticolo intero: niente cera vuota in fondo.
+  const height = Math.max(PAD * 2 + ROW, ...cells.map((c) => c.cy + ROW / 2 + PAD))
 
   // La cera vuota del telaino: celle senza modulo sullo stesso reticolo, solo da guardare.
   const foundation = useMemo(() => {
@@ -153,7 +154,7 @@ export function Telaino(props: {
         onPointerMove={onPointerMove}
         onPointerLeave={onPointerLeave}
       >
-        <div className="telaino-frame" style={{ aspectRatio: `${width.toFixed(0)} / ${height.toFixed(0)}` }}>
+        <div className="telaino-frame" style={{ aspectRatio: `${width.toFixed(0)} / ${height.toFixed(0)}`, ['--ratio' as string]: (width / height).toFixed(3) }}>
           <svg className="telaino-layer telaino-wax" viewBox={viewBox} aria-hidden="true" focusable="false">
             <path d={foundation} />
           </svg>
@@ -200,6 +201,8 @@ export function Telaino(props: {
             <svg className="telaino-layer telaino-air" viewBox={viewBox} aria-hidden="true" focusable="false">
               <g key={flight.key} className="bee">
                 <animateMotion dur="0.9s" fill="freeze" rotate="auto" path={flight.d} keySplines="0.3 0 0.2 1" keyTimes="0;1" calcMode="spline" />
+                {/* Arrivata, l'ape sparisce: non resta a coprire il nome del modulo. */}
+                <animate attributeName="opacity" from="1" to="0" begin="0.9s" dur="0.35s" fill="freeze" />
                 <ellipse className="bee-wing" cx="-3" cy="-7" rx="6" ry="3.6" />
                 <ellipse className="bee-wing" cx="4" cy="-7" rx="6" ry="3.6" />
                 <ellipse className="bee-body" cx="0" cy="0" rx="10" ry="6.2" />
