@@ -206,7 +206,7 @@ export class Store {
     return Number(result.changes)
   }
 
-  appendEvent(runId: string, seq: number, event: { type: string }, at: number): void {
+  appendEvent(runId: string, seq: number, event: { type: string; [key: string]: unknown }, at: number): void {
     this.db.prepare('INSERT INTO events (run_id, seq, at, type, json) VALUES (?, ?, ?, ?, ?)').run(runId, seq, at, event.type, JSON.stringify(event))
   }
 
