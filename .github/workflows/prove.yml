@@ -2,10 +2,10 @@
 # e le prove complete, unitarie ed end-to-end, su Windows, macOS e Linux.
 name: Prove
 
+# Niente CI in remoto (decisione del 10 dicembre 2026): le prove girano in locale su Mac e Windows.
+# Il workflow parte solo a mano dalla pagina Actions, se un giorno si riattivano.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
   # Riusato da release.yml prima di costruire i pacchetti.
   workflow_call:
 

@@ -12,6 +12,8 @@ Stato al 10 dicembre 2026, dopo l'introduzione di ESLint, della copertura e dell
 | Prove end-to-end | `npm run build`, poi `npm run e2e` | Blocca, su Windows, macOS e Linux |
 | Pacchetto avviabile | `ARNIA_PACCHETTO=<eseguibile> npx playwright test e2e/pacchetto.spec.ts` | Nei tag di release |
 
+Non c'è CI in remoto (decisione del 10 dicembre 2026): GitHub Actions è disattivato e i workflow partono solo a mano. La colonna "In CI" dice che cosa farebbe il workflow se venisse avviato; nella pratica questi comandi si eseguono in locale, su Mac e su Windows, prima di ogni commit.
+
 Il lint vive in `tools/lint` con le sue dipendenze: le regole di typescript-eslint che leggono i tipi richiedono TypeScript fino alla 6.0, mentre il progetto è compilato con TypeScript 7. Quando typescript-eslint supporterà TypeScript 7 si potrà riportare tutto nella radice.
 
 ## Lint: errori per cartella

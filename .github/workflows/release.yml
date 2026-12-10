@@ -3,9 +3,10 @@
 # Niente aggiornamenti automatici: l'app non controlla da sola se ci sono versioni nuove.
 name: Pacchetti
 
+# Niente CI in remoto (decisione del 10 dicembre 2026): i pacchetti si costruiscono in locale
+# con npm run pacchetto:mac e npm run pacchetto:win. Questo workflow parte solo a mano.
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
