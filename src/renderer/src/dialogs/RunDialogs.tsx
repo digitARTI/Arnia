@@ -1,12 +1,13 @@
-// Le domande che un'esecuzione fa alla persona: passo dopo passo, revisione, permesso, ingresso.
+// Le domande che un'esecuzione fa alla persona: passo dopo passo, revisione, ingresso.
+// I permessi per scrivere file e usare i server non sono qui: li chiede il processo principale con una finestra di sistema.
 // E la conversazione con l'agente.
 import type { Dispatch, MutableRefObject, ReactNode, SetStateAction } from 'react'
 import { builtinModules, definitionOf, type Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import { ChatDialog, type ChatLine } from '../Chat'
-import { Dialog, PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
+import { PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
 import type { Translate } from '../i18n'
-import type { Approval, InputRequest, ReviewAsk, RunSession, StepAsk } from '../run/session'
+import type { InputRequest, ReviewAsk, RunSession, StepAsk } from '../run/session'
 import { clip } from '../util'
 import type { Announce } from './common'
 
@@ -17,13 +18,12 @@ export function runDialog(ctx: {
   project: Project
   stepAsk: StepAsk | null
   review: ReviewAsk | null
-  approval: Approval | null
   inputRequest: InputRequest | null
   runRef: MutableRefObject<RunSession | null>
   nameOf: (id: string) => string
   setInputRequest: (value: InputRequest | null) => void
 }): ReactNode | undefined {
-  const { t, lang, project, stepAsk, review, approval, inputRequest, runRef, nameOf, setInputRequest } = ctx
+  const { t, lang, project, stepAsk, review, inputRequest, runRef, nameOf, setInputRequest } = ctx
   if (stepAsk) {
     const module = project.modules.find((m) => m.id === stepAsk.moduleId)
     const told = { name: module?.name ?? stepAsk.moduleId, type: (module && definitionOf(builtinModules, module)?.label[lang]) || '' }
@@ -67,37 +67,6 @@ export function runDialog(ctx: {
           session?.resolveReview?.(verdict)
         }}
       />
-    )
-  }
-  if (approval) {
-    const answer = (allowed: boolean) => runRef.current?.resolveApproval?.(allowed)
-    return (
-      <Dialog
-        title={
-          approval.tool
-            ? t('mcp.approve.title', { name: nameOf(approval.moduleId), tool: approval.tool.name })
-            : t('approve.title', { name: nameOf(approval.moduleId) })
-        }
-        onClose={() => answer(false)}
-      >
-        <p tabIndex={0} data-autofocus>
-          {approval.tool
-            ? t('mcp.approve.text', { tool: approval.tool.name, server: approval.tool.server })
-            : t('approve.text', { path: approval.path, n: String(approval.content.length) })}
-        </p>
-        <h3>{t(approval.tool ? 'mcp.approve.args' : 'approve.content')}</h3>
-        <pre className="preview" tabIndex={0}>
-          {clip(approval.content, 2000)}
-        </pre>
-        <div className="dialog-actions">
-          <button type="button" onClick={() => answer(true)}>
-            {t('approve.yes')}
-          </button>
-          <button type="button" onClick={() => answer(false)}>
-            {t('approve.no')}
-          </button>
-        </div>
-      </Dialog>
     )
   }
   if (inputRequest) {

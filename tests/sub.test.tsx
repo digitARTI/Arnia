@@ -233,6 +233,8 @@ describe('progetti inclusi nell’interfaccia', () => {
   }
   const services = (overrides: Partial<Services> = {}): Services => ({
     openProject: async () => null,
+    beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+    endRun: () => {},
     recentProjects: async () => [],
     openRecent: async () => null,
     saveProject: async (path) => path,

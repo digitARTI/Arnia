@@ -17,6 +17,8 @@ const RECENT = '{Control>}{Shift>}o{/Shift}{/Control}'
 function fake(recent: string[], open: (path: string) => OpenedFile | null): Services {
   return {
     openProject: async () => null,
+    beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+    endRun: () => {},
     recentProjects: async () => recent,
     openRecent: async (path) => open(path),
     saveProject: async () => null,

@@ -129,13 +129,20 @@ describe('server MCP nell’interfaccia', () => {
     const state = {
       servers: initial,
       saved: [] as SaveMcpInput[],
-      discovered: [] as [string, boolean][],
+      discovered: [] as [string, boolean, string | undefined][],
+      listed: [] as (string | undefined)[],
+      policies: [] as [string, string, McpPolicy, string | undefined][],
+      notices: [] as string[],
+      /** La risposta della finestra di sistema per "Consenti sempre" e per aggiungere un programma. */
+      confirm: true,
       tools: [] as ToolRequest[],
       calls: model.calls,
       menu: null as ((id: string) => void) | null,
     }
     const services: Services = {
       openProject: async () => null,
+      beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+      endRun: () => {},
       recentProjects: async () => [],
       openRecent: async () => null,
       saveProject: async (path) => path,
@@ -163,9 +170,13 @@ describe('server MCP nell’interfaccia', () => {
         state.tools.push(request)
         return 'Saved.'
       },
-      listServers: async () => structuredClone(state.servers),
+      listServers: async (projectId) => {
+        state.listed.push(projectId)
+        return structuredClone(state.servers)
+      },
       saveServer: async (input) => {
         state.saved.push(input)
+        if (!state.confirm) return { ok: false, code: 'refused' }
         if (input.target === 'no') return { ok: false, code: 'bad-command' }
         const server: McpServerInfo = { id: 'conti', name: input.name!, kind: 'stdio', target: input.target!, hasToken: false, tools: [] }
         state.servers.push(server)
@@ -174,15 +185,17 @@ describe('server MCP nell’interfaccia', () => {
       removeServer: async (id) => {
         state.servers = state.servers.filter((s) => s.id !== id)
       },
-      discoverServer: async (id, fresh) => {
-        state.discovered.push([id, fresh])
+      discoverServer: async (id, fresh, projectId) => {
+        state.discovered.push([id, fresh, projectId])
         const server = state.servers.find((s) => s.id === id)
         if (!server) return { ok: false, code: 'unknown-server', message: id }
         if (server.tools.length === 0) server.tools = [tool('somma', 'ask', true), tool('annota', 'ask')]
         return { ok: true, server: structuredClone(server) }
       },
-      notify: () => {},
-      setToolPolicy: async (id, name, policy) => {
+      notify: (title, body) => void state.notices.push(`${title} | ${body}`),
+      setToolPolicy: async (id, name, policy, projectId) => {
+        state.policies.push([id, name, policy, projectId])
+        if (policy === 'always' && (!projectId || !state.confirm)) return null
         const server = state.servers.find((s) => s.id === id)!
         server.tools.find((t) => t.name === name)!.policy = policy
         return structuredClone(server)
@@ -210,7 +223,7 @@ describe('server MCP nell’interfaccia', () => {
     await waitFor(() => expect(status()).toBe('Conti collegato: 2 strumenti.'))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(state.saved).toEqual([{ name: 'Conti', kind: 'stdio', target: 'node conti.mjs', token: '' }])
-    expect(state.discovered).toEqual([['conti', true]])
+    expect(state.discovered).toEqual([['conti', true, 'assistente']])
 
     act(() => state.menu!('servers'))
     expect(options(await screen.findByRole('dialog', { name: 'Server MCP' }))).toEqual([
@@ -228,6 +241,8 @@ describe('server MCP nell’interfaccia', () => {
     expect(options(screen.getByRole('dialog', { name: 'Strumento somma' }))).toEqual(['Chiedi ogni volta', 'Consenti sempre', 'Non usare'])
     await user.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(status()).toBe('Strumento somma: Consenti sempre.'))
+    // "Consenti sempre" vale solo per il progetto aperto.
+    expect(state.policies).toEqual([['conti', 'somma', 'always', 'assistente']])
     expect(options(screen.getByRole('dialog', { name: 'Strumenti di Conti' }))[0]).toBe(
       'somma. Consenti sempre. Dichiara di non modificare nulla. Tool somma.',
     )
@@ -279,7 +294,7 @@ describe('server MCP nell’interfaccia', () => {
     await user.keyboard('Fai{Enter}')
   }
 
-  it('uno strumento "Consenti sempre" parte subito; uno "Chiedi ogni volta" aspetta il permesso', async () => {
+  it('gli strumenti partono senza una finestra dell’interfaccia: la conferma la chiede il processo principale', async () => {
     const user = userEvent.setup()
     const { services, state } = fake(
       [
@@ -291,19 +306,17 @@ describe('server MCP nell’interfaccia', () => {
     )
     render(<App lang="it" initial={project()} services={services} />)
     await start(user)
-    const dialog = await screen.findByRole('dialog', { name: 'Agente vuole usare lo strumento annota' })
-    // somma è già passato senza chiedere; lo strumento escluso non è mai arrivato al modello.
-    expect(state.tools).toEqual([{ name: 'somma', args: { a: 2, b: 3 }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#2' }])
-    expect(state.calls[0].tools?.map((t) => t.name)).toEqual(['conti__somma', 'conti__annota'])
-    expect(document.activeElement?.textContent).toBe(
-      'Strumento annota del server Conti. Arnia non sa che cosa farà: consenti solo se ti fidi di questo server.',
-    )
-    expect(dialog.querySelector('pre')?.textContent).toBe('{\n  "text": "cinque"\n}')
-    expect((await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })).violations.map((v) => v.id)).toEqual([])
-    await user.click(within(dialog).getByRole('button', { name: 'Consenti' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto.'))
-    expect(state.tools[1]).toEqual({ name: 'annota', args: { text: 'cinque' }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#4' })
-    expect(state.discovered).toEqual([['conti', false]])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(state.calls[0].tools?.map((t) => t.name)).toEqual(['conti__somma', 'conti__annota'])
+    expect(state.tools).toEqual([
+      { name: 'somma', args: { a: 2, b: 3 }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#2', runId: 'esecuzione-1' },
+      { name: 'annota', args: { text: 'cinque' }, folder: '', server: 'conti', path: ['agente'], inner: false, site: 'agente#4', runId: 'esecuzione-1' },
+    ])
+    // Gli strumenti si leggono con le scelte di questo progetto.
+    expect(state.discovered).toEqual([['conti', false, 'con-server']])
+    // Solo lo strumento che chiede ogni volta fa comparire la notifica, se la finestra non è in primo piano.
+    expect(state.notices).toEqual(['Arnia: Agente ti chiede un permesso | annota'])
     const log = screen.getByRole('region', { name: 'Registro' })
     expect(log.textContent).toContain('Agente: usa lo strumento somma del server Conti.')
     expect([...log.querySelectorAll('ol.steps li')].map((li) => li.textContent)).toContain(
@@ -311,17 +324,47 @@ describe('server MCP nell’interfaccia', () => {
     )
   })
 
-  it('se si rifiuta, lo strumento non viene usato e il modello lo viene a sapere', async () => {
+  it('se si rifiuta nella finestra di sistema, lo si dice e il modello lo viene a sapere', async () => {
     const user = userEvent.setup()
     const { services, state } = fake([{ text: '', toolCalls: [call('c1', 'conti__annota', { text: 'x' })] }, { text: 'Va bene.' }], [conti()])
+    services.runTool = async () => Promise.reject({ code: 'refused', message: 'The user refused. Do not try again.' })
     render(<App lang="it" initial={project()} services={services} />)
     await start(user)
-    const dialog = await screen.findByRole('dialog', { name: 'Agente vuole usare lo strumento annota' })
-    await user.click(within(dialog).getByRole('button', { name: 'Rifiuta' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Va bene.'))
-    expect(state.tools).toEqual([])
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain('Agente: strumento annota rifiutato.')
     expect(state.calls[1].messages.at(-1)).toMatchObject({ role: 'tool', content: 'Error: The user refused to let you use this tool. Do not try again.' })
+  })
+
+  it('se la persona non conferma "Consenti sempre", lo si dice e nulla cambia', async () => {
+    const user = userEvent.setup()
+    const { services, state } = fake([], [conti()])
+    state.confirm = false
+    render(<App lang="it" initial={project()} services={services} />)
+    await waitFor(() => expect(state.listed).toEqual(['con-server']))
+    act(() => state.menu!('servers'))
+    await screen.findByRole('dialog', { name: 'Server MCP' })
+    await user.keyboard('{Enter}{ArrowDown}{Enter}')
+    await screen.findByRole('dialog', { name: 'Strumenti di Conti' })
+    await user.keyboard('{ArrowDown}{Enter}')
+    await screen.findByRole('dialog', { name: 'Strumento annota' })
+    await user.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(status()).toBe('Strumento annota: nulla è cambiato.'))
+    expect(state.policies).toEqual([['conti', 'annota', 'always', 'con-server']])
+    expect(options(screen.getByRole('dialog', { name: 'Strumenti di Conti' }))[1]).toMatch(/^annota\. Chiedi ogni volta\./)
+  })
+
+  it('se la persona non conferma il comando di un server, il server non viene aggiunto', async () => {
+    const user = userEvent.setup()
+    const { services, state } = fake()
+    state.confirm = false
+    render(<App lang="it" services={services} />)
+    act(() => state.menu!('servers'))
+    await screen.findByRole('dialog', { name: 'Server MCP' })
+    await user.keyboard('{Enter}{Enter}')
+    await user.keyboard('Conti{Tab}node conti.mjs{Enter}')
+    await waitFor(() => expect(status()).toBe('Server non aggiunto.'))
+    expect(state.servers).toEqual([])
   })
 
   it('un server che qui non è configurato ferma l’esecuzione con una spiegazione', async () => {

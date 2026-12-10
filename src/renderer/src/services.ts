@@ -3,6 +3,8 @@
 import type { ModelCall, ToolRequest } from '../../shared/engine'
 import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpResult } from '../../shared/mcp'
 import type { ChatResult } from '../../shared/openai'
+import type { Dropped, Origin } from '../../shared/policy'
+import type { Project } from '../../shared/project'
 import type { Settings } from '../../shared/settings'
 
 export type ModelsResult =
@@ -25,7 +27,17 @@ export interface OpenedFile {
   path: string
   text: string | null
   missing?: boolean
+  /** Da dove viene il file: salvato da Arnia su questo computer, oppure ricevuto (scaricato, copiato). */
+  origin?: Origin
 }
+
+/**
+ * La registrazione di un'esecuzione nel processo principale. `no-consent`: la persona non ha confermato
+ * un progetto ricevuto; `invalid`: il progetto non è valido.
+ */
+export type BeginRunResult =
+  | { ok: true; runId: string; projectId: string; dropped: Dropped[] }
+  | { ok: false; code: 'no-consent' | 'invalid' }
 
 export interface Draft {
   path: string | null
@@ -65,32 +77,53 @@ export interface Services {
   listModels(profile: string): Promise<ModelsResult>
   /** Rifiuta con un LlmFailure. */
   chat(call: ModelCall, onDelta: (text: string) => void, signal: AbortSignal): Promise<ChatResult>
-  /** Fa scegliere una cartella di lavoro con la finestra di sistema e la autorizza. null se la persona rinuncia. */
-  chooseFolder(): Promise<string | null>
+  /**
+   * Fa scegliere una cartella di lavoro con la finestra di sistema e la autorizza per quel progetto soltanto.
+   * null se la persona rinuncia.
+   */
+  chooseFolder(projectId: string): Promise<string | null>
   /** Fa scegliere un file di progetto da includere in un altro e ne restituisce il testo, senza aprirlo. */
   readProjectFile(): Promise<OpenedFile | null>
-  /** Esegue uno strumento di un agente. Rifiuta con un ToolFailure. */
-  runTool(request: ToolRequest, signal: AbortSignal): Promise<string>
-  /** I server MCP configurati su questo computer, con gli strumenti letti l'ultima volta. */
-  listServers(): Promise<McpServerInfo[]>
+  /**
+   * Registra un'esecuzione prima di cominciarla: senza, il processo principale rifiuta ogni strumento.
+   * `path` è il file da cui il progetto è stato aperto: per un progetto ricevuto chiede conferma con una finestra di sistema.
+   */
+  beginRun(project: Project, path: string | null): Promise<BeginRunResult>
+  /** Chiude l'esecuzione registrata. */
+  endRun(runId: string): void
+  /** Esegue uno strumento di un agente nell'esecuzione registrata. Rifiuta con un ToolFailure. */
+  runTool(request: ToolRequest & { runId: string }, signal: AbortSignal): Promise<string>
+  /**
+   * I server MCP configurati su questo computer, con gli strumenti letti l'ultima volta.
+   * Con il codice di un progetto, le scelte "Consenti sempre" sono quelle di quel progetto.
+   */
+  listServers(projectId?: string): Promise<McpServerInfo[]>
   saveServer(input: SaveMcpInput): Promise<SaveMcpResult>
   removeServer(id: string): Promise<void>
   /** Si collega al server e ne legge gli strumenti. Con `fresh` chiude prima il collegamento aperto. */
-  discoverServer(id: string, fresh: boolean): Promise<DiscoverResult>
-  setToolPolicy(id: string, tool: string, policy: McpPolicy): Promise<McpServerInfo | null>
+  discoverServer(id: string, fresh: boolean, projectId?: string): Promise<DiscoverResult>
+  /**
+   * "Consenti sempre" vale solo per il progetto indicato, e il processo principale chiede conferma con una finestra di sistema.
+   * null se nulla è cambiato (la persona ha rifiutato, o manca il progetto).
+   */
+  setToolPolicy(id: string, tool: string, policy: McpPolicy, projectId?: string): Promise<McpServerInfo | null>
   /** Se la finestra non è in primo piano, mostra una notifica di sistema: il progetto aspetta la persona. */
   notify(title: string, body: string): void
 }
 
 export interface ToolFailure {
-  /** 'folder-not-approved' se la cartella non è stata scelta su questo computer. */
+  /**
+   * 'folder-not-approved': la cartella non è stata scelta per questo progetto. 'refused': la persona ha rifiutato
+   * nella finestra di sistema. 'not-allowed' e 'outside-limits': il modulo o i limiti del progetto non lo consentono.
+   * 'unknown-run', 'bad-request', 'unknown-module': errori di programma.
+   */
   code: string
   message: string
 }
 
 interface Bridge extends Omit<Services, 'chat' | 'runTool'> {
   runTool(
-    request: ToolRequest & { requestId: string },
+    request: ToolRequest & { runId: string; requestId: string },
   ): Promise<{ ok: true; text: string } | ({ ok: false } & ToolFailure)>
   chat(
     request: ModelCall & { requestId: string },
@@ -133,13 +166,15 @@ export function bridgeServices(): Services | null {
         signal.removeEventListener('abort', abort)
       }
     },
-    chooseFolder: () => bridge.chooseFolder(),
+    chooseFolder: (projectId) => bridge.chooseFolder(projectId),
     readProjectFile: () => bridge.readProjectFile(),
-    listServers: () => bridge.listServers(),
+    beginRun: (project, path) => bridge.beginRun(project, path),
+    endRun: (runId) => bridge.endRun(runId),
+    listServers: (projectId) => bridge.listServers(projectId),
     saveServer: (input) => bridge.saveServer(input),
     removeServer: (id) => bridge.removeServer(id),
-    discoverServer: (id, fresh) => bridge.discoverServer(id, fresh),
-    setToolPolicy: (id, tool, policy) => bridge.setToolPolicy(id, tool, policy),
+    discoverServer: (id, fresh, projectId) => bridge.discoverServer(id, fresh, projectId),
+    setToolPolicy: (id, tool, policy, projectId) => bridge.setToolPolicy(id, tool, policy, projectId),
     notify: (title, body) => bridge.notify(title, body),
     runTool: async (request, signal) => {
       const requestId = `t${Date.now()}-${++counter}`

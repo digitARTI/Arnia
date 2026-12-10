@@ -5,7 +5,6 @@ import type { ReviewRequest, ReviewVerdict } from '../../../shared/engine'
 export interface RunSession {
   controller: AbortController
   resolveInput: ((value: string | null) => void) | null
-  resolveApproval?: ((allowed: boolean) => void) | null
   resolveReview?: ((verdict: ReviewVerdict | null) => void) | null
   resolveStep?: ((go: boolean) => void) | null
   stepping?: boolean
@@ -21,10 +20,9 @@ export type RunStep = {
   state?: 'done' | 'failed' | 'skipped' | 'note'
 }
 export type InputRequest = { moduleId: string; question: string }
-/** Un agente chiede di scrivere un file: l'esecuzione aspetta la risposta. */
+/** Un modulo Approvazione umana chiede di controllare un testo: l'esecuzione aspetta la risposta. */
 export type ReviewAsk = ReviewRequest & { name: string; turn: number }
 export type StepAsk = { moduleId: string; received: string[]; turn: number }
-export type Approval = { moduleId: string; path: string; content: string; tool?: { server: string; name: string } }
 
 /** Com'è finita un'esecuzione, e che cosa ha prodotto: serve ai casi di prova. */
 export type RunReport = { outcome: 'done' | 'stopped' | 'error' | 'none'; outputs: string[]; reason?: string }

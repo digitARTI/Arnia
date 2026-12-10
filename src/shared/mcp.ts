@@ -27,6 +27,8 @@ export type SaveMcpInput = { name?: string; kind?: string; target?: string; toke
 export type SaveMcpResult =
   | { ok: true; server: McpServerInfo }
   | { ok: false; code: 'bad-name' | 'bad-url' | 'bad-command' | 'no-keychain' }
+  /** La persona non ha confermato, nella finestra di sistema, il comando del server. */
+  | { ok: false; code: 'refused' }
 
 export type DiscoverResult =
   | { ok: true; server: McpServerInfo }

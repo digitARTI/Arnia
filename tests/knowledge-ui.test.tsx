@@ -122,6 +122,8 @@ describe('Conoscenza nell’interfaccia', () => {
     const prompts: ModelCall[] = []
     const services: Services = {
       openProject: async () => null,
+      beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+      endRun: () => {},
       recentProjects: async () => [],
       openRecent: async () => null,
       saveProject: async (path) => path,
@@ -171,7 +173,18 @@ describe('Conoscenza nell’interfaccia', () => {
     const { services, tools, prompts } = fake(async () => JSON.stringify(found()))
     await start(services)
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Sì, la mattina.'))
-    expect(tools).toEqual([{ name: 'knowledge', args: { query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000, path: ['documenti'], site: 'documenti#1' }, folder: FOLDER }])
+    // Percorso e identificativo stanno fuori dagli argomenti, con l'esecuzione registrata: il processo principale li controlla.
+    expect(tools).toEqual([
+      {
+        name: 'knowledge',
+        args: { query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000 },
+        folder: FOLDER,
+        path: ['documenti'],
+        inner: false,
+        site: 'documenti#1',
+        runId: 'esecuzione-1',
+      },
+    ])
     expect(log()).toContain('Documenti: documenti letti: 4. Brani passati: 1, da orari.txt.')
     expect(steps().find((s) => s?.startsWith('Documenti.'))).toMatch(/Documenti letti: 4\. Brani passati: 1, da orari\.txt\.$/)
     expect(prompts[0].messages.map((m) => m.content).join('\n')).toContain('Il sabato è aperto la mattina.')

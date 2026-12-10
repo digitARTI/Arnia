@@ -62,10 +62,16 @@ export const errorReason = (event: ErrorEvent, moduleOf: ModuleOf, t: Translate)
 
 const errorWhy = (event: ErrorEvent, moduleOf: ModuleOf, t: Translate): string => {
   const module = [moduleOf(event.moduleId)?.name ?? '', event.via].filter(Boolean).join(' › ')
+  // Il limite di spesa ferma prima della richiesta un modulo che usa un servizio in rete senza prezzo.
+  if (event.code === 'max-cost' && event.cause === 'no-price') return t('run.error.no-price', { module })
   if (event.code !== 'module') return t(`run.error.${event.code}`, { module, message: event.code === 'missing-data' ? String(event.cause) : '' })
   const cause = event.cause as Partial<LlmFailure> | undefined
   const message = cause?.message ?? String(event.cause)
   if (cause?.code === 'folder-not-approved') return t('run.error.folder', { module })
+  // Errori di programma del processo principale: non devono succedere.
+  if (cause?.code === 'unknown-run' || cause?.code === 'bad-request' || cause?.code === 'unknown-module') {
+    return t('run.error.internal', { module, code: cause.code })
+  }
   if (cause?.code === 'not-found' && moduleOf(event.moduleId)?.type === 'knowledge') return t('run.error.folderGone', { module })
   const server = String((cause as { server?: unknown } | undefined)?.server ?? '')
   if (cause?.code === 'server-missing') return t('run.error.serverMissing', { module, server })

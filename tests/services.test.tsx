@@ -107,6 +107,8 @@ function fake() {
   const state = { saved: [] as unknown[], calls: [] as ModelCall[], menu: null as ((id: string) => void) | null }
   const services: Services = {
     openProject: async () => null,
+    beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+    endRun: () => {},
     recentProjects: async () => [],
     openRecent: async () => null,
     saveProject: async () => null,

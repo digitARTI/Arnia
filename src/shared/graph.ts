@@ -19,6 +19,11 @@ export type ProblemCode =
   | 'unknown-variable'
   /** Nomi di campo scritti male nei Campi della risposta di un Modello. */
   | 'bad-fields'
+  /**
+   * Un modulo che interroga un servizio in rete senza prezzo, in un progetto con limite di spesa (`unpricedModels`).
+   * Non lo dà `validate`, che non sa quali servizi sono sul computer: lo aggiunge l'interfaccia. `detail` è il nome completo.
+   */
+  | 'no-price'
 
 /** I campi di testo in cui valgono i richiami {{…}}, per tipo di modulo. */
 export const TEXTS_WITH_VARIABLES: Record<string, string[]> = {

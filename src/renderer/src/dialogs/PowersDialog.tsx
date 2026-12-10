@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import type { McpPolicy, McpServerInfo } from '../../../shared/mcp'
 import type { Lang } from '../../../shared/modules'
+import { needsApproval } from '../../../shared/policy'
 import { powersOf, type Power } from '../../../shared/powers'
 import type { Project } from '../../../shared/project'
 import { Dialog } from '../Dialog'
@@ -15,9 +16,11 @@ export function powersDialog(ctx: {
   project: Project
   profiles: ProfileInfo[]
   mcpServers: McpServerInfo[]
+  /** Una frase in cima, prima del riepilogo: per esempio perché la finestra si è aperta da sola. */
+  lead?: string
   close: () => void
 }): ReactNode {
-  const { t, lang, project, profiles, mcpServers, close } = ctx
+  const { t, lang, project, profiles, mcpServers, lead, close } = ctx
   const all = powersOf(project)
   const pick = <K extends Power['kind']>(kind: K) => all.filter((p): p is Extract<Power, { kind: K }> => p.kind === kind)
   const folder = (value: string) => value || t('powers.folder.none')
@@ -33,8 +36,14 @@ export function powersDialog(ctx: {
   const servers = pick('server').map((p) => {
     const server = mcpServers.find((s) => s.id === p.server)
     if (!server) return { out: false, text: t('powers.server.missing', { module: p.module, server: p.server }) }
-    // Da un progetto incluso nessuno strumento passa senza chiedere.
-    const count = (policy: McpPolicy) => String(server.tools.filter((tool) => (p.inner && tool.policy === 'always' ? 'ask' : tool.policy) === policy).length)
+    // La stessa regola del processo principale: da un progetto incluso nessuno strumento passa senza chiedere.
+    const shown = (tool: McpServerInfo['tools'][number]): McpPolicy =>
+      tool.policy === 'off'
+        ? 'off'
+        : needsApproval({ name: tool.name, server: server.id, inner: p.inner, config: {}, serverAlways: tool.policy === 'always' })
+          ? 'ask'
+          : 'always'
+    const count = (policy: McpPolicy) => String(server.tools.filter((tool) => shown(tool) === policy).length)
     const tools = [
       server.tools.length > 0 ? t('powers.server.tools', { ask: count('ask'), always: count('always'), off: count('off') }) : t('powers.server.unread'),
       p.inner ? t('powers.server.inner') : '',
@@ -83,6 +92,7 @@ export function powersDialog(ctx: {
   return (
     <Dialog title={t('powers.title', { name: project.name })} onClose={close}>
       <div className="guide" role="document" aria-label={t('powers.title', { name: project.name })} tabIndex={0} data-autofocus>
+        {lead && <p className="lead">{lead}</p>}
         <p className="brief">{t('powers.brief', { parts: brief.join('; ') })}</p>
         {groups.map((group) => (
           <div key={group.id} className="guide-part" data-powers={group.id}>

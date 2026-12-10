@@ -23,6 +23,8 @@ export function serversFlow(
     t: Translate
     common: DialogCommon
     services: Services | null
+    /** Il progetto aperto: "Consenti sempre" vale solo per lui. */
+    projectId: string
     mcpServers: McpServerInfo[]
     setMcpStep: (step: McpStep | null) => void
     putServer: (server: McpServerInfo) => void
@@ -32,7 +34,7 @@ export function serversFlow(
     announce: Announce
   },
 ): ReactNode {
-  const { t, common, services, mcpServers, setMcpStep, putServer, saveServer, removeServer, testServer, announce } = ctx
+  const { t, common, services, projectId, mcpServers, setMcpStep, putServer, saveServer, removeServer, testServer, announce } = ctx
   const closeServers = () => setMcpStep(null)
   const base = { ...common, onClose: closeServers, hint: t('dialog.listHint') }
   const count = (n: number) => (n === 1 ? t('mcp.tools.one') : t('mcp.tools.other', { n: String(n) }))
@@ -131,9 +133,15 @@ export function serversFlow(
         emptyText=""
         choices={(['ask', 'always', 'off'] as const).map((policy) => ({ id: policy, label: t(`mcp.policy.${policy}`) }))}
         onChoose={(policy) => {
-          void services?.setToolPolicy(server.id, tool.name, policy as McpPolicy).then((updated) => {
+          // Per "Consenti sempre" il processo principale chiede conferma con una finestra di sistema:
+          // se la persona rifiuta, il risultato è null e nulla è cambiato.
+          void services?.setToolPolicy(server.id, tool.name, policy as McpPolicy, projectId).then((updated) => {
             if (updated) putServer(updated)
-            announce(t('mcp.policy.set', { tool: tool.name, policy: t(`mcp.policy.${policy as McpPolicy}`) }))
+            announce(
+              updated
+                ? t('mcp.policy.set', { tool: tool.name, policy: t(`mcp.policy.${policy as McpPolicy}`) })
+                : t('mcp.policy.unchanged', { tool: tool.name }),
+            )
             setMcpStep({ step: 'tools', id: server.id })
           })
         }}

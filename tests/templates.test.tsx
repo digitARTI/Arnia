@@ -22,6 +22,8 @@ const DIAGRAM = '{Control>}{Shift>}d{/Shift}{/Control}'
 function fake(models: string[]): Services {
   return {
     openProject: async () => null,
+    beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+    endRun: () => {},
     recentProjects: async () => [],
     openRecent: async () => null,
     saveProject: async () => null,

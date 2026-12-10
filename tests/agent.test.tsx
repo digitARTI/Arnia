@@ -1,6 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
 import { runProject, type ModelCall, type RunEvent, type RunHost, type ToolRequest } from '../src/shared/engine'
@@ -234,9 +233,21 @@ describe('modulo Agente nell’interfaccia', () => {
 
   function fake(answers: ChatResult[], overrides: Partial<Services> = {}) {
     const model = script(answers)
-    const state = { tools: [] as ToolRequest[], calls: model.calls, folders: 0 }
+    const state = {
+      tools: [] as ToolRequest[],
+      calls: model.calls,
+      folders: [] as string[],
+      begun: [] as { project: Project; path: string | null }[],
+      ended: [] as string[],
+      notices: [] as string[],
+    }
     const services: Services = {
       openProject: async () => null,
+      beginRun: async (project, path) => {
+        state.begun.push({ project, path })
+        return { ok: true, runId: `esecuzione-${state.begun.length}`, projectId: project.id, dropped: [] }
+      },
+      endRun: (runId) => void state.ended.push(runId),
       recentProjects: async () => [],
       openRecent: async () => null,
       saveProject: async (path) => path,
@@ -261,9 +272,9 @@ describe('modulo Agente nell’interfaccia', () => {
       removeServer: async () => {},
       discoverServer: async (id) => ({ ok: false, code: 'unknown-server', message: id }),
       setToolPolicy: async () => null,
-      notify: () => {},
-      chooseFolder: async () => {
-        state.folders += 1
+      notify: (title, body) => void state.notices.push(`${title} | ${body}`),
+      chooseFolder: async (projectId) => {
+        state.folders.push(projectId)
         return 'D:\\documenti'
       },
       runTool: async (request) => {
@@ -282,23 +293,21 @@ describe('modulo Agente nell’interfaccia', () => {
   }
   const writes = [{ text: '', toolCalls: [call('c1', 'write_file', { path: 'nota.txt', content: 'Ciao' })] }, { text: 'Fatto.' }]
 
-  it('chiede il permesso prima di scrivere, poi scrive e lo dice', async () => {
+  it('registra l’esecuzione, passa la richiesta con il suo codice e non apre una sua finestra di permesso', async () => {
     const user = userEvent.setup()
     const { services, state } = fake(writes)
     render(<App lang="it" initial={project()} services={services} />)
     await start(user)
-    const dialog = await screen.findByRole('dialog', { name: 'Agente vuole scrivere un file' })
-    expect(document.activeElement?.textContent).toBe(
-      'File nota.txt, nella cartella di lavoro, 4 caratteri. Se il file esiste già, viene sostituito.',
-    )
-    expect(dialog.querySelector('pre')?.textContent).toBe('Ciao')
-    expect(state.tools).toEqual([])
-    const results = await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })
-    expect(results.violations.map((v) => v.id)).toEqual([])
-
-    await user.click(within(dialog).getByRole('button', { name: 'Consenti' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto.'))
-    expect(state.tools).toEqual([{ name: 'write_file', args: { path: 'nota.txt', content: 'Ciao' }, folder: FOLDER, path: ['agente'], inner: false, site: 'agente#2' }])
+    // La conferma la chiede il processo principale con una finestra di sistema: l'interfaccia non chiede una seconda volta.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(state.begun).toEqual([{ project: project(), path: null }])
+    expect(state.tools).toEqual([
+      { name: 'write_file', args: { path: 'nota.txt', content: 'Ciao' }, folder: FOLDER, path: ['agente'], inner: false, site: 'agente#2', runId: 'esecuzione-1' },
+    ])
+    expect(state.ended).toEqual(['esecuzione-1'])
+    // Se la finestra non è in primo piano, la notifica dice che il progetto aspetta una risposta.
+    expect(state.notices).toEqual(['Arnia: Agente ti chiede un permesso | nota.txt'])
     const log = screen.getByRole('region', { name: 'Registro' })
     expect(log.textContent).toContain('Agente: vuole scrivere il file nota.txt.')
     expect(log.textContent).toContain('Agente: file nota.txt scritto.')
@@ -311,21 +320,76 @@ describe('modulo Agente nell’interfaccia', () => {
     ])
   })
 
-  it('se la persona rifiuta, niente viene scritto e il modello lo viene a sapere', async () => {
+  it('se la persona rifiuta nella finestra di sistema, lo si dice e il modello lo viene a sapere', async () => {
     const user = userEvent.setup()
-    const { services, state } = fake(writes)
+    const { services, state } = fake(writes, {
+      runTool: async () => Promise.reject({ code: 'refused', message: 'The user refused. Do not try again.' }),
+    })
     render(<App lang="it" initial={project()} services={services} />)
     await start(user)
-    await screen.findByRole('dialog', { name: 'Agente vuole scrivere un file' })
-    await user.keyboard('{Escape}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto.'))
-    expect(state.tools).toEqual([])
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(state.calls[1].messages.at(-1)).toEqual({
       role: 'tool',
       content: 'Error: The user refused to let you write this file. Do not try again.',
       toolCallId: 'c1',
     })
-    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain('Agente: scrittura rifiutata.')
+    const log = screen.getByRole('region', { name: 'Registro' }).textContent
+    expect(log).toContain('Agente: scrittura rifiutata.')
+    // Il rifiuto è già detto con parole sue: non anche come strumento non riuscito.
+    expect(log).not.toContain('lo strumento non è riuscito')
+  })
+
+  it('uno strumento non consentito torna al modello come errore, e l’esecuzione prosegue', async () => {
+    const user = userEvent.setup()
+    const { services, state } = fake([{ text: '', toolCalls: [call('c1', 'read_file', { path: 'a.txt' })] }, { text: 'Non posso.' }], {
+      runTool: async () => Promise.reject({ code: 'outside-limits', message: 'The project limits do not allow this tool or folder.' }),
+    })
+    render(<App lang="it" initial={project()} services={services} />)
+    await start(user)
+    await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Non posso.'))
+    expect(state.calls[1].messages.at(-1)).toMatchObject({ role: 'tool', content: 'Error: The project limits do not allow this tool or folder.' })
+    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain(
+      'Agente: lo strumento non è riuscito. The project limits do not allow this tool or folder.',
+    )
+  })
+
+  it('un errore di programma del processo principale ferma l’esecuzione, e la chiude', async () => {
+    const user = userEvent.setup()
+    const { services, state } = fake([{ text: '', toolCalls: [call('c1', 'read_file', { path: 'a.txt' })] }], {
+      runTool: async () => Promise.reject({ code: 'unknown-run', message: 'This run is not registered.' }),
+    })
+    render(<App lang="it" initial={project()} services={services} />)
+    await start(user)
+    await waitFor(() =>
+      expect(status()).toBe('Esecuzione interrotta. Agente: errore interno di Arnia (unknown-run). Riprova; se succede ancora, segnalalo.'),
+    )
+    expect(state.ended).toEqual(['esecuzione-1'])
+  })
+
+  it('se la persona non conferma un progetto ricevuto, l’esecuzione non parte', async () => {
+    const user = userEvent.setup()
+    let asked = 0
+    const { services, state } = fake(writes, { beginRun: async () => (asked++, { ok: false, code: 'no-consent' }) })
+    render(<App lang="it" initial={project()} services={services} />)
+    await user.keyboard('{F5}')
+    await waitFor(() => expect(status()).toBe('Esecuzione annullata: il progetto non è stato confermato.'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(state.calls).toEqual([])
+    expect(state.tools).toEqual([])
+    // Si può riprovare: l'esecuzione rifiutata non resta aperta.
+    await user.keyboard('{F5}')
+    await waitFor(() => expect(asked).toBe(2))
+    expect(status()).not.toMatch(/già un’esecuzione/)
+  })
+
+  it('un progetto che il processo principale non accetta non parte', async () => {
+    const user = userEvent.setup()
+    const { services, state } = fake(writes, { beginRun: async () => ({ ok: false, code: 'invalid' }) })
+    render(<App lang="it" initial={project()} services={services} />)
+    await user.keyboard('{F5}')
+    await waitFor(() => expect(status()).toBe('Esecuzione annullata: il progetto non è valido. Controlla l’elenco Problemi.'))
+    expect(state.calls).toEqual([])
   })
 
   it('con "Scrivi senza chiedere" non chiede', async () => {
@@ -337,7 +401,7 @@ describe('modulo Agente nell’interfaccia', () => {
     expect(state.tools).toHaveLength(1)
   })
 
-  it('una cartella non autorizzata su questo computer ferma l’esecuzione con una spiegazione', async () => {
+  it('una cartella non autorizzata per questo progetto ferma l’esecuzione con una spiegazione', async () => {
     const user = userEvent.setup()
     const { services } = fake([{ text: '', toolCalls: [call('c1', 'read_file', { path: 'a.txt' })] }], {
       runTool: async () => Promise.reject({ code: 'folder-not-approved', message: '' }),
@@ -346,7 +410,7 @@ describe('modulo Agente nell’interfaccia', () => {
     await start(user)
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione interrotta. Agente: la cartella di lavoro non è stata scelta su questo computer. Sceglila di nuovo nelle Proprietà.',
+        'Esecuzione interrotta. Agente: la cartella di lavoro non è stata scelta per questo progetto. Sceglila di nuovo nelle Proprietà.',
       ),
     )
   })
@@ -375,7 +439,8 @@ describe('modulo Agente nell’interfaccia', () => {
     expect(field.readOnly).toBe(true)
     await user.click(within(properties).getByRole('button', { name: 'Scegli la cartella' }))
     await waitFor(() => expect(field.value).toBe('D:\\documenti'))
-    expect(state.folders).toBe(1)
+    // La cartella vale solo per questo progetto.
+    expect(state.folders).toEqual(['con-strumenti'])
     expect(problems()).toHaveLength(0)
   })
 })

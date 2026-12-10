@@ -208,6 +208,8 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
   const steps = () => [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
   const services = (chat: RunHost['chat']): Services => ({
     openProject: async () => null,
+    beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+    endRun: () => {},
     recentProjects: async () => [],
     openRecent: async () => null,
     saveProject: async (path) => path,

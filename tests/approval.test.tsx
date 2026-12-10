@@ -164,6 +164,8 @@ describe('Approvazione umana nell’interfaccia', () => {
   const steps = () => [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
   const services = (notices: string[] = []): Services => ({
     openProject: async () => null,
+    beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
+    endRun: () => {},
     recentProjects: async () => [],
     openRecent: async () => null,
     saveProject: async (path) => path,
