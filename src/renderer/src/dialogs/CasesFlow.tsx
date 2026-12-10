@@ -33,7 +33,7 @@ export function casesFlow(
   if (caseStep.step === 'results') {
     return (
       <Dialog title={t('cases.results.title')} onClose={shut}>
-        <div className="guide" tabIndex={0} data-autofocus>
+        <div className="guide" role="document" aria-label={t('cases.results.title')} tabIndex={0} data-autofocus>
           <ul className="case-results">
             {caseResults.map((r) => (
               <li key={r.name} data-passed={r.passed}>

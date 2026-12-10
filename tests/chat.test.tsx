@@ -156,7 +156,7 @@ describe('finestra di conversazione', () => {
   }
   const OPEN = '{Control>}{Shift>}c{/Shift}{/Control}'
   // Solo i messaggi della finestra: dietro, la Libreria ha le sue voci.
-  const lines = () => [...(screen.queryByRole('dialog')?.querySelectorAll('[role=option]') ?? [])].map((o) => o.textContent)
+  const lines = () => [...(screen.queryByRole('dialog')?.querySelectorAll('[data-chat-line]') ?? [])].map((o) => o.textContent)
 
   it('si conversa: i messaggi restano in un elenco da scorrere e l’agente ricorda', async () => {
     const user = userEvent.setup()
@@ -192,7 +192,10 @@ describe('finestra di conversazione', () => {
     await user.keyboard('{Home}')
     expect(document.activeElement?.textContent).toBe('Tu: Mi chiamo Marta')
     await user.keyboard('{End}')
-    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true')
+    // Ogni messaggio è un articolo del registro, con la sua posizione; niente "selezionato".
+    expect(document.activeElement?.tagName).toBe('ARTICLE')
+    expect(document.activeElement?.getAttribute('aria-posinset')).toBe(document.activeElement?.getAttribute('aria-setsize'))
+    expect(dialog.querySelector('[role=log]')?.getAttribute('aria-live')).toBe('off')
     const results = await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations.map((v) => v.id)).toEqual([])
   })

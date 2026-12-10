@@ -1,11 +1,12 @@
 // La Struttura: il flusso del progetto come albero, percorribile con le frecce.
-import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { sendsTo, type OutlineNode, type Problem } from '../../../shared/graph'
 import type { Lang, ModuleDefinition } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import type { Translate } from '../i18n'
 import type { ProfileInfo } from '../services'
+import { pollenOf } from '../experience/pollen'
 import { usesModel } from '../util'
 
 export interface FlatNode {
@@ -21,6 +22,8 @@ export function flatten(nodes: OutlineNode[], parentKey: string | null = null): 
   })
 }
 
+const pollenOfType = (type: string | undefined) => (type ? pollenOf(type) : undefined)
+
 export function Tree(props: {
   label: string
   nodes: OutlineNode[]
@@ -28,29 +31,67 @@ export function Tree(props: {
   activeKey: string
   onActivate: (key: string) => void
   describe: (node: OutlineNode) => string
+  /** Il tipo del modulo, per il piccolo esagono colorato accanto al nome. */
+  typeOf?: (node: OutlineNode) => string | undefined
+  /** Invio su un modulo: di solito porta alle sue proprietà. */
+  onEnter?: (key: string) => void
 }) {
   const { flat, activeKey, onActivate, describe } = props
   const root = useRef<HTMLUListElement>(null)
+  // I rami chiusi: di partenza è tutto aperto, come prima.
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const typed = useRef({ text: '', at: 0 })
+
+  const hiddenBy = (f: FlatNode) => {
+    for (let p = f.parentKey; p; p = flat.find((x) => x.key === p)?.parentKey ?? null) if (closed.has(p)) return true
+    return false
+  }
+  // Solo i moduli che si vedono: le frecce saltano quelli dentro un ramo chiuso.
+  const visible = flat.filter((f) => !hiddenBy(f))
+  const hasChildren = (f: FlatNode) => f.node.children.length > 0
+  const setOpen = (keys: string[], open: boolean) =>
+    setClosed((now) => {
+      const next = new Set(now)
+      for (const key of keys) {
+        if (open) next.delete(key)
+        else next.add(key)
+      }
+      return next
+    })
 
   const go = (key: string | null | undefined) => {
     if (!key) return
     onActivate(key)
     root.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus()
   }
+  // Scrivere le prime lettere di un nome porta al modulo dopo che comincia così.
+  const typeahead = (char: string, from: number) => {
+    const now = Date.now()
+    const text = (now - typed.current.at < 700 ? typed.current.text : '') + char.toLowerCase()
+    typed.current = { text, at: now }
+    const order = [...visible.slice(from + (text.length === 1 ? 1 : 0)), ...visible.slice(0, from + 1)]
+    return order.find((f) => describe(f.node).toLowerCase().startsWith(text))?.key
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
-    const i = flat.findIndex((f) => f.key === activeKey)
+    const i = visible.findIndex((f) => f.key === activeKey)
     if (i === -1) return
-    const current = flat[i]
+    const current = visible[i]
+    const isOpen = hasChildren(current) && !closed.has(current.key)
     const keys: Record<string, () => void> = {
-      ArrowDown: () => go(flat[i + 1]?.key),
-      ArrowUp: () => go(flat[i - 1]?.key),
-      ArrowRight: () => go(flat.find((f) => f.parentKey === current.key)?.key),
-      ArrowLeft: () => go(current.parentKey),
-      Home: () => go(flat[0]?.key),
-      End: () => go(flat[flat.length - 1]?.key),
+      ArrowDown: () => go(visible[i + 1]?.key),
+      ArrowUp: () => go(visible[i - 1]?.key),
+      // Destra apre un ramo chiuso, oppure entra nel primo figlio; sinistra fa il contrario.
+      ArrowRight: () =>
+        hasChildren(current) && !isOpen ? setOpen([current.key], true) : go(flat.find((f) => f.parentKey === current.key)?.key),
+      ArrowLeft: () => (isOpen ? setOpen([current.key], false) : go(current.parentKey)),
+      Home: () => go(visible[0]?.key),
+      End: () => go(visible[visible.length - 1]?.key),
+      // L'asterisco apre tutti i rami allo stesso livello.
+      '*': () => setOpen(flat.filter((f) => f.parentKey === current.parentKey && hasChildren(f)).map((f) => f.key), true),
+      Enter: () => props.onEnter?.(current.key),
     }
-    const action = keys[event.key]
+    const action = keys[event.key] ?? (event.key.length === 1 && event.key !== ' ' ? () => go(typeahead(event.key, i)) : undefined)
     if (!action) return
     event.preventDefault()
     action()
@@ -70,7 +111,7 @@ export function Tree(props: {
           aria-posinset={i + 1}
           aria-setsize={nodes.length}
           aria-selected={key === activeKey}
-          aria-expanded={node.children.length ? true : undefined}
+          aria-expanded={node.children.length ? !closed.has(key) : undefined}
           tabIndex={key === activeKey ? 0 : -1}
           onFocus={(event) => {
             if (event.target === event.currentTarget) onActivate(key)
@@ -82,8 +123,10 @@ export function Tree(props: {
             go(key)
           }}
         >
-          <span className="tree-label">{text}</span>
-          {node.children.length > 0 && <ul role="group">{render(node.children, key, level + 1)}</ul>}
+          <span className="tree-label" data-pollen={node.reference ? undefined : pollenOfType(props.typeOf?.(node))}>
+            {text}
+          </span>
+          {node.children.length > 0 && !closed.has(key) && <ul role="group">{render(node.children, key, level + 1)}</ul>}
         </li>
       )
     })

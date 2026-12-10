@@ -82,7 +82,7 @@ export function powersDialog(ctx: {
   ]
   return (
     <Dialog title={t('powers.title', { name: project.name })} onClose={close}>
-      <div className="guide" tabIndex={0} data-autofocus>
+      <div className="guide" role="document" aria-label={t('powers.title', { name: project.name })} tabIndex={0} data-autofocus>
         <p className="brief">{t('powers.brief', { parts: brief.join('; ') })}</p>
         {groups.map((group) => (
           <div key={group.id} className="guide-part" data-powers={group.id}>

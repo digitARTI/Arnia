@@ -1,5 +1,7 @@
-// La finestra di conversazione: i messaggi in un elenco da scorrere con le frecce,
+// La finestra di conversazione: i messaggi in un registro da scorrere con le frecce,
 // uno per volta, e sotto il campo per scrivere. Enter invia.
+// Ogni messaggio è un articolo raggiungibile: niente elenco di opzioni, che fa dire
+// "selezionato" a ogni passo. Il registro non parla da solo: le risposte le annuncia l'app.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Dialog } from './Dialog'
 
@@ -36,15 +38,27 @@ export function ChatDialog(props: {
   const { lines, labels } = props
   const [draft, setDraft] = useState('')
   const [index, setIndex] = useState(0)
-  const items = useRef<(HTMLLIElement | null)[]>([])
+  const items = useRef<(HTMLElement | null)[]>([])
+  const list = useRef<HTMLDivElement>(null)
+  const stop = useRef<HTMLButtonElement>(null)
   const fieldId = useId()
 
-  // Il messaggio più recente è quello su cui si arriva entrando nell'elenco.
+  // Il messaggio più recente è quello su cui si arriva entrando nel registro;
+  // ma se la persona sta già leggendo, un messaggio nuovo non le sposta il segno.
   useEffect(() => {
+    if (list.current?.contains(document.activeElement)) return
     const last = Math.max(0, lines.length - 1)
     setIndex(last)
     items.current[last]?.scrollIntoView?.({ block: 'nearest' })
   }, [lines.length])
+
+  // Quando la risposta finisce, Ferma sparisce: se aveva il focus, passa al campo per scrivere.
+  const stopHadFocus = useRef(false)
+  useEffect(() => {
+    if (props.running || !stopHadFocus.current) return
+    stopHadFocus.current = false
+    document.getElementById(fieldId)?.focus()
+  }, [props.running, fieldId])
 
   const move = (to: number) => {
     const next = Math.max(0, Math.min(lines.length - 1, to))
@@ -76,23 +90,24 @@ export function ChatDialog(props: {
       {lines.length === 0 ? (
         <p className="hint">{labels.empty}</p>
       ) : (
-        <ul role="listbox" aria-label={labels.messages} className="chat" onKeyDown={onListKey}>
+        <div role="log" aria-live="off" aria-label={labels.messages} className="chat" ref={list} onKeyDown={onListKey}>
           {lines.map((line, i) => (
-            <li
+            <article
               key={i}
-              role="option"
-              aria-selected={i === index}
+              aria-posinset={i + 1}
+              aria-setsize={lines.length}
               tabIndex={i === index ? 0 : -1}
               className={`chat-${line.role}`}
+              data-chat-line
               ref={(element) => {
                 items.current[i] = element
               }}
               onFocus={() => setIndex(i)}
             >
               <strong>{who(line)}:</strong> {line.text}
-            </li>
+            </article>
           ))}
-        </ul>
+        </div>
       )}
       <form
         onSubmit={(event) => {
@@ -123,7 +138,16 @@ export function ChatDialog(props: {
             {labels.send}
           </button>
           {props.running && (
-            <button type="button" onClick={props.onStop}>
+            <button
+              type="button"
+              ref={stop}
+              onClick={props.onStop}
+              onFocus={() => (stopHadFocus.current = true)}
+              // Se il focus va altrove davvero c'è un nuovo destinatario; se Ferma sparisce, no.
+              onBlur={(event) => {
+                if (event.relatedTarget) stopHadFocus.current = false
+              }}
+            >
               {labels.stop}
             </button>
           )}

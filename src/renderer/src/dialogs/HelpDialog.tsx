@@ -7,7 +7,7 @@ export function helpDialog(ctx: { t: Translate; close: () => void }): ReactNode 
   const { t, close } = ctx
   return (
     <Dialog title={t('help.title')} onClose={close}>
-      <div className="guide" tabIndex={0} data-autofocus>
+      <div className="guide" role="document" aria-label={t('help.title')} tabIndex={0} data-autofocus>
         {([1, 2, 3, 4, 5] as const).map((n) => (
           <div key={n} className="guide-part">
             <h3>{t(`help.${n}.h`)}</h3>

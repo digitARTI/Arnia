@@ -69,11 +69,34 @@ describe('zone e navigazione', () => {
     expect(screen.getByRole('form', { name: 'Proprietà di Modello' })).toBeTruthy()
     await user.keyboard('{ArrowRight}')
     expect(document.activeElement).toBe(items[2])
+    // Sinistra torna al genitore; di nuovo sinistra chiude il ramo; ancora sinistra sale.
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(items[1])
+    expect(items[1].getAttribute('aria-expanded')).toBe('true')
+    await user.keyboard('{ArrowLeft}')
+    expect(items[1].getAttribute('aria-expanded')).toBe('false')
+    expect(labels()).not.toContain('Risposta. Uscita. Fine del flusso')
+    await user.keyboard('{ArrowDown}')
+    // Il ramo chiuso si salta: dopo Modello viene Istruzioni.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Istruzioni. Invia a: Modello')
+    await user.keyboard('{ArrowUp}{ArrowRight}')
+    expect(screen.getAllByRole('treeitem')[1].getAttribute('aria-expanded')).toBe('true')
+    // Sinistra chiude di nuovo Modello, poi sale a Domanda.
     await user.keyboard('{ArrowLeft}{ArrowLeft}')
-    expect(document.activeElement).toBe(items[0])
+    expect(document.activeElement).toBe(screen.getAllByRole('treeitem')[0])
+    expect(labels()).toHaveLength(4)
+    // L'asterisco riapre tutti i rami allo stesso livello di Modello.
+    await user.keyboard('{ArrowDown}*')
+    expect(labels()).toHaveLength(5)
     await user.keyboard('{End}')
-    expect(document.activeElement).toBe(items[4])
+    expect(document.activeElement).toBe(screen.getAllByRole('treeitem')[4])
     expect(within(tree).getAllByRole('treeitem').filter((i) => i.tabIndex === 0)).toHaveLength(1)
+    // Le prime lettere di un nome portano lì.
+    await user.keyboard('ri')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Risposta. Uscita. Fine del flusso')
+    // Invio porta alle proprietà del modulo (Uscita non ha campi di base: la zona stessa).
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('region', { name: 'Proprietà' }).contains(document.activeElement)).toBe(true)
   })
 
   it('non ha violazioni rilevabili in automatico, nemmeno con una finestra aperta', async () => {

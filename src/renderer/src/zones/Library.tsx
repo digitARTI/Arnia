@@ -1,6 +1,7 @@
 // La Biblioteca: i moduli da aggiungere, con una ricerca e un elenco da tastiera.
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { builtinModules, type Lang, type ModuleDefinition } from '../../../shared/modules'
+import { pollenOf } from '../experience/pollen'
 import type { Translate } from '../i18n'
 
 export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (def: ModuleDefinition) => void }) {
@@ -60,6 +61,15 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
         ? t('dialog.count.one')
         : t('dialog.count.other', { n: String(defs.length) })
 
+  // Il conteggio si dice quando si smette di scrivere, non a ogni lettera.
+  const [spoken, setSpoken] = useState('')
+  const said = wanted ? count : ''
+  useEffect(() => {
+    if (!said) return setSpoken('')
+    const timer = setTimeout(() => setSpoken(said), 450)
+    return () => clearTimeout(timer)
+  }, [said])
+
   return (
     <>
       <label htmlFor={searchId}>{t('library.search')}</label>
@@ -75,7 +85,7 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
         onKeyDown={onSearchKey}
       />
       <p className="hint" role="status">
-        {wanted ? count : ''}
+        {spoken}
       </p>
       <p className="hint" id={hintId}>
         {t('library.hint')}
@@ -85,6 +95,7 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
           <li
             key={def.type}
             role="option"
+            data-pollen={pollenOf(def.type)}
             aria-selected={i === current}
             aria-label={`${def.label[lang]}. ${def.description[lang]}`}
             tabIndex={i === current ? 0 : -1}

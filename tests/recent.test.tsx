@@ -98,7 +98,8 @@ describe('ricerca nella Libreria', () => {
     await user.keyboard('usc')
     // Prima il modulo che si chiama così, poi quelli che lo citano nella descrizione.
     expect(options()).toEqual(['Uscita', 'Sotto-agente'])
-    expect(within(library()).getByRole('status').textContent).toBe('2 risultati')
+    // Il conteggio arriva quando si smette di scrivere.
+    await waitFor(() => expect(within(library()).getByRole('status').textContent).toBe('2 risultati'))
     await user.keyboard('{Enter}')
     expect(status()).toMatch(/^Modulo Uscita aggiunto/)
 
@@ -106,7 +107,7 @@ describe('ricerca nella Libreria', () => {
     await user.clear(search)
     await user.keyboard('zzz')
     expect(options()).toEqual([])
-    expect(within(library()).getByRole('status').textContent).toBe('Nessun modulo trovato.')
+    await waitFor(() => expect(within(library()).getByRole('status').textContent).toBe('Nessun modulo trovato.'))
     await user.keyboard('{Escape}')
     expect(options()).toHaveLength(13)
     expect(within(library()).getByRole('status').textContent).toBe('')

@@ -19,7 +19,8 @@ export function Problems(props: {
           <li key={i}>
             <button
               type="button"
-              disabled={!p.moduleId}
+              // aria-disabled, non disabled: anche un problema senza modulo si raggiunge con Tab e si legge.
+              aria-disabled={!p.moduleId || undefined}
               onClick={() => p.moduleId && props.onGo({ moduleId: p.moduleId, fieldId: p.fieldId })}
             >
               {props.text(p)}
