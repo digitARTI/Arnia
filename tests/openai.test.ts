@@ -74,7 +74,7 @@ describe('richieste ai modelli', () => {
   it('una risposta in streaming senza fine riga e senza fine non riempie la memoria', async () => {
     const hostile = (async () => new Response(endless())) as unknown as typeof fetch
     await expect(streamChat(req, () => {}, undefined, hostile)).rejects.toMatchObject({ code: 'bad-response' })
-  }, 10_000)
+  }, 2_000)
 })
 
 describe('lettura limitata', () => {

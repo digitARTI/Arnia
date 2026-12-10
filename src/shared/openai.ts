@@ -244,7 +244,10 @@ export async function streamChat(
       await reader.cancel().catch(() => {})
       throw new LlmError('bad-response', 'risposta troppo lunga')
     }
-    buffer += decoder.decode(value, { stream: true })
+    const text = decoder.decode(value, { stream: true })
+    buffer += text
+    // Si divide solo quando arriva un a capo: ridividere un buffer lungo a ogni pezzo costa tempo quadratico.
+    if (!text.includes('\n')) continue
     const lines = buffer.split('\n')
     buffer = lines.pop() ?? ''
     for (const line of lines) handle(line.trim())
