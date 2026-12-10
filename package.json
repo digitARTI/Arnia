@@ -14,7 +14,10 @@
     "coverage": "vitest run --coverage",
     "lint:prepara": "npm ci --prefix tools/lint",
     "lint": "node tools/lint/node_modules/eslint/bin/eslint.js -c tools/lint/eslint.config.js .",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "pacchetto": "electron-builder",
+    "pacchetto:mac": "electron-builder --mac",
+    "pacchetto:win": "electron-builder --win"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -43,5 +46,6 @@
   },
   "engines": {
     "node": ">=24"
-  }
+  },
+  "author": "Arnia"
 }

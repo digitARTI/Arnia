@@ -1,0 +1,70 @@
+# Pacchetti di Arnia (tappa 4.7). Si costruiscono con `npm run pacchetto` dopo `npm run build`.
+# Niente aggiornamenti automatici (decisione 4.8 proposta): nessun publish, nessun electron-updater.
+appId: app.arnia.desktop
+productName: Arnia
+copyright: Copyright © 2026 gli autori di Arnia. GPL-3.0 o successive.
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+  # Main, preload e renderer sono già impacchettati da electron-vite con le loro dipendenze.
+  - '!node_modules/**/*'
+extraMetadata:
+  main: ./out/main/index.js
+asar: true
+publish: null
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  # Firma ad-hoc: l'app non è firmata da uno sviluppatore registrato, ma sui Mac Apple
+  # i programmi devono avere almeno questa. All'apertura serve "Apri comunque" (docs/installazione.md).
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+dmg:
+  writeUpdateInfo: false
+  title: ${productName} ${version}
+  # Finestra semplice: l'app e il collegamento ad Applicazioni, che VoiceOver legge come due icone.
+  contents:
+    - x: 140
+      y: 180
+    - x: 400
+      y: 180
+      type: link
+      path: /Applications
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  # Installazione assistita, non a un clic: ogni pagina è una finestra standard che
+  # gli screen reader leggono, e si può scegliere la cartella.
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  multiLanguageInstaller: true
+  installerLanguages: [it_IT, en_US]
+  language: '1040'
+  displayLanguageSelector: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Arnia
+  uninstallDisplayName: Arnia
+  deleteAppDataOnUninstall: false
+  license: LICENSE
+  differentialPackage: false
+
+linux:
+  target: [AppImage]
+  category: Utility
