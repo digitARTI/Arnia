@@ -75,7 +75,7 @@ describe('salvataggio automatico', () => {
     const { services } = fake()
     render(<App lang="it" services={services} draft={{ path: 'C:\\p\\mio.arnia.json', text: serializeProject(project) }} />)
     await waitFor(() =>
-      expect(status()).toBe('Recuperato Mio riassunto con le modifiche non salvate dell’ultima volta. Salvalo per conservarle.'),
+      expect(status()).toBe('Recuperato Mio riassunto, con le modifiche non salvate dell’ultima volta. Salvalo per tenerle.'),
     )
     expect(document.title).toBe('• Mio riassunto — Arnia')
   })
@@ -137,11 +137,11 @@ describe('prova del modello nell’interfaccia', () => {
     await waitFor(() =>
       expect(status()).toBe(
         'Prova di llama3.2 terminata. Prima risposta in 0 secondi. Segue le istruzioni: no. Scrive dati strutturati: no. Usa gli strumenti: no. ' +
-          'Risponde ma non segue le istruzioni: con questo modello i template daranno risultati poco affidabili. ' +
+          'Risponde, ma non segue le istruzioni: con questo modello i template daranno risultati poco affidabili. ' +
           'Non adatto al modulo Agente: non usa gli strumenti.',
       ),
     )
-    expect(logZone().textContent).toContain('Provo llama3.2 su Ollama, sul computer: quattro richieste brevi.')
+    expect(logZone().textContent).toContain('Provo llama3.2 su Ollama, sul computer con quattro richieste brevi.')
   })
 
   it('spiega se il servizio non risponde', async () => {
@@ -167,9 +167,9 @@ describe('passi dell’esecuzione', () => {
     expect([...logZone().querySelectorAll('ol.steps li')].map((li) => li.textContent)).toEqual([
       'Domanda. Ha prodotto: Ciao',
       'Istruzioni. Ha prodotto: Sei un assistente cortese. Rispondi in modo chiaro e breve.',
-      'Modello. Ha ricevuto: Sei un assistente cortese. Rispondi in modo chiaro e breve.\n\nCiao Ha prodotto: Buongiorno Utilizzo: 1 richiesta al modello, 17 token inviati, 3 ricevuti (stimati: il servizio non li ha detti). Nessuna spesa: modello sul computer.',
+      'Modello. Ha ricevuto: Sei un assistente cortese. Rispondi in modo chiaro e breve.\n\nCiao Ha prodotto: Buongiorno Utilizzo: 1 richiesta al modello, 17 token inviati, 3 ricevuti, stimati perché il servizio non li indica. Nessuna spesa: il modello è sul computer.',
       'Risposta. Ha ricevuto: Buongiorno',
-      'Utilizzo dell’esecuzione. Utilizzo: 1 richiesta al modello, 17 token inviati, 3 ricevuti (stimati: il servizio non li ha detti). Nessuna spesa: modello sul computer.',
+      'Utilizzo dell’esecuzione. Utilizzo: 1 richiesta al modello, 17 token inviati, 3 ricevuti, stimati perché il servizio non li indica. Nessuna spesa: il modello è sul computer.',
     ])
   })
 })
@@ -214,7 +214,7 @@ describe('scorciatoie modificabili', () => {
     await user.keyboard('k')
     expect(status()).toMatch(/^Combinazione non valida/)
     await user.keyboard('{Control>}s{/Control}')
-    expect(status()).toBe('Ctrl+S è già usata da Salva.')
+    expect(status()).toBe('Ctrl+S è già usata da Salva. Scegline un’altra.')
     await user.keyboard('{F9}')
     expect(status()).toBe('Esegui agente: ora F9.')
     expect(state.settings.at(-1)).toEqual({ shortcuts: { run: 'F9' } })
@@ -231,7 +231,7 @@ describe('scorciatoie modificabili', () => {
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     await user.keyboard('scorciatoie{Enter}')
     await user.keyboard('ripristina{Enter}')
-    expect(status()).toBe('Tutte le scorciatoie sono tornate predefinite.')
+    expect(status()).toBe('Tutte le scorciatoie sono tornate quelle predefinite.')
     expect(state.settings.at(-1)).toEqual({ shortcuts: {} })
     await user.keyboard('{F5}')
     expect(await screen.findByRole('dialog', { name: 'Domanda' })).toBeTruthy()

@@ -70,7 +70,7 @@ describe('progetti recenti', () => {
     await user.keyboard(RECENT)
     await screen.findByRole('dialog', { name: 'Progetti recenti' })
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(status()).toBe('Il file perso.arnia.json non esiste più. È stato tolto dai recenti.'))
+    await waitFor(() => expect(status()).toBe('Il file perso.arnia.json non esiste più ed è stato tolto dai recenti.'))
     expect(document.title).toBe('Assistente — Arnia')
   })
 })

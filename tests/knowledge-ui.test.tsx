@@ -168,8 +168,8 @@ describe('Conoscenza nell’interfaccia', () => {
     await start(services)
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Sì, la mattina.'))
     expect(tools).toEqual([{ name: 'knowledge', args: { query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000 }, folder: FOLDER }])
-    expect(log()).toContain('Documenti: documenti letti: 4; brani passati: 1, da orari.txt.')
-    expect(steps().find((s) => s?.startsWith('Documenti.'))).toMatch(/Documenti letti: 4; brani passati: 1, da orari\.txt\.$/)
+    expect(log()).toContain('Documenti: documenti letti: 4. Brani passati: 1, da orari.txt.')
+    expect(steps().find((s) => s?.startsWith('Documenti.'))).toMatch(/Documenti letti: 4\. Brani passati: 1, da orari\.txt\.$/)
     expect(prompts[0].messages.map((m) => m.content).join('\n')).toContain('Il sabato è aperto la mattina.')
   })
 
@@ -182,14 +182,14 @@ describe('Conoscenza nell’interfaccia', () => {
     await start(services)
     await waitFor(() => expect(status()).toMatch(/^Esecuzione terminata/))
     expect(log()).toContain(
-      'Documenti: documenti letti: 4; brani passati: 1, da orari.txt. Saltati perché più grandi di 1 MB: 3 (manuale.txt, e altri). Saltati perché non sono file di testo: 2 (foto.jpg, contratto.pdf). La cartella ha troppi documenti: non sono stati letti tutti. Non tutto il testo utile è entrato nel limite di 6000 caratteri.',
+      'Documenti: documenti letti: 4. Brani passati: 1, da orari.txt. Saltati perché più grandi di 1 MB: 3, cioè manuale.txt, e altri. Saltati perché non sono file di testo: 2, cioè foto.jpg, contratto.pdf. La cartella ha troppi documenti: alcuni non sono stati letti. Una parte del testo utile è rimasta fuori dal limite di 6000 caratteri.',
     )
   })
 
   it('dice quando nessun brano riguarda la domanda, quando la cartella è vuota e quando passa tutto', async () => {
     const cases: [Partial<KnowledgeResult>, Record<string, unknown>, string][] = [
-      [{ text: '', passages: 0, used: [] }, {}, 'Documenti: documenti letti: 4; nessun brano riguarda la domanda.'],
-      [{ text: '', passages: 0, used: [], files: 0 }, {}, 'Documenti: la cartella non contiene documenti di testo.'],
+      [{ text: '', passages: 0, used: [] }, {}, 'Documenti: documenti letti: 4. Nessun brano riguarda la domanda.'],
+      [{ text: '', passages: 0, used: [], files: 0 }, {}, 'Documenti: nella cartella non ci sono documenti di testo.'],
       [{ passages: 2, used: ['a.txt', 'b.txt'] }, { mode: 'all' }, 'Documenti: documenti passati: 2 su 4.'],
     ]
     for (const [result, config, sentence] of cases) {

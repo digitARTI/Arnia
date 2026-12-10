@@ -272,26 +272,26 @@ describe('il riepilogo nell’interfaccia', () => {
       'Limiti',
     ])
     expect(lines('models')).toEqual([
-      'Bozza: invia i testi al servizio Servizio remoto, modello grande-1. I testi escono dal computer.',
-      'Agente: usa il modello llama3.2 con Ollama, sul computer. I testi non escono da questo computer.',
-      'Archivia › Scrivano: usa il modello llama3.2 con Ollama, sul computer. I testi non escono da questo computer.',
+      'Bozza: manda i testi al servizio Servizio remoto, modello grande-1. I testi escono dal computer.',
+      'Agente: usa il modello llama3.2 con Ollama, sul computer. I testi restano su questo computer.',
+      'Archivia › Scrivano: usa il modello llama3.2 con Ollama, sul computer. I testi restano su questo computer.',
     ])
     expect(lines('files')).toEqual([
       'Agente: può leggere i file della cartella C:\\Lavoro, e solo di quella.',
       'Agente: può scrivere file nella cartella C:\\Lavoro, e solo lì, senza chiedere il permesso.',
       'Archivia › Scrivano: può scrivere file nella cartella C:\\Archivio, e solo lì. Chiede il permesso prima di ogni scrittura.',
-      'Una cartella vale solo se è stata scelta su questo computer con la finestra di sistema.',
+      'Una cartella vale solo se l’hai scelta tu, su questo computer, con la finestra di sistema.',
     ])
     expect(lines('web')).toHaveLength(1)
     expect(lines('servers')).toEqual([
-      'Agente: può usare il server Conti, un programma su questo computer: Arnia non può sapere che cosa fa con ciò che riceve. Strumenti: 1 chiedono il permesso ogni volta, 1 consentiti senza chiedere, 1 esclusi.',
-      'Agente: può usare il server In rete, un servizio in rete all’indirizzo https://mcp.example.com/mcp. Ciò che gli invia esce dal computer. I suoi strumenti non sono ancora stati letti.',
-      'Agente: nomina il server manca, che non è configurato su questo computer. L’esecuzione si fermerà.',
-      'Archivia › Scrivano: può usare il server Conti, un programma su questo computer: Arnia non può sapere che cosa fa con ciò che riceve. Strumenti: 2 chiedono il permesso ogni volta, 0 consentiti senza chiedere, 1 esclusi. Da un progetto incluso chiede sempre il permesso.',
+      'Agente: può usare il server Conti, un programma su questo computer. Arnia non sa che cosa fa con ciò che riceve. Strumenti: 1 chiedono il permesso ogni volta, 1 consentiti senza chiedere, 1 esclusi.',
+      'Agente: può usare il server In rete, un servizio in rete all’indirizzo https://mcp.example.com/mcp. Ciò che gli manda esce dal computer. I suoi strumenti non sono ancora stati letti.',
+      'Agente: nomina il server manca, che su questo computer non è configurato. L’esecuzione si fermerà.',
+      'Archivia › Scrivano: può usare il server Conti, un programma su questo computer. Arnia non sa che cosa fa con ciò che riceve. Strumenti: 2 chiedono il permesso ogni volta, 0 consentiti senza chiedere, 1 esclusi. Usato da un progetto incluso, chiede sempre il permesso.',
     ])
     expect(lines('review')).toEqual(['Controllo: ferma il progetto e aspetta la tua approvazione.'])
     expect(lines('limits')).toEqual([
-      'Ogni esecuzione può interrogare i modelli al massimo 20 volte e lavorare al massimo 10 minuti; l’attesa di una persona non conta.',
+      'Ogni esecuzione può interrogare i modelli al massimo 20 volte e lavorare al massimo 10 minuti. Il tempo in cui aspetta una persona non conta.',
       'Nessun limite di spesa.',
     ])
   })
@@ -317,7 +317,7 @@ describe('il riepilogo nell’interfaccia', () => {
   it('con un server MCP non promette che tutto resti sul computer', async () => {
     const { brief } = await open(single({ servers: ['conti'] }))
     expect(brief).toBe(
-      'In breve: modelli e file restano su questo computer, ma ciò che fanno i server MCP Arnia non lo sa; non tocca file; usa 1 server MCP.',
+      'In breve: modelli e file restano su questo computer, ma Arnia non sa che cosa fanno i server MCP; non tocca file; usa 1 server MCP.',
     )
   })
 

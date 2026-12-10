@@ -256,7 +256,7 @@ describe('utilizzo e limiti nell’interfaccia', () => {
     await ask(user)
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Ecco'))
     expect(steps().at(-1)).toBe(
-      'Utilizzo dell’esecuzione. Utilizzo: 1 richiesta al modello, 10 token inviati, 5 ricevuti. Spesa non calcolata: manca il prezzo nel modulo.',
+      'Utilizzo dell’esecuzione. Utilizzo: 1 richiesta al modello, 10 token inviati, 5 ricevuti. Spesa non calcolata: nel modulo manca il prezzo.',
     )
   })
 
@@ -275,7 +275,7 @@ describe('utilizzo e limiti nell’interfaccia', () => {
     await ask(user)
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione interrotta. Modello: superato il limite di spesa del progetto. Il limite si cambia con il comando Limiti del progetto.',
+        'Esecuzione interrotta. Modello: superato il limite di spesa del progetto. Puoi cambiarlo con il comando Limiti del progetto.',
       ),
     )
     expect(steps().at(-2)).toBe(
@@ -294,7 +294,7 @@ describe('utilizzo e limiti nell’interfaccia', () => {
     const [stepsField] = within(dialog).getAllByRole('textbox') as HTMLInputElement[]
     await user.clear(stepsField)
     await user.type(stepsField, 'tanti{Enter}')
-    await waitFor(() => expect(status()).toBe('Valori non validi: servono numeri maggiori di zero. Nulla è cambiato.'))
+    await waitFor(() => expect(status()).toBe('Valori non validi: servono numeri maggiori di zero. Non è cambiato nulla.'))
     const again = await limits(user, 'Semplice')
     expect((within(again).getAllByRole('textbox') as HTMLInputElement[])[0].value).toBe('20')
   })

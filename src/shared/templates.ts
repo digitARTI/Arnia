@@ -42,8 +42,8 @@ const SOURCES: TemplateSource[] = [
     id: 'traduzione',
     name: { it: 'Traduzione', en: 'Translation' },
     description: {
-      it: 'Traduce in inglese il testo che incolli. La lingua si cambia nelle istruzioni.',
-      en: 'Translates the text you paste into Italian. Change the language in the instructions.',
+      it: 'Traduce in inglese il testo che incolli. Per un’altra lingua, cambia le istruzioni.',
+      en: 'Translates the text you paste into Italian. For another language, change the instructions.',
     },
     question: { it: 'Incolla il testo da tradurre.', en: 'Paste the text to translate.' },
     instructions: {
@@ -123,7 +123,7 @@ const RICH: {
     name: { it: 'Risponde da pagine web, con le fonti', en: 'Answers from web pages, with sources' },
     description: {
       it: 'Legge le pagine web che indichi e risponde elencando le fonti. Gli indirizzi che apre escono dal computer. Non ha un motore di ricerca: gli indirizzi li dai tu.',
-      en: 'Reads the web pages you point to and answers listing its sources. The addresses it opens leave the computer. It has no search engine: you give the addresses.',
+      en: 'Reads the web pages you point it to and answers with a list of sources. The addresses it opens leave this computer. It has no search engine, so you give it the addresses.',
     },
     modelModules: ['agente'],
     build: (lang) => ({
@@ -210,7 +210,7 @@ const RICH: {
     name: { it: 'Bozza da approvare', en: 'Draft to approve' },
     description: {
       it: 'Scrive una bozza e si ferma per fartela approvare o correggere prima di consegnarla. Non tocca file e non usa la rete oltre al modello.',
-      en: 'Writes a draft and stops so you can approve or correct it before delivering it. It touches no files and uses no network besides the model.',
+      en: 'Writes a draft and stops so you can approve or correct it before it is delivered. It touches no files and uses no network apart from the model.',
     },
     modelModules: ['modello'],
     build: (lang) => ({

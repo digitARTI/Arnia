@@ -189,12 +189,12 @@ describe('creazione da descrizione nell’interfaccia', () => {
     const box = within(dialog).getByLabelText('Che cosa deve fare l’agente')
     expect(document.activeElement).toBe(box)
     // Sceglie prima il modello sul computer, e lo dice prima che la persona scriva.
-    expect(dialog.textContent).toContain('Userò il modello llama3.2 di Ollama, sul computer: la descrizione non esce da questo computer.')
+    expect(dialog.textContent).toContain('Userò il modello llama3.2 di Ollama, sul computer: la descrizione resta su questo computer.')
     await user.keyboard('Risponde sui resi leggendo le pagine web che indico, e io approvo prima.')
     await user.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() =>
       expect(status()).toBe(
-        'Creato Assistente resi dalla descrizione, con 10 moduli. Ha: lettura di pagine web; una condizione sulle parole reso; la tua approvazione prima della consegna. Controlla le istruzioni nella Struttura e correggi ciò che non va.',
+        'Creato Assistente resi dalla descrizione, con 10 moduli. Contiene: lettura di pagine web; una condizione sulle parole reso; la tua approvazione prima di consegnare. Le istruzioni le ha scritte un modello: rileggile nella Struttura e correggi ciò che non va.',
       ),
     )
     expect(calls).toHaveLength(1)
@@ -209,7 +209,7 @@ describe('creazione da descrizione nell’interfaccia', () => {
     const user = await open(services(async () => ({ text: '{"name": "Archivio", "instructions": "Riordina.", "writes_files": "si"}' })))
     await screen.findByRole('dialog', { name: 'Descrivi l’agente che vuoi' })
     await user.keyboard('Riordina i miei appunti{Control>}{Enter}{/Control}')
-    await waitFor(() => expect(status()).toContain('Ha: lettura di file; scrittura di file, con richiesta di permesso. Resta una cosa da completare: la trovi nella zona Problemi.'))
+    await waitFor(() => expect(status()).toContain('Contiene: lettura di file; scrittura di file, chiedendo il permesso. Resta una cosa da completare, nella zona Problemi.'))
   })
 
   it('riprova una volta; se il modello non ci riesce lo dice e non cambia nulla', async () => {
@@ -246,6 +246,6 @@ describe('creazione da descrizione nell’interfaccia', () => {
     )
     await screen.findByRole('dialog', { name: 'Descrivi l’agente che vuoi' })
     await user.keyboard('Qualcosa{Control>}{Enter}{/Control}')
-    await waitFor(() => expect(status()).toBe('Non sono riuscita a interrogare il modello: connessione rifiutata. Nulla è cambiato.'))
+    await waitFor(() => expect(status()).toBe('Non riesco a raggiungere il modello: connessione rifiutata. Non è cambiato nulla.'))
   })
 })

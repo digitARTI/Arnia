@@ -268,8 +268,8 @@ describe('progetti inclusi nell’interfaccia', () => {
     const properties = screen.getByRole('region', { name: 'Proprietà' })
     const field = within(properties).getByLabelText<HTMLInputElement>('Progetto incluso (obbligatorio)')
     expect(field.readOnly).toBe(true)
-    await user.click(within(properties).getByRole('button', { name: 'Scegli progetto…' }))
-    await waitFor(() => expect(status()).toBe('Progetto Assistente incluso: 4 moduli.'))
+    await user.click(within(properties).getByRole('button', { name: 'Scegli il progetto' }))
+    await waitFor(() => expect(status()).toBe('Incluso il progetto Assistente, con 4 moduli.'))
     expect(field.value).toBe('Assistente')
     expect(problems()).toEqual(['Esperto: l’ingresso Domanda non è collegato.', 'Fine: l’ingresso Testo non è collegato.'])
 
@@ -288,8 +288,8 @@ describe('progetti inclusi nell’interfaccia', () => {
       <App lang="it" initial={withSub(undefined)} services={services({ readProjectFile: async () => ({ path: 'x', text: '{"a":1}' }) })} />,
     )
     await user.keyboard('{ArrowDown}')
-    await user.click(screen.getByRole('button', { name: 'Scegli progetto…' }))
-    await waitFor(() => expect(status()).toBe('Il file scelto non è un progetto di Arnia utilizzabile.'))
+    await user.click(screen.getByRole('button', { name: 'Scegli il progetto' }))
+    await waitFor(() => expect(status()).toBe('Questo file non è un progetto di Arnia che si può includere. Scegline un altro.'))
     expect(problems()).toEqual(['Esperto: il campo Progetto incluso è vuoto.', 'Fine: l’ingresso Testo non è collegato.'])
   })
 
@@ -315,8 +315,8 @@ describe('progetti inclusi nell’interfaccia', () => {
     await user.keyboard('Buongiorno{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Fine: Buongiorno'))
     const steps = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
-    expect(steps).toContain('Esperto › È una domanda?. Ha ricevuto: Buongiorno Ha scelto: Se no.')
-    expect(steps).toContain('Esperto › Modello. Non eseguito: sta su una strada non scelta.')
+    expect(steps).toContain('Esperto › È una domanda?. Ha ricevuto: Buongiorno Strada scelta: Se no.')
+    expect(steps).toContain('Esperto › Modello. Non eseguito: era su una strada non scelta.')
   })
 
   it('un errore dentro il progetto incluso dice dove è successo', async () => {

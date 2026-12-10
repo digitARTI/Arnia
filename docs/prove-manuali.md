@@ -99,7 +99,7 @@ Queste finestre di sistema non sono mai state provate, nemmeno senza screen read
 
 | Passo | Tasti | Atteso |
 | --- | --- | --- |
-| 7.1 | Ctrl+Maiusc+N, Freccia giù, Invio | "Creato Riassunto di un testo dal template, con 4 moduli. Modello scelto: … F5 per eseguirlo." |
+| 7.1 | Ctrl+Maiusc+N, Freccia giù, Invio | "Creato Riassunto di un testo dal template, con 4 moduli. Modello scelto: … Premi F5 per eseguirlo." |
 | 7.2 | F5 | "Esecuzione avviata."; finestra "Domanda" con il focus nel campo. |
 | 7.3 | Incolla un testo, Invio | "Modello sta rispondendo. Con un modello sul computer…" |
 | 7.4 | Attesa | Nessuna lettura a pezzi mentre la risposta arriva. Alla fine "Esecuzione terminata. Risposta: …" letta per intero, una sola volta. |
@@ -117,7 +117,7 @@ Da osservare: una risposta lunga viene troncata? Si riesce a interrompere la let
 | 8.2 | Invio su Ollama, Invio su "Prova la connessione" | "Ollama, sul computer risponde: N modelli disponibili." |
 | 8.3 | Aggiungi un servizio, scegli "Altro servizio compatibile" | Tre campi: Nome, Indirizzo, Chiave, ciascuno con il suo aiuto. |
 | 8.4 | Scrivi nel campo Chiave | I caratteri non vengono letti. |
-| 8.5 | Indirizzo che inizia con http | "L'indirizzo non è valido…"; la finestra resta aperta. |
+| 8.5 | Indirizzo che inizia con http | "Indirizzo non valido…"; la finestra resta aperta. |
 | 8.6 | Un modulo Modello che usa un servizio a chiave | Nella Struttura dice "I dati escono dal computer". |
 
 Se hai una chiave vera, aggiungi il servizio corrispondente: nessuno è stato provato con una chiave reale.
@@ -169,7 +169,7 @@ Dove un passo dice "tavolozza", si intende Ctrl+Maiusc+P, le prime lettere del c
 
 | Passo | Tasti | Atteso |
 | --- | --- | --- |
-| 12.1 | Ctrl+Maiusc+N, scegli "Assistente che lavora in una cartella" | "Creato … dal template, con 4 moduli. Modello scelto: … Resta una cosa da completare: la trovi nella zona Problemi." |
+| 12.1 | Ctrl+Maiusc+N, scegli "Assistente che lavora in una cartella" | "Creato … dal template, con 4 moduli. Modello scelto: … Resta una cosa da completare, nella zona Problemi." |
 | 12.2 | F6 fino a Problemi, Invio sul problema | Il focus va sul campo Cartella del modulo Agente. |
 | 12.3 | Invio sul pulsante della cartella, scegli la cartella di prova | Si apre la finestra di sistema; al ritorno il focus è sul pulsante e la cartella scelta viene detta. |
 | 12.4 | F5, scrivi "Quali file ci sono?", Invio | Nel Registro compare un passo "Agente, strumento Elenca i file…"; alla fine la risposta nomina i tuoi file. |
@@ -187,7 +187,7 @@ Da osservare: la finestra del permesso viene letta per intero, contenuto compres
 | 13.1 | Ctrl+O, apri `examples/domande-in-serie.arnia.json` | La Struttura mostra un modulo "Per ogni elemento" con dentro il nome del progetto incluso. |
 | 13.2 | F5, scrivi due domande separate da una riga o da una virgola, Invio | Nel Registro i passi del progetto incluso hanno il nome del modulo esterno, il numero dell'elemento e il modulo interno, separati da "›". |
 | 13.3 | In un progetto nuovo aggiungi una Condizione dopo l'Ingresso e collega le due uscite a due Uscite | Nella Struttura la Condizione si legge come "… Condizione. Se sì: …; Se no: …". |
-| 13.4 | F5 con un testo che contiene la parola scelta, poi con uno che non la contiene | Arriva solo l'Uscita della strada scelta; nel Registro il modulo sull'altra strada risulta "Non eseguito: sta su una strada non scelta." |
+| 13.4 | F5 con un testo che contiene la parola scelta, poi con uno che non la contiene | Arriva solo l'Uscita della strada scelta; nel Registro il modulo sull'altra strada risulta "Non eseguito: era su una strada non scelta." |
 | 13.5 | Aggiungi un Sotto-agente, Invio sul pulsante del progetto, scegli `examples/assistente.arnia.json` | "Progetto Assistente incluso: 4 moduli."; il modulo ha un ingresso e un'uscita con i nomi dei moduli interni. |
 
 Da osservare: "›" viene letto in modo comprensibile? Si capisce a quale elemento del ciclo si riferisce un passo?
@@ -208,7 +208,7 @@ Da osservare: "›" viene letto in modo comprensibile? Si capisce a quale elemen
 | --- | --- | --- |
 | 15.1 | Ctrl+Maiusc+N, scegli "Bozza da approvare", F5, scrivi una richiesta | Dopo la risposta del modello si apre "Controllo: serve la tua approvazione". Il focus è nel testo della bozza, modificabile. |
 | 15.2 | Leggi il campo | Si sentono la domanda "Va bene questo testo?" e l'aiuto "Ctrl+Invio approva. Esc rifiuta." |
-| 15.3 | Modifica una parola, Ctrl+Invio | "Esecuzione terminata. Testo approvato: …" con la tua correzione; nel Registro "Testo corretto dalla persona". |
+| 15.3 | Modifica una parola, Ctrl+Invio | "Esecuzione terminata. Testo approvato: …" con la tua correzione; nel Registro "Testo corretto prima di approvarlo". |
 | 15.4 | Ripeti e premi Esc | Il testo arriva a "Testo scartato". |
 | 15.5 | Ripeti e scegli "Ferma l'esecuzione" | "Esecuzione fermata." |
 
@@ -240,7 +240,7 @@ Serve un server MCP installato da te. Nessun server di altri è stato provato.
 | Passo | Tasti | Atteso |
 | --- | --- | --- |
 | 18.1 | In un modulo Modello imposta "Quante volte riprovare" a 1 | Il campo accetta numeri da 0 a 5. |
-| 18.2 | Spegni Ollama, F5 | "Non riuscito. … Riprovo: tentativo 2 di 2.", poi "Esecuzione interrotta. … Tentativi fatti: 2." |
+| 18.2 | Spegni Ollama, F5 | "Non riuscito. … Riprovo, tentativo 2 di 2.", poi "Esecuzione interrotta. … Tentativi fatti: 2." |
 | 18.3 | Imposta "Se alla fine non riesce" su proseguire | Nella Struttura il modulo ha un'uscita in più, "Se fallisce". |
 | 18.4 | Collega "Se fallisce" a un'Uscita, F5 con Ollama spento | "Non riuscito. … Proseguo sulla strada Se fallisce."; l'Uscita riceve la domanda. |
 
@@ -252,7 +252,7 @@ Serve un server MCP installato da te. Nessun server di altri è stato provato.
 | 19.2 | Tavolozza, "limiti" | Finestra "Limiti di …" con tre campi; il terzo ha un aiuto. Il focus è sul primo. |
 | 19.3 | Cambia il primo campo, Invio | "Limiti aggiornati: … richieste, … minuti, nessun limite di spesa." |
 | 19.4 | Ctrl+Z | "Annullato: Cambio dei limiti." |
-| 19.5 | Scrivi una parola al posto di un numero, Invio | "Valori non validi: servono numeri maggiori di zero. Nulla è cambiato." |
+| 19.5 | Scrivi una parola al posto di un numero, Invio | "Valori non validi: servono numeri maggiori di zero. Non è cambiato nulla." |
 
 Se hai un servizio a chiave, scrivi i suoi due prezzi nelle proprietà avanzate del Modello e controlla che la spesa detta dal Registro somigli a quella del servizio: non è mai stato fatto.
 
@@ -261,10 +261,10 @@ Se hai un servizio a chiave, scrivi i suoi due prezzi nelle proprietà avanzate 
 | Passo | Tasti | Atteso |
 | --- | --- | --- |
 | 20.1 | F10 | "Esecuzione passo per passo avviata."; finestra "Passo per passo: Domanda"; il focus è su "Esegui questo modulo". |
-| 20.2 | Leggi la finestra | "Sta per essere eseguito Domanda, Ingresso. Non riceve nulla da altri moduli." |
+| 20.2 | Leggi la finestra | "Sta per partire Domanda, Ingresso. Non riceve nulla da altri moduli." |
 | 20.3 | Invio, rispondi alla domanda | Finestra per il modulo successivo, con "Riceverà:" e il testo che riceverà. |
 | 20.4 | Esc | "Esecuzione fermata." Nel Registro, in fondo ai passi: "Ripresa. Per non rifare i moduli già riusciti usa il comando Riprendi l'esecuzione." |
-| 20.5 | Ctrl+F5 | "Riprendo senza rifare: …"; la domanda non viene chiesta di nuovo; l'esecuzione finisce. |
+| 20.5 | Ctrl+F5 | "Riprendo. Non rifaccio: …"; la domanda non viene chiesta di nuovo; l'esecuzione finisce. |
 | 20.6 | Seleziona il Modello nella Struttura; tavolozza, "esegui da questo" | Il Modello viene rifatto senza richiedere la domanda. |
 | 20.7 | F10 e scegli "Prosegui senza fermarti" | L'esecuzione finisce senza altre finestre. |
 
@@ -274,7 +274,7 @@ Da osservare: F10 apre il menu della finestra o arriva all'app? Ctrl+F5 è liber
 
 | Passo | Tasti | Atteso |
 | --- | --- | --- |
-| 21.1 | In un modulo Istruzioni scrivi "Rispondi per {{negozio}}." | Nei Problemi: "…: nel campo Istruzioni c'è {{ negozio }}, che non corrisponde a nulla…" |
+| 21.1 | In un modulo Istruzioni scrivi "Rispondi per {{negozio}}." | Nei Problemi: "…: nel campo Istruzioni c'è {{ negozio }}, che non rimanda a nulla…" |
 | 21.2 | Tavolozza, "variabili" | Finestra "Variabili di …" con un campo a più righe; il focus è nel campo. |
 | 21.3 | Scrivi "negozio = Da Mario", Ctrl+Invio | "Il progetto ha 1 variabile: negozio."; il problema sparisce. |
 | 21.4 | Scrivi una riga senza segno uguale, Ctrl+Invio | "La riga … non va bene…"; nulla cambia. |
@@ -302,7 +302,7 @@ Da osservare: Ctrl+Maiusc+T arriva all'app? Con più casi, gli annunci uno dopo 
 | --- | --- | --- |
 | 23.1 | Tavolozza, "nuovo da descrizione" | Finestra "Descrivi l'agente che vuoi"; il focus è nel campo; l'aiuto dice quale modello verrà usato e che la descrizione non esce dal computer. |
 | 23.2 | Scrivi una descrizione con pagine web, una condizione e la tua approvazione, Ctrl+Invio | "Preparo il progetto con il modello … Può volerci fino a un minuto." |
-| 23.3 | Attesa | "Creato … dalla descrizione, con … moduli. Ha: …. Controlla le istruzioni nella Struttura e correggi ciò che non va."; il focus è sul primo modulo. |
+| 23.3 | Attesa | "Creato … dalla descrizione, con … moduli. Contiene: …. Le istruzioni le ha scritte un modello: rileggile nella Struttura e correggi ciò che non va."; il focus è sul primo modulo. |
 | 23.4 | Leggi i moduli Istruzioni | I testi sono scritti dal modello: annota se sono sensati. Nessuno li ha mai riletti. |
 | 23.5 | F5 | Il progetto si esegue: annota se fa ciò che avevi descritto. Nessun progetto nato così è mai stato eseguito. |
 

@@ -179,7 +179,7 @@ describe('gestire i servizi AI dalla tastiera', () => {
     expect(key.type).toBe('password')
     expect(document.activeElement).toBe(within(form).getByLabelText('Nome'))
     await user.keyboard('Mio servizio{Tab}http://esempio.it/v1{Tab}sk-prova{Enter}')
-    await waitFor(() => expect(status()).toMatch(/^L’indirizzo non è valido/))
+    await waitFor(() => expect(status()).toMatch(/^Indirizzo non valido/))
     expect(screen.getByRole('dialog', { name: 'Aggiungi Altro servizio compatibile' })).toBeTruthy()
 
     const url = within(form).getByLabelText('Indirizzo')
@@ -208,7 +208,7 @@ describe('gestire i servizi AI dalla tastiera', () => {
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto'))
     expect(state.calls[0]).toMatchObject({ profile: 'nuovo', model: 'grande' })
     expect(within(screen.getByRole('region', { name: 'Registro' })).getByText(
-      'Modello sta rispondendo. I dati vengono inviati a Mio servizio.',
+      'Modello sta rispondendo. I dati vanno a Mio servizio.',
     )).toBeTruthy()
   })
 

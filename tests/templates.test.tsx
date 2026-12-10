@@ -89,7 +89,7 @@ describe('template', () => {
     await user.keyboard(`${TEMPLATE}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}`)
     await waitFor(() =>
       expect(status()).toBe(
-        'Creato Risponde dai tuoi documenti dal template, con 5 moduli. Modello scelto: mistral. Resta una cosa da completare: la trovi nella zona Problemi.',
+        'Creato Risponde dai tuoi documenti dal template, con 5 moduli. Modello scelto: mistral. Resta una cosa da completare, nella zona Problemi.',
       ),
     )
     expect(within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')).toHaveLength(1)
@@ -100,7 +100,7 @@ describe('template', () => {
     render(<App lang="it" services={fake(['mistral'])} />)
     await user.keyboard(`${TEMPLATE}{End}{Enter}`)
     await waitFor(() =>
-      expect(status()).toBe('Creato Bozza da approvare dal template, con 6 moduli. Modello scelto: mistral. F5 per eseguirlo.'),
+      expect(status()).toBe('Creato Bozza da approvare dal template, con 6 moduli. Modello scelto: mistral. Premi F5 per eseguirlo.'),
     )
     await user.keyboard('{F5}')
     await screen.findByRole('dialog', { name: 'Domanda' })
@@ -119,7 +119,7 @@ describe('template', () => {
     expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Assistente. Risponde a una domanda seguendo le istruzioni che gli dai.',
       'Riassunto di un testo. Riassume in pochi punti il testo che incolli.',
-      'Traduzione. Traduce in inglese il testo che incolli. La lingua si cambia nelle istruzioni.',
+      'Traduzione. Traduce in inglese il testo che incolli. Per un’altra lingua, cambia le istruzioni.',
       'Risponde dai tuoi documenti. Cerca la risposta nei file di testo di una cartella che scegli tu. Legge solo quella cartella e non scrive nulla.',
       'Risponde da pagine web, con le fonti. Legge le pagine web che indichi e risponde elencando le fonti. Gli indirizzi che apre escono dal computer. Non ha un motore di ricerca: gli indirizzi li dai tu.',
       'Assistente che lavora in una cartella. Legge e scrive file di testo in una cartella che scegli tu, e solo lì. Prima di ogni scrittura ti chiede il permesso.',
@@ -128,7 +128,7 @@ describe('template', () => {
     await user.keyboard('{ArrowDown}{Enter}')
     await waitFor(() =>
       expect(status()).toBe(
-        'Creato Riassunto di un testo dal template, con 4 moduli. Modello scelto: mistral. F5 per eseguirlo.',
+        'Creato Riassunto di un testo dal template, con 4 moduli. Modello scelto: mistral. Premi F5 per eseguirlo.',
       ),
     )
     expect(document.title).toBe('Riassunto di un testo — Arnia')
@@ -148,7 +148,7 @@ describe('template', () => {
     await user.keyboard(`${TEMPLATE}{ArrowDown}{ArrowDown}{Enter}`)
     await waitFor(() =>
       expect(status()).toBe(
-        'Creato Traduzione dal template, con 4 moduli. Scegli il modello nelle Proprietà del modulo Modello prima di eseguirlo.',
+        'Creato Traduzione dal template, con 4 moduli. Prima di eseguire, scegli il modello nelle Proprietà del modulo Modello.',
       ),
     )
     expect(within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')).toHaveLength(1)
@@ -196,7 +196,7 @@ describe('zona Diagramma', () => {
     expect(zone().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(zone().querySelector('figcaption')?.textContent).toBe(
       'Diagramma di Assistente: 4 moduli, 3 collegamenti. Domanda invia a Modello. Istruzioni invia a Modello. ' +
-        'Modello invia a Risposta. Il diagramma è disposto in automatico e segue la Struttura. Si modifica dalla Struttura.',
+        'Modello invia a Risposta. Il diagramma si dispone da solo e segue la Struttura. Per cambiarlo, lavora nella Struttura.',
     )
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations.map((v) => v.id)).toEqual([])

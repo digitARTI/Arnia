@@ -167,7 +167,7 @@ Il modulo **Agente** è un modello che decide da solo quali strumenti usare per 
 - **scrivere file nella cartella di lavoro**: prima di ogni scrittura si apre una finestra con il nome del file e il contenuto, con Consenti e Rifiuta (Esc rifiuta);
 - **leggere pagine web** pubbliche.
 
-La **cartella di lavoro** è l'unica che l'agente può toccare e si sceglie con il pulsante "Scegli cartella…", che apre la finestra di sistema. Un progetto ricevuto da altri può nominare una cartella, ma gli strumenti funzionano solo dopo che l'hai scelta tu su questo computer. Lo strumento web non può raggiungere il computer né la rete locale.
+La **cartella di lavoro** è l'unica che l'agente può toccare e si sceglie con il pulsante "Scegli la cartella", che apre la finestra di sistema. Un progetto ricevuto da altri può nominare una cartella, ma gli strumenti funzionano solo dopo che l'hai scelta tu su questo computer. Lo strumento web non può raggiungere il computer né la rete locale.
 
 Durante l'esecuzione ogni uso di uno strumento viene annunciato e resta nel Registro, con ciò che lo strumento ha ricevuto e restituito. Il testo letto da file e pagine è trattato come un dato, non come un ordine.
 
@@ -187,7 +187,7 @@ L'esempio `examples/solo-domande.arnia.json` interroga il modello solo se il tes
 
 ### Progetti dentro progetti: Sotto-agente e Per ogni elemento
 
-- **Sotto-agente** usa un altro progetto come se fosse un solo modulo. Nelle Proprietà, "Scegli progetto…" apre la finestra di sistema e include una copia del file scelto. I moduli Ingresso del progetto incluso diventano gli ingressi del Sotto-agente, i moduli Uscita le sue uscite, con gli stessi nomi: si collegano con "Collega a" come tutte le altre porte.
+- **Sotto-agente** usa un altro progetto come se fosse un solo modulo. Nelle Proprietà, "Scegli il progetto" apre la finestra di sistema e include una copia del file scelto. I moduli Ingresso del progetto incluso diventano gli ingressi del Sotto-agente, i moduli Uscita le sue uscite, con gli stessi nomi: si collegano con "Collega a" come tutte le altre porte.
 - **Per ogni elemento** riceve un elenco (elementi separati da a capo, riga vuota, virgola o punto e virgola) ed esegue il progetto incluso una volta per elemento. Il progetto incluso deve avere un solo Ingresso. I risultati tornano nello stesso ordine dell'elenco. Con "Esegui insieme" lavora su tre elementi alla volta.
 
 Il progetto incluso è una copia: se cambi il file originale, sceglilo di nuovo. Un progetto incluso che ha problemi aperti viene segnalato nella zona Problemi. Se contiene un agente che scrive file, ogni scrittura chiede sempre il permesso, qualunque cosa dica il progetto incluso.
