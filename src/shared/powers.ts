@@ -2,6 +2,7 @@
 // compresi quelli dei progetti inclusi. Serve al riepilogo dei permessi; non decide nulla:
 // i limiti li applicano il motore e il processo principale.
 import { embedded } from './modules'
+import { needsApproval } from './policy'
 import type { Project } from './project'
 
 export type Power = {
@@ -33,7 +34,7 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
     if (m.type === 'agent') {
       if (c.readFiles === true) found.push({ ...base, kind: 'read', folder: str(c.folder) })
       if (c.writeFiles === true) {
-        found.push({ ...base, kind: 'write', folder: str(c.folder), asks: base.inner || c.confirmWrites !== 'always' })
+        found.push({ ...base, kind: 'write', folder: str(c.folder), asks: needsApproval({ name: 'write_file', inner: base.inner, config: c }) })
       }
       if (c.web === true) found.push({ ...base, kind: 'web' })
       const servers = Array.isArray(c.servers) ? c.servers.filter((s): s is string => typeof s === 'string') : []
