@@ -1,11 +1,12 @@
 # Note per l'interfaccia
 
-Che cosa deve adottare l'interfaccia (`src/renderer/**`) dopo le correzioni di sicurezza e del motore del 10 dicembre 2026.
-Il lavoro è sul ramo `claude/friendly-heisenberg-2352de`; questo file elenca i cambiamenti di contratto, nell'ordine in cui conviene adottarli.
+Il contratto tra l'interfaccia (`src/renderer/**`) e il processo principale dopo le correzioni di sicurezza e del motore del 10 dicembre 2026 (ramo `claude/friendly-heisenberg-2352de`).
 
-Finché l'interfaccia non li adotta, **nell'app vera gli strumenti degli agenti non funzionano**: il processo principale rifiuta ogni `tool:run` senza un'esecuzione registrata. Le prove automatiche dell'interfaccia continuano a passare perché usano servizi finti.
+**Stato: adottato** sul ramo `integrazione` (10 dicembre 2026), punto per punto come descritto qui sotto. Le prove dell'interfaccia (`tests/*.test.tsx`) usano servizi finti con `beginRun` ed `endRun` e controllano che ogni esecuzione si registri, che `runId` arrivi con ogni richiesta, che un progetto non confermato non parta, che per le scritture non compaia una finestra dell'interfaccia e che un progetto ricevuto mostri da solo il riepilogo (`tests/run-contract.test.tsx`, `tests/agent.test.tsx`, `tests/mcp-ui.test.tsx`, `tests/knowledge-ui.test.tsx`).
 
 ## 1. Registrare ogni esecuzione (obbligatorio)
+
+**Adottato:** in `doRun` (`App.tsx`), da cui passano F5, passo per passo, ripresa, "da questo modulo", ogni giro della Conversazione e ogni caso di prova. `no-consent` annuncia "Esecuzione annullata: il progetto non è stato confermato."; `invalid` dice che il progetto non è valido. `endRun` sta in un `finally`.
 
 Prima di `runProject`, e prima di ogni giro della Conversazione e dei casi di prova:
 
@@ -27,6 +28,8 @@ try {
 Il processo principale usa **la copia del progetto ricevuta qui**, ripulita, per decidere che cosa ogni modulo può fare. Se il progetto cambia, serve una nuova esecuzione.
 
 ## 2. Passare la richiesta del motore così com'è, con `runId`
+
+**Adottato:** `callTool` e `knowledge` in `App.tsx`. `unknown-run`, `bad-request` e `unknown-module` fermano l'esecuzione con "errore interno di Arnia"; `not-allowed` e `outside-limits` tornano al modello come testo; `folder-not-approved` ferma; `refused` si annuncia ("scrittura rifiutata", "strumento … rifiutato", "pagina web rifiutata").
 
 Il motore ora mette in ogni `ToolRequest` tre campi nuovi: `path` (il percorso dei codici dei moduli fino a quello che agisce davvero), `inner` (vero se sta in un progetto incluso) e `site` (identificativo deterministico, per la tappa 3). L'interfaccia deve aggiungere `runId` e `requestId` e passare il resto senza cambiarlo:
 
@@ -59,6 +62,8 @@ Nuovi codici di errore di `tool:run`, oltre a quelli di prima:
 
 ## 3. Le conferme ora le chiede il processo principale
 
+**Adottato:** scelta fatta con l'autore, la finestra di sistema del processo principale è l'unico posto in cui si conferma. La finestra di approvazione dell'interfaccia (`setApproval`, `Approval`, `resolveApproval`) è stata tolta; restano l'annuncio "file scritto", l'annuncio del rifiuto e la notifica (quando `needsApproval` dice che il processo principale chiederà). La finestra del modulo "Approvazione umana" è un'altra cosa e resta.
+
 Il processo principale chiede con una **finestra di sistema** (accessibile con VoiceOver, NVDA, JAWS e Assistente vocale; Invio ed Esc scelgono "Rifiuta"):
 
 - prima di ogni scrittura di file, quando `needsApproval` lo vuole (vedi punto 4);
@@ -68,13 +73,15 @@ Il processo principale chiede con una **finestra di sistema** (accessibile con V
 - prima di "Consenti sempre" per uno strumento di un server, mostrando server e comando o indirizzo;
 - prima della prima esecuzione di un progetto ricevuto (punto 6 qui sotto).
 
-**L'interfaccia deve togliere la sua finestra di approvazione per scritture e strumenti dei server** (`setApproval`, oggi in `App.tsx` intorno alle righe 918-950), altrimenti la persona risponde due volte. Restano dell'interfaccia: l'annuncio dopo la scrittura ("file scritto"), l'annuncio del rifiuto (codice `refused`), la notifica quando la finestra non è in primo piano (il processo principale fa già lampeggiare la finestra).
+L'interfaccia non ha più una sua finestra di approvazione per scritture e strumenti dei server, così la persona risponde una volta sola. Restano dell'interfaccia: l'annuncio dopo la scrittura ("file scritto"), l'annuncio del rifiuto (codice `refused`), la notifica quando la finestra non è in primo piano (il processo principale fa già lampeggiare la finestra).
 
-Se si preferisce tenere la finestra dell'interfaccia, perché mostra tutto il contenuto e non solo l'inizio, la strada è un'altra: il processo principale manda la domanda all'interfaccia e aspetta la risposta. Ma così uno script nell'interfaccia può rispondere da sé: è il problema che l'audit ha trovato. Va deciso con l'autore.
+L'alternativa scartata: tenere la finestra dell'interfaccia, che mostra tutto il contenuto e non solo l'inizio, con il processo principale che aspetta la sua risposta. Così però uno script nell'interfaccia potrebbe rispondere da sé: è il problema che l'audit ha trovato.
 
-In sviluppo, `ARNIA_CONFERME=si` o `=no` risponde da sé a tutte queste finestre: serve alle prove `ARNIA_PROVA` (in `src/main/prove.ts`), che vanno aggiornate perché oggi cliccano la finestra dell'interfaccia.
+In sviluppo, `ARNIA_CONFERME=si` o `=no` risponde da sé a tutte queste finestre. Le prove `ARNIA_PROVA` (in `src/main/prove.ts`) e quelle Playwright (`e2e/`) lo usano: Playwright parte con `si`, e la prova del rifiuto usa `no` con un progetto già "di questo computer" (`diQuestoComputer` in `e2e/support/arnia.ts`). Le prove `ARNIA_PROVA` sono aggiornate ma non rieseguite (servono Ollama e un modello). Sul Mac le prove Playwright che usano scorciatoie con Cmd (aprire, salvare, elenco dei comandi) non partono già da prima: quei tasti li riceve il menu nativo, che Playwright non raggiunge; i passaggi di questo contratto sono stati provati sul Mac mandando "Apri" come comando del menu.
 
 ## 4. Il riepilogo dei permessi e la regola unica
+
+**Adottato:** la notifica e il conteggio degli strumenti dei server nel riepilogo usano `needsApproval` con la configurazione del modulo che agisce (`moduleAt`); `unpricedModels` compare nell'elenco Problemi (codice `no-price`, e l'esecuzione non parte finché c'è), ed `errorReason` ha il testo per `cause: 'no-price'`.
 
 `src/shared/policy.ts` contiene la regola che il processo principale applica. L'interfaccia deve usare la stessa, mai la configurazione del modulo esterno:
 
@@ -87,9 +94,13 @@ In sviluppo, `ARNIA_CONFERME=si` o `=no` risponde da sé a tutte queste finestre
 
 ## 5. All'apertura: chiavi non dichiarate
 
+**Adottato:** all'apertura di un file e alla scelta di un progetto da includere; l'annuncio aggiunge "Ignorate impostazioni sconosciute in: …".
+
 `sanitizeProject(project)` toglie dalla configurazione di ogni modulo (anche nei progetti inclusi) le chiavi che il suo tipo non dichiara, e dice quali ha tolto. Va chiamata dopo `loadProject` all'apertura di un file e alla scelta di un progetto da includere. Se `dropped` non è vuoto, conviene dirlo, per esempio: "Ignorate impostazioni sconosciute in: Per ogni › Agente (confirmWrites)". Il processo principale la applica comunque a ogni `beginRun`.
 
 ## 6. Progetti ricevuti (prima esecuzione)
+
+**Adottato:** con `origin === 'received'` la finestra "Che cosa può fare" si apre da sola, con la frase in cima; il focus va sul riepilogo, che ha il titolo della finestra come nome, come quando la si apre dal menu.
 
 `project:open` e `project:open-recent` ora restituiscono anche `origin`: `'this-computer'` se il file è stato salvato da Arnia su questo computer (Arnia ricorda l'impronta di ogni file che salva), `'received'` se no (scaricato, copiato, cambiato da un altro programma).
 
@@ -103,12 +114,16 @@ La regola è in `needsConsent(origin, consented)` (`src/shared/policy.ts`).
 
 ## 7. Cartelle e server: autorizzazioni per progetto
 
+**Adottato:** `chooseFolder(project.id)`, `listServers(project.id)` (riletto quando cambia il progetto), `discoverServer(id, fresh, project.id)`, `setToolPolicy(…, project.id)` con l'annuncio "Strumento …: nulla è cambiato." se il risultato è `null`, e "Server non aggiunto." per `refused`.
+
 - `chooseFolder(projectId)`: la cartella scelta vale **solo per quel progetto** (il suo `project.id`). Senza codice il processo principale non apre la finestra e restituisce `null`. Le cartelle scelte prima di questo cambiamento (in `folders.json`) non valgono più: ogni progetto la sceglie una volta.
 - `listServers(projectId)` e `discoverServer(id, fresh, projectId)`: la scelta di ogni strumento come vale per quel progetto. "Consenti sempre" vale solo per il progetto per cui è stato scelto; un "Consenti sempre" di prima, che valeva per tutti, ora compare come "Chiedi ogni volta".
 - `setToolPolicy(id, tool, 'always', projectId)`: senza `projectId` è rifiutato (`null`). Il processo principale chiede conferma con una finestra di sistema; se la persona rifiuta, il risultato è `null` e l'interfaccia deve annunciare che nulla è cambiato.
 - `saveServer` per un programma chiede conferma mostrando il comando; se la persona rifiuta, il risultato è `{ ok: false, code: 'refused' }`: serve un testo, per esempio "Server non aggiunto."
 
 ## 8. Motore: cambiamenti visibili
+
+**Adottato:** nessun cambiamento richiesto all'interfaccia oltre ai testi già esistenti.
 
 - **Per ogni elemento in parallelo**: il primo elemento che non riesce ferma gli altri; il limite di spesa ferma tutto.
 - **Limite di richieste**: conta anche le richieste dei progetti inclusi.
