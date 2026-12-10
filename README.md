@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts/dump-uia.ps1
 
 ## Tasti
 
-Su Mac, Cmd al posto di Ctrl.
+Su Mac, Cmd al posto di Ctrl. Ctrl da solo su Mac non fa nulla in Arnia: resta a VoiceOver. Dove la tabella dà due combinazioni separate da "oppure", su Mac il menu mostra quella con Cmd, perché i tasti funzione chiedono Fn e Cmd+F5 accende VoiceOver.
 
 | Tasto | Azione |
 |---|---|
@@ -64,8 +64,11 @@ Su Mac, Cmd al posto di Ctrl.
 | Ctrl+D | Duplica il modulo (nella Struttura) |
 | Alt+Freccia su, Alt+Freccia giù | Sposta il modulo prima o dopo il vicino (nella Struttura) |
 | Ctrl+S, Ctrl+Maiusc+S | Salva, salva con nome |
-| F5, Maiusc+F5 | Esegui l'agente, ferma l'esecuzione |
-| F10, Ctrl+F5 | Esegui passo per passo, riprendi l'esecuzione |
+| F5 oppure Ctrl+R | Esegui l'agente |
+| Maiusc+F5 oppure Ctrl+Punto | Ferma l'esecuzione |
+| F10 oppure Ctrl+Maiusc+R | Esegui passo per passo (su Windows F10 apre anche la barra dei menu) |
+| Ctrl+F5 oppure Ctrl+Alt+R | Riprendi l'esecuzione (su Mac solo Cmd+Option+R) |
+| Ctrl+Maiusc+E | Cambia esperienza: visiva o essenziale |
 | Ctrl+Maiusc+T | Esegui i casi di prova |
 | Ctrl+Maiusc+P | Tutti i comandi, con ricerca |
 | Ctrl+Maiusc+A | Aggiungi modulo dopo quello selezionato |
@@ -73,14 +76,15 @@ Su Mac, Cmd al posto di Ctrl.
 | Ctrl+Maiusc+L | Scollega |
 | Ctrl+G | Vai al modulo collegato |
 | F2 | Rinomina il modulo (nella Struttura) |
-| Canc | Elimina il modulo (nella Struttura) |
+| Canc (su Mac anche Cmd+Cancella) | Elimina il modulo (nella Struttura) |
 | Ctrl+Z, Ctrl+Y | Annulla, Ripeti |
 | Esc | Chiude la finestra aperta e torna dov'eri |
 
 Le zone sono cinque: Libreria moduli, Struttura, Proprietà, Problemi, Registro.
 
 - **Libreria**: frecce per scorrere, Invio per aggiungere il modulo. Se il modulo selezionato nella Struttura può alimentare quello nuovo, vengono collegati subito.
-- **Struttura**: frecce su e giù per scorrere, destra per entrare nel modulo successivo del flusso, sinistra per tornare a quello precedente, Inizio e Fine.
+- **Struttura**: è un albero. Frecce su e giù per scorrere. Destra apre un ramo chiuso, oppure entra nel modulo successivo del flusso; sinistra chiude il ramo aperto, oppure torna al modulo precedente. Asterisco apre tutti i rami dello stesso livello. Scrivere le prime lettere di un nome porta a quel modulo. Invio porta alle sue Proprietà. Inizio e Fine.
+- **F6** non ripete il nome della zona: lo legge già lo screen reader entrando nella regione.
 - **Problemi**: Invio su un problema porta al campo o al modulo da correggere.
 - **Registro**: dopo un'esecuzione contiene il Risultato, raggiungibile con F6 per rileggerlo.
 - Mentre scrivi in un campo valgono i comandi su file, esecuzione, zone e tavolozza; Ctrl+Z annulla il testo del campo.
@@ -88,7 +92,10 @@ Le zone sono cinque: Libreria moduli, Struttura, Proprietà, Problemi, Registro.
 
 ### Impostazioni
 
-Ctrl+Virgola apre le Impostazioni: lingua (del sistema, italiano, inglese), modalità semplice o avanzata, dettaglio degli annunci, diagramma mostrato o nascosto. Ogni scelta vale subito, senza riavvio, e viene ricordata.
+Ctrl+Virgola apre le Impostazioni: lingua (del sistema, italiano, inglese), esperienza (visiva o essenziale), modalità semplice o avanzata, dettaglio degli annunci, diagramma mostrato o nascosto, lettura della risposta frase per frase. Ogni scelta vale subito, senza riavvio, e viene ricordata.
+
+- **Leggi la risposta mentre arriva, frase per frase**: spenta, la risposta si sente tutta alla fine. Accesa, ogni frase si sente appena è completa e alla fine si sente solo il resto. Ferma interrompe la lettura.
+- Gli errori che fermano un'esecuzione si sentono subito, anche a metà di un altro annuncio.
 
 - In **modalità semplice**, quella predefinita, le Proprietà mostrano solo i campi essenziali e dicono quanti altri ce ne sono in modalità avanzata.
 - Il **dettaglio degli annunci** ha tre livelli. Breve: annunci ridotti all'essenziale e, nella Struttura, solo il nome del modulo. Normale. Dettagliato: nella Struttura ogni modulo dice anche il suo contenuto.
@@ -140,9 +147,18 @@ Il modello legge la descrizione e decide poche cose: nome, domanda iniziale, ist
 
 Alla fine Arnia dice che cosa contiene il progetto. Le istruzioni le ha scritte un modello: rileggile nella Struttura e correggile. Se serve una cartella, la trovi tra i Problemi.
 
+### Due esperienze: visiva ed essenziale
+
+Arnia ha due modi di presentarsi, con le stesse funzioni, gli stessi comandi e le stesse zone. Si cambia con Ctrl+Maiusc+E, dal pulsante nella barra in alto, dalla tavolozza dei comandi, dal menu Vista o dalle Impostazioni, senza riavvio, e la scelta viene ricordata.
+
+- **Esperienza visiva**, quella di partenza. Il flusso è disegnato come un telaino di un'arnia: ogni modulo è una cella del favo, colorata secondo la sua famiglia (parole, guida, mente, conoscenza, strade, controllo, sotto-progetti). Durante un'esecuzione la cella che lavora si accende di miele, un'ape vola dalla cella che le passa il lavoro, e ogni cella finita viene opercolata. Una frase sotto il telaino dice a che punto si è. Nel Registro ogni passo ha un timbro: fatto, non riuscito, saltato, nota. La zona dove sta il focus si illumina. Il telaino si inclina appena verso il puntatore.
+- **Esperienza essenziale**: niente movimento né effetti, zone che scorrono come un documento nello stesso ordine di F6, il diagramma classico. Pensata per gli screen reader e per chi preferisce un'interfaccia ferma.
+- In entrambe: il disegno è nascosto agli screen reader e sotto c'è la stessa informazione a parole; nessuna cosa si fa solo con il mouse. Con il movimento ridotto chiesto dal sistema, anche l'esperienza visiva resta ferma. Tema chiaro e scuro, contrasto elevato e zoom al 200% sono rispettati.
+- I colori dei moduli aiutano a riconoscerli, ma il tipo è sempre scritto accanto. La selezione ha sempre anche un bordo, non solo un colore.
+
 ### Diagramma
 
-La zona Diagramma, l'ultima nel giro di F6, mostra il flusso disegnato da sinistra a destra. La disposizione è automatica e segue ogni modifica fatta nella Struttura. Il disegno è nascosto agli screen reader: sotto c'è la stessa informazione a parole. Con il mouse, un clic su un modulo lo seleziona nella Struttura. Ctrl+Maiusc+D la nasconde o la mostra.
+La zona Diagramma, l'ultima nel giro di F6, mostra il flusso disegnato da sinistra a destra (nell'esperienza visiva, come celle del favo). La disposizione è automatica e segue ogni modifica fatta nella Struttura. Il disegno è nascosto agli screen reader: sotto c'è la stessa informazione a parole. Con il mouse, un clic su un modulo lo seleziona nella Struttura. Ctrl+Maiusc+D la nasconde o la mostra.
 
 ### Servizi AI
 
@@ -324,7 +340,8 @@ Ctrl+Maiusc+C, o Conversazione nel menu Agente, apre una finestra di chat con l'
 
 - Il focus parte dal campo **Messaggio**. Invio invia, Maiusc+Invio va a capo.
 - Ogni risposta viene annunciata per intero quando è pronta.
-- Maiusc+Tab porta all'elenco dei **Messaggi**, sull'ultimo: Freccia su e giù li scorrono uno per volta, Inizio e Fine vanno al primo e all'ultimo.
+- Maiusc+Tab porta ai **Messaggi**, sull'ultimo: Freccia su e giù li scorrono uno per volta, Inizio e Fine vanno al primo e all'ultimo. Ogni messaggio è un articolo del registro della conversazione; se arriva un messaggio nuovo mentre stai leggendo, resti dove sei.
+- Quando la risposta finisce e il pulsante Ferma sparisce, se avevi il focus lì passa al campo Messaggio.
 - I moduli Modello e Agente ricordano gli ultimi dieci scambi, quindi l'agente sa che cosa gli hai già detto.
 - Un errore o un arresto compare come nota tra i messaggi; si può riscrivere e riprovare.
 - **Nuova conversazione** dimentica tutto. Esc chiude la finestra senza perdere i messaggi.
