@@ -1,10 +1,9 @@
 // Le automazioni nel motore. Fondazione: solo l'elenco e il distributore vuoto; il pacchetto R
 // (affidabilità) riempie il distributore (pausa, limiti, concorrenza) e ogni pacchetto di innesco
-// registra il suo tipo in TRIGGER_FACTORIES.
-import type { AutomationDef, TriggerFactory, TriggerKind, TriggerPayload } from './triggers/types'
+// riempie il suo file in triggers/ (il registro è triggers/index.ts).
+import type { AutomationDef, TriggerPayload } from './triggers/types'
 
-/** Gli inneschi disponibili, per tipo. Vuoto finché i pacchetti O, C, W, E non aggiungono il loro. */
-export const TRIGGER_FACTORIES: Partial<Record<TriggerKind, TriggerFactory>> = {}
+export { TRIGGER_FACTORIES } from './triggers'
 
 /** Le automazioni conosciute dal motore. Fondazione: nessuna. */
 export function listAutomations(): AutomationDef[] {

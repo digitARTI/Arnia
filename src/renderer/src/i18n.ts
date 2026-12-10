@@ -1,4 +1,5 @@
 import type { Lang } from '../../shared/modules'
+import { automationTexts } from './automations/testi'
 
 // Come scrivere i testi: parola importante per prima, frasi brevi, "tu", niente simboli
 // decorativi. Un errore dice che cosa è successo e che cosa fare. Gli annunci frequenti
@@ -581,6 +582,7 @@ const messages = {
     'action.rename': 'nuovo nome di {name}',
     'action.delete': 'eliminazione di {name}',
     'action.edit': 'modifica di {field} in {name}',
+    ...automationTexts.it,
   },
   en: {
     'zone.library': 'Module library',
@@ -1159,6 +1161,7 @@ const messages = {
     'action.rename': 'new name of {name}',
     'action.delete': 'deletion of {name}',
     'action.edit': 'change of {field} in {name}',
+    ...automationTexts.en,
   },
 } as const
 

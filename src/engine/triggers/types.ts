@@ -51,5 +51,5 @@ export interface Trigger {
   stop(): Promise<void>
 }
 
-/** Crea l'innesco di un tipo. Ogni pacchetto registra il suo in TRIGGER_FACTORIES (src/engine/automations.ts). */
+/** Crea l'innesco di un tipo. Ogni pacchetto la esporta dal suo file (triggers/schedule.ts, file.ts, webhook.ts, email.ts). */
 export type TriggerFactory = () => Trigger
