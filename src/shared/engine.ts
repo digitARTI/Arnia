@@ -155,6 +155,8 @@ export interface ReviewRequest {
   notify: boolean
   /** Il modulo del progetto incluso che chiede, se la richiesta viene da lì. */
   via?: string
+  /** Identificativo deterministico della domanda, come `site` in ToolRequest: serve alla coda delle approvazioni. */
+  site?: string
 }
 
 export interface ReviewVerdict {
@@ -173,8 +175,8 @@ export interface RunMemory {
 const MEMORY = 20
 
 export interface RunHost {
-  /** Chiede un testo alla persona. null significa che ha rinunciato. */
-  askInput(moduleId: string, question: string): Promise<string | null>
+  /** Chiede un testo alla persona. null significa che ha rinunciato. `site`: identificativo deterministico della domanda. */
+  askInput(moduleId: string, question: string, site?: string): Promise<string | null>
   chat(call: ModelCall, onDelta: (text: string) => void, signal: AbortSignal): Promise<ChatResult>
   emit(event: RunEvent): void
   /** Mostra un testo alla persona perché lo approvi, lo corregga o lo rifiuti. null significa che ha fermato l'esecuzione. */
@@ -198,7 +200,7 @@ export interface RunHost {
    * Esecuzione passo per passo: chiamato prima di ogni modulo del progetto (non di quelli inclusi), con ciò che riceverà.
    * false ferma l'esecuzione. L'attesa non consuma il tempo massimo.
    */
-  pause?(moduleId: string, received: string[]): Promise<boolean>
+  pause?(moduleId: string, received: string[], site?: string): Promise<boolean>
   /** Ripresa: i moduli da non rifare e i valori che avevano prodotto. */
   resume?: { done: string[]; values: Record<string, unknown> }
   /** Riceve l'utilizzo di ogni richiesta a un modello: lo usa il motore per contare anche i progetti inclusi. */
@@ -214,6 +216,12 @@ export interface RunHost {
   onStep?(): boolean
   /** Per i progetti inclusi: vero se il progetto esterno ha un limite di spesa. */
   costCapped?: boolean
+  /** L'orologio, in millesimi di secondo: finto nelle prove. Se manca, Date.now. */
+  now?(): number
+  /** Il tempo di lavoro rimasto all'inizio, per una ripresa. Se manca, il tempo massimo del progetto. */
+  budgetMs?: number
+  /** Riceve il tempo di lavoro rimasto quando comincia un'attesa della persona e alla fine di ogni modulo. */
+  onBudget?(leftMs: number): void
 }
 
 export type RunOutcome = 'done' | 'stopped' | 'error'
@@ -251,8 +259,9 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     controller.abort()
   }
   // Il tempo massimo conta il lavoro del progetto, non l'attesa di una persona.
-  let budget = project.permissions.maxMinutes * 60_000
-  let since = Date.now()
+  const now = host.now ?? Date.now
+  let budget = host.budgetMs ?? project.permissions.maxMinutes * 60_000
+  let since = now()
   let waiting = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   // Un timer non accetta più di circa 24,8 giorni: per un tempo più lungo si riarma a ogni scadenza.
@@ -264,13 +273,14 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   const human = async <T>(ask: () => Promise<T>): Promise<T> => {
     if (waiting++ === 0) {
       clearTimeout(timer)
-      budget -= Date.now() - since
+      budget -= now() - since
+      host.onBudget?.(Math.max(budget, 0))
     }
     try {
       return await ask()
     } finally {
       if (--waiting === 0) {
-        since = Date.now()
+        since = now()
         arm(budget)
       }
     }
@@ -427,7 +437,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         // Un'approvazione chiesta da un progetto incluso arriva alla stessa persona, a nome del modulo esterno.
         review: host.review
           ? (innerId, request, signal) =>
-              human(() => host.review!(outerId, { ...request, via: via({ moduleId: innerId, via: request.via }) }, signal))
+              human(() => host.review!(outerId, { ...request, via: via({ moduleId: innerId, via: request.via }), site: outerSite(request.site) }, signal))
           : undefined,
         emit: (event) => {
           if (event.type === 'output') outputs.set(event.moduleId, event.text)
@@ -456,7 +466,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         const received = project.connections
           .filter((x) => x.to.module === module.id && values.has(`${x.from.module}.${x.from.port}`))
           .map((x) => text(values.get(`${x.from.module}.${x.from.port}`)))
-        const go = await human(() => host.pause!(module.id, received))
+        // La pausa non consuma un ordinale: con o senza passo per passo gli identificativi restano gli stessi.
+        const go = await human(() => host.pause!(module.id, received, `${module.id}#pause`))
         if (!go || controller.signal.aborted) return ended()
       }
       host.emit({ type: 'module-start', moduleId: module.id })
@@ -465,7 +476,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       for (let tries = 0; ; ) {
       try {
         if (module.type === 'input') {
-          const answer = await human(() => host.askInput(module.id, withVariables(module.config.question)))
+          const site = siteOf(module.id)
+          const answer = await human(() => host.askInput(module.id, withVariables(module.config.question), site))
           if (answer === null || controller.signal.aborted) return ended()
           values.set(`${module.id}.text`, answer)
           host.emit({ type: 'step', moduleId: module.id, received: [], produced: answer })
@@ -625,7 +637,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           const verdict = await human(() =>
             host.review!(
               module.id,
-              { message: withVariables(module.config.message), text: received, allowEdit, notify: module.config.notify !== false },
+              { message: withVariables(module.config.message), text: received, allowEdit, notify: module.config.notify !== false, site: siteOf(module.id) },
               controller.signal,
             ),
           )
@@ -767,6 +779,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         host.emit({ type: 'values', moduleId: module.id, values: Object.fromEntries([...values].filter(([key]) => key.startsWith(`${module.id}.`))) })
       }
       host.emit({ type: 'module-end', moduleId: module.id })
+      if (host.onBudget && waiting === 0) host.onBudget(Math.max(budget - (now() - since), 0))
     }
     report()
     host.emit({ type: 'done' })

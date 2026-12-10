@@ -92,7 +92,7 @@ describe('Approvazione umana nel motore', () => {
     const r = await run(checked(), async (_id, request) => ({ approved: true, text: request.text }))
     expect(r.outcome).toBe('done')
     expect(r.asked).toEqual([
-      { moduleId: 'controllo', request: { message: 'Va bene così?', text: 'Gentile cliente', allowEdit: true, notify: true } },
+      { moduleId: 'controllo', request: { message: 'Va bene così?', text: 'Gentile cliente', allowEdit: true, notify: true, site: 'controllo#1' } },
     ])
     expect(r.outputs).toEqual(['invia: Gentile cliente'])
     expect(r.skipped).toEqual(['scartato'])
