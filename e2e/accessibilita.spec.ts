@@ -64,6 +64,11 @@ for (const tema of ['light', 'dark'] as const) {
     await expect(page.getByRole('dialog')).toBeVisible()
     await controlla(page, 'Guida rapida')
     await page.keyboard.press('Escape')
+
+    // L'esperienza essenziale usa gli stessi colori con un'altra disposizione: si controlla anche lei.
+    await scorciatoia(arnia, `${MOD}+Shift+E`)
+    await expect(page.locator('html')).toHaveAttribute('data-ui', 'essential')
+    await controlla(page, 'schermata principale, esperienza essenziale')
   })
 }
 
