@@ -1,0 +1,2 @@
+# I file di testo hanno sempre fine riga LF, anche su Windows: i progetti di esempio vengono confrontati alla lettera dalle prove.
+* text=auto eol=lf
