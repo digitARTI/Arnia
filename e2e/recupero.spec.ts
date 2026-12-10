@@ -22,7 +22,7 @@ test('dopo un arresto improvviso le modifiche non salvate si recuperano', async 
 
   const secondo = await avviaArnia({ dati })
   try {
-    await expect(annuncio(secondo.page)).toContainText('Recuperato Assistente con le modifiche non salvate')
+    await expect(annuncio(secondo.page)).toContainText('Recuperato Assistente, con le modifiche non salvate')
     await expect(secondo.page.getByRole('tree').getByRole('treeitem', { name: /^Modello 2\./ })).toBeVisible()
     await expect(secondo.page).toHaveTitle(/^•/)
     // Salvato, la bozza sparisce.

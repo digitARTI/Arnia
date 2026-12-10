@@ -1,6 +1,9 @@
 // Avvio di Arnia per le prove end-to-end: l'app compilata in out/, una cartella dei dati
 // temporanea (ARNIA_DATI), lingua italiana, e le finestre di sistema sostituite da percorsi fissi.
+// Le conferme del processo principale (scritture, server, prima esecuzione di un progetto ricevuto) sono finestre
+// di sistema che Playwright non vede: le risolve ARNIA_CONFERME, "si" se la prova non dice altro.
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -28,7 +31,7 @@ export async function avviaArnia(options: { dati?: string; env?: Record<string, 
     cwd: ROOT,
     // Su Linux in CI la sandbox di Chromium non ha i permessi di cui ha bisogno.
     args: [...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []), '.'],
-    env: { ...env, ARNIA_DATI: dati, ...options.env },
+    env: { ...env, ARNIA_DATI: dati, ARNIA_CONFERME: 'si', ...options.env },
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -77,6 +80,16 @@ export function progettoDiProva(nome: string, servizio: string, cartella = carte
   return path
 }
 
+/**
+ * Fa risultare un file di progetto "di questo computer", come se Arnia lo avesse salvato qui:
+ * aperto, non mostra da solo il riepilogo e alla prima esecuzione non chiede conferma. Va fatto prima di avviare Arnia.
+ */
+export function diQuestoComputer(dati: string, path: string): void {
+  mkdirSync(dati, { recursive: true })
+  const hash = createHash('sha256').update(readFileSync(path)).digest('hex')
+  writeFileSync(join(dati, 'origini.json'), JSON.stringify({ [path]: hash }))
+}
+
 /** L'ultimo annuncio dell'app (le regioni role=status). */
 export const annuncio = (page: Page) => page.getByRole('status').last()
 
@@ -87,11 +100,21 @@ export const zonaAttiva = (page: Page) =>
     return zone?.querySelector('h2')?.textContent ?? null
   })
 
-/** Apre un progetto con Ctrl+O (Cmd+O sul Mac), con la finestra di sistema sostituita. */
-export async function apriProgetto(arnia: Arnia, path: string): Promise<void> {
+/**
+ * Apre un progetto con Ctrl+O (Cmd+O sul Mac), con la finestra di sistema sostituita.
+ * Un progetto ricevuto (ogni copia fatta da progettoDiProva) apre da solo il riepilogo "Che cosa può fare":
+ * si controlla che ci sia, con il focus dentro, e lo si chiude con Esc.
+ */
+export async function apriProgetto(arnia: Arnia, path: string, { ricevuto = true } = {}): Promise<void> {
   await finestreDiSistema(arnia.app, { apri: path })
   await arnia.page.keyboard.press(`${MOD}+O`)
   await expect(annuncio(arnia.page)).toContainText('aperto')
+  if (!ricevuto) return
+  const riepilogo = arnia.page.getByRole('dialog', { name: /^Che cosa può fare / })
+  await expect(riepilogo).toContainText('Questo progetto non è stato creato su questo computer.')
+  await expect(riepilogo.getByRole('document')).toBeFocused()
+  await arnia.page.keyboard.press('Escape')
+  await expect(riepilogo).toBeHidden()
 }
 
 /** Chiude l'app; se un avviso di sistema la trattiene, la termina dopo qualche secondo. */

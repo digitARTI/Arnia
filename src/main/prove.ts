@@ -5,6 +5,19 @@ import { app, type BrowserWindow } from 'electron'
 import { devEnv } from './dev'
 import { runCrashTest, runKeyTest } from './prova-tasti'
 
+/**
+ * Da mettere subito dopo l'apertura di un file: un progetto ricevuto (ogni file che Arnia non ha salvato qui)
+ * apre da solo il riepilogo "Che cosa può fare"; lo si chiude per tornare alla Struttura.
+ * Le conferme del processo principale (scritture, server, prima esecuzione di un progetto ricevuto) sono
+ * finestre di sistema: in queste prove le risolve ARNIA_CONFERME=si oppure =no.
+ */
+const CLOSE_RECEIVED = `
+          const received = await until(() => document.querySelector('[role=dialog] .guide .lead'), 1500)
+          if (received) {
+            received.closest('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+            await wait(300)
+          }`
+
 export function startDevScenario(win: BrowserWindow): void {
   const prova = devEnv('ARNIA_PROVA')
   if (!prova) return
@@ -54,8 +67,9 @@ export function startDevScenario(win: BrowserWindow): void {
         .finally(() => app.quit())
     })
   }
-  // Solo in sviluppo: apre il progetto in ARNIA_FILE, sceglie la cartella di lavoro (ARNIA_CARTELLA),
-  // fa la domanda in ARNIA_DOMANDA all'agente e risponde alle richieste di scrittura (ARNIA_SCRITTURA=rifiuta per negarle).
+  // Solo in sviluppo: apre il progetto in ARNIA_FILE, sceglie la cartella di lavoro (ARNIA_CARTELLA) e
+  // fa la domanda in ARNIA_DOMANDA all'agente. Le richieste di scrittura, di strumenti dei server e la conferma
+  // di un progetto ricevuto le chiede il processo principale: ARNIA_CONFERME=si le consente, =no le rifiuta.
   if (devEnv('ARNIA_PROVA') === 'agente') {
     win.webContents.on('did-finish-load', () => {
       if (devEnv('ARNIA_SERVER')) setTimeout(() => win.webContents.send('menu:command', 'servers'), 1000)
@@ -89,6 +103,7 @@ export function startDevScenario(win: BrowserWindow): void {
           }
           key('o', { ctrlKey: true })
           await until(() => /aperto/.test(status()), 5000)
+          ${CLOSE_RECEIVED}
           const item = [...document.querySelectorAll('[role=treeitem]')].find((e) => /^Agente/.test(e.getAttribute('aria-label')))
           let folder = null, problemsBefore = null, problemsAfter = null
           // Solo se il progetto ha un modulo Agente: gli si sceglie la cartella di lavoro.
@@ -118,19 +133,16 @@ export function startDevScenario(win: BrowserWindow): void {
           input.dispatchEvent(new Event('input', { bubbles: true }))
           input.form.requestSubmit()
           const started = Date.now()
-          const approvals = []
-          const done = () => /^Esecuzione (terminata|interrotta|fermata)/.test(status())
+          // L'interfaccia non chiede più permessi: se ne apre una finestra, è un errore.
+          const dialogs = []
+          const done = () => /^Esecuzione (terminata|interrotta|fermata|annullata)/.test(status())
           while (!done() && Date.now() - started < 240000) {
-            const dialog = document.querySelector('[role=dialog]')
-            if (dialog && dialog.querySelector('pre.preview')) {
-              approvals.push({ title: dialog.querySelector('h2')?.textContent, text: dialog.querySelector('p')?.textContent, content: dialog.querySelector('pre').textContent })
-              const wanted = ${JSON.stringify(devEnv('ARNIA_SCRITTURA') === 'rifiuta' ? 'Rifiuta' : 'Consenti')}
-              ;[...dialog.querySelectorAll('button')].find((b) => b.textContent === wanted).click()
-            }
+            const title = document.querySelector('[role=dialog] h2')?.textContent
+            if (title && !dialogs.includes(title)) dialogs.push(title)
             await wait(300)
           }
           return {
-            folder, tree, approvals, included, server,
+            folder, tree, dialogs, included, server,
             servers: [...document.querySelectorAll('[data-server]')].map((box) => box.parentElement.textContent.trim() + (box.checked ? ' (scelto)' : '')),
             seconds: Math.round((Date.now() - started) / 1000),
             status: status(),
@@ -160,6 +172,7 @@ export function startDevScenario(win: BrowserWindow): void {
           await wait(1500)
           key('o', { ctrlKey: true })
           await until(() => /aperto/.test(status()), 5000)
+          ${CLOSE_RECEIVED}
           const tree = [...document.querySelectorAll('[role=treeitem]')].map((e) => e.getAttribute('aria-label'))
           const problems = document.querySelectorAll('section[aria-label=Problemi] li').length
           const focusBefore = where()
@@ -224,6 +237,7 @@ export function startDevScenario(win: BrowserWindow): void {
           await wait(300)
           const seen = {
             title: dialog.querySelector('h2').textContent,
+            lead: dialog.querySelector('.lead')?.textContent ?? null,
             focus: document.activeElement === dialog.querySelector('.guide') ? 'sul testo' : document.activeElement.tagName,
             brief: dialog.querySelector('.brief').textContent,
             groups: [...dialog.querySelectorAll('[data-powers]')].map((g) => g.querySelector('h3').textContent + ': ' + [...g.querySelectorAll('li')].map((li) => li.textContent).join(' / ')),
@@ -252,6 +266,7 @@ export function startDevScenario(win: BrowserWindow): void {
           await wait(1500)
           key('o', { ctrlKey: true })
           await until(() => /aperto/.test(status()), 5000)
+          ${CLOSE_RECEIVED}
           const problemsBefore = problems()
           if (${JSON.stringify(Boolean(devEnv('ARNIA_CARTELLA')))}) {
             const item = [...document.querySelectorAll('[role=treeitem]')].find((e) => /Conoscenza/.test(e.getAttribute('aria-label')))
@@ -300,6 +315,7 @@ export function startDevScenario(win: BrowserWindow): void {
           await wait(1500)
           key('o', { ctrlKey: true })
           await until(() => /aperto/.test(status()), 5000)
+          ${CLOSE_RECEIVED}
           const tree = [...document.querySelectorAll('[role=treeitem]')].map((e) => e.getAttribute('aria-label'))
           key('F5')
           const input = await until(() => document.querySelector('[role=dialog] input'), 5000)
@@ -401,6 +417,7 @@ export function startDevScenario(win: BrowserWindow): void {
           await wait(1500)
           key('o', { ctrlKey: true })
           await until(() => /aperto/.test(status()), 5000)
+          ${CLOSE_RECEIVED}
           key('F10')
           const seen = []
           const started = Date.now()
@@ -454,6 +471,7 @@ export function startDevScenario(win: BrowserWindow): void {
           await wait(1500)
           key('o', { ctrlKey: true })
           await until(() => /aperto/.test(status()), 5000)
+          ${CLOSE_RECEIVED}
           const started = Date.now()
           key('T', { ctrlKey: true, shiftKey: true })
           let asked = false

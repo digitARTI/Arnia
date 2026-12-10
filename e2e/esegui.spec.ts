@@ -10,6 +10,7 @@ import {
   avviaArnia,
   cartellaTemporanea,
   chiudiArnia,
+  diQuestoComputer,
   esegui,
   FINE,
   finestreDiSistema,
@@ -49,42 +50,61 @@ test('esegue un progetto e mostra risultato e passi nel Registro', async () => {
 })
 
 test.describe('agente con la cartella di lavoro', () => {
-  const prepara = async () => {
+  const prepara = async (arnia: Arnia, path: string, ricevuto = true) => {
     const { app, page } = arnia
-    await apriProgetto(arnia, progettoDiProva('agente-documenti', servizio))
+    await apriProgetto(arnia, path, { ricevuto })
     const cartella = cartellaTemporanea()
     await finestreDiSistema(app, { cartella })
     await page.getByRole('treeitem', { name: /^Agente\./ }).focus()
     const proprieta = page.getByRole('form', { name: 'Proprietà di Agente' })
-    await proprieta.getByRole('button', { name: /^Scegli cartella/ }).click()
+    await proprieta.getByRole('button', { name: /^Scegli la cartella/ }).click()
     await expect(proprieta.getByRole('textbox', { name: /^Cartella di lavoro/ })).toHaveValue(cartella)
     return cartella
   }
 
-  test('chiede il permesso prima di scrivere e scrive se lo concedi', async () => {
+  test('scrive dopo la conferma nella finestra di sistema, senza chiedere una seconda volta', async () => {
+    // ARNIA_CONFERME=si: il processo principale consente la prima esecuzione e la scrittura.
     const { page } = arnia
-    const cartella = await prepara()
+    const cartella = await prepara(arnia, progettoDiProva('agente-documenti', servizio))
     await esegui(page, 'Scrivi una nota sulle api.')
-    const permesso = page.getByRole('dialog', { name: 'Agente vuole scrivere un file' })
-    await expect(permesso).toBeVisible()
-    await expect(permesso).toContainText(`File ${FILE_SCRITTO.path} nella cartella di lavoro`)
-    await expect(permesso).toContainText(FILE_SCRITTO.content)
-    await permesso.getByRole('button', { name: 'Consenti' }).click()
     await expect(annuncio(page)).toHaveText(FINE)
     await expect(annuncio(page)).toContainText('terminata')
     expect(readFileSync(join(cartella, FILE_SCRITTO.path), 'utf8')).toBe(FILE_SCRITTO.content)
+    await expect(page.getByRole('region', { name: 'Registro' })).toContainText(`Agente: file ${FILE_SCRITTO.path} scritto.`)
   })
 
-  test('non scrive nulla se rifiuti', async () => {
+  test('non scrive nulla se rifiuti, e il modello lo viene a sapere', async () => {
+    // Un progetto già di questo computer, così la prima esecuzione non chiede conferma; le altre conferme dicono no.
+    // Il servizio finto si aggiunge con l'app avviata; poi, ad app chiusa, il file diventa "di questo computer".
+    await chiudiArnia(arnia)
+    const dati = cartellaTemporanea()
+    arnia = await avviaArnia({ dati, env: { ARNIA_CONFERME: 'no' } })
+    servizio = await aggiungiServizio(arnia.page, modello.baseUrl)
+    const file = progettoDiProva('agente-documenti', servizio)
+    await chiudiArnia(arnia)
+    diQuestoComputer(dati, file)
+    arnia = await avviaArnia({ dati, env: { ARNIA_CONFERME: 'no' } })
     const { page } = arnia
-    const cartella = await prepara()
+    const cartella = await prepara(arnia, file, false)
     await esegui(page, 'Scrivi una nota sulle api.')
-    const permesso = page.getByRole('dialog', { name: 'Agente vuole scrivere un file' })
-    await permesso.getByRole('button', { name: 'Rifiuta' }).click()
     await expect(annuncio(page)).toHaveText(FINE)
     expect(existsSync(join(cartella, FILE_SCRITTO.path))).toBe(false)
+    await expect(page.getByRole('region', { name: 'Registro' })).toContainText('Agente: scrittura rifiutata.')
     // Il rifiuto torna al modello come risultato dello strumento.
     expect(modello.richieste.length).toBeGreaterThanOrEqual(2)
+    expect(JSON.stringify(modello.richieste.at(-1)!.messages)).toContain('The user refused to let you write this file')
+  })
+
+  test('un progetto ricevuto non confermato non parte', async () => {
+    await chiudiArnia(arnia)
+    arnia = await avviaArnia({ env: { ARNIA_CONFERME: 'no' } })
+    servizio = await aggiungiServizio(arnia.page, modello.baseUrl)
+    const { page } = arnia
+    await apriProgetto(arnia, progettoDiProva('assistente', servizio))
+    await page.keyboard.press('F5')
+    await expect(annuncio(page)).toHaveText('Esecuzione annullata: il progetto non è stato confermato.')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(modello.richieste).toHaveLength(0)
   })
 })
 
