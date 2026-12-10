@@ -1,11 +1,12 @@
 // Esecuzione degli strumenti integrati. Tutti i limiti sono applicati qui, nel processo
 // principale: i file solo dentro la cartella di lavoro, il web solo verso indirizzi pubblici.
 import { lookup as dnsLookup } from 'node:dns/promises'
-import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP, type LookupFunction } from 'node:net'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { readLimited } from '../shared/http'
 
@@ -159,7 +160,16 @@ async function writeOne(ctx: ToolContext, args: Record<string, unknown>): Promis
   const { root, target } = await locate(ctx.folder, str(args.path))
   if (target === root) throw new ToolError('bad-arguments', 'The path is a folder.')
   await mkdir(dirname(target), { recursive: true })
-  await writeFile(target, args.content, 'utf8')
+  // Scrittura atomica: prima un file nuovo accanto, poi lo scambio. Un arresto a metà non lascia un file troncato,
+  // e un collegamento fisso verso un file fuori dalla cartella non viene seguito: si sostituisce il nome, non il contenuto.
+  const temporary = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString('hex')}.arnia-tmp`)
+  try {
+    await writeFile(temporary, args.content, { encoding: 'utf8', flag: 'wx' })
+    await rename(temporary, target)
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {})
+    throw error
+  }
   return `Written ${shown(root, target)} (${args.content.length} characters).`
 }
 
