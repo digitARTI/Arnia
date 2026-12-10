@@ -121,6 +121,8 @@ export class ProfileStore {
     if (input.baseUrl !== undefined || !input.id) {
       const baseUrl = checkUrl(input.baseUrl ?? '')
       if (!baseUrl) return { ok: false, code: 'bad-url' }
+      // La chiave vale per l'indirizzo a cui è stata data: se l'indirizzo cambia, quella vecchia si cancella.
+      if (input.id && baseUrl !== target.baseUrl) delete target.key
       target.baseUrl = baseUrl
     }
     if (key) target.key = this.crypto.encrypt(key)
