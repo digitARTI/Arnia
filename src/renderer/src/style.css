@@ -436,6 +436,7 @@ button:disabled { cursor: default; opacity: 0.65; }
 .diagram { margin: 0; overflow: auto; }
 .diagram svg { display: block; max-width: none; }
 .diagram figcaption, .telaino figcaption { color: var(--ink-muted); margin-top: 0.5rem; }
+.telaino figcaption { flex: none; }
 .diagram-node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
 .diagram-node.is-selected rect { fill: var(--honey-soft); stroke: var(--honey-ink); stroke-width: 3; }
 .diagram-node.has-problem rect { stroke: var(--danger); stroke-dasharray: 6 4; stroke-width: 3; }
@@ -448,7 +449,9 @@ button:disabled { cursor: default; opacity: 0.65; }
 .telaino { margin: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .telaino-stage {
   --px: 0; --py: 0;
-  position: relative; flex: 1; min-height: 16rem;
+  /* La scena cede spazio alla didascalia: se la zona scorresse, con la tastiera non ci si arriverebbe
+     (nel telaino non c'è nulla che prenda il fuoco). Il telaino si adatta all'altezza che resta. */
+  position: relative; flex: 1 1 0; min-height: 8rem;
   container-type: size;
   display: grid; place-items: center; padding: 0.75rem 1rem 3.5rem;
   border-radius: var(--radius-small);
@@ -490,8 +493,11 @@ button:disabled { cursor: default; opacity: 0.65; }
 .telaino-cell.run-done .cell-cap { opacity: 0.88; }
 .telaino-cell.run-done text { fill: #3a2a10; }
 .telaino-cell.run-failed .cell-rim { fill: var(--danger); stroke: var(--danger); stroke-opacity: 1; }
-.telaino-cell.run-skipped .cell-fill, .telaino-cell.run-skipped .cell-rim { opacity: 0.45; }
-.telaino-cell.run-skipped .cell-rim { stroke-dasharray: 6 5; stroke-opacity: 1; }
+/* Saltata: cella spenta ma leggibile. Il riempimento resta pieno (un polline trasparente sulla cera
+   scendeva sotto 4.5:1 con il testo); il tipo resta scritto, il bordo tratteggiato dice "saltata". */
+.telaino-cell.run-skipped .cell-fill { fill: var(--surface-2); }
+.telaino-cell.run-skipped text { fill: var(--ink-muted); }
+.telaino-cell.run-skipped .cell-rim { opacity: 0.45; stroke-dasharray: 6 5; stroke-opacity: 1; }
 /* La cella che lavora non si riconosce solo dal miele: ha anche un bordo scuro e spesso. */
 .telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: var(--ink); stroke-opacity: 1; stroke-width: 5; }
 .telaino-knot { fill: var(--surface); stroke: var(--frame-dark); stroke-width: 2; }

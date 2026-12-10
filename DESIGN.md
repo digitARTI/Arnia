@@ -220,6 +220,14 @@ Una famiglia per colore (vedi `pollen.ts`), ognuna con il suo testo `-ink`:
 ### Sera
 Con `prefers-color-scheme: dark` (o `data-theme="dark"`) cambiano: `--shell` #0f2219, `--ground` #15120d, `--surface` #201b14, `--surface-2` #2a231a, `--ink` #f3e9cf, `--ink-muted` #cdbf9d, `--line` #8d7d60, `--line-soft` #4a3f2e, `--honey` #f2a81d, `--honey-ink` e `--focus` #f7c457, `--honey-soft` #4a3410, `--on-honey` #1b140b, `--danger` #f29274, `--ok` #93cf8c, `--wax` #8a6420, `--frame` #6b4a26, `--stage-light` #6e4c12. I pollini restano uguali. `data-theme="light"` forza il giorno.
 
+### Contrasto (WCAG 1.4.3)
+Ogni testo regge 4.5:1 in tutti e due i temi e in tutte e due le esperienze (che usano gli stessi token). Le coppie che axe non sa misurare da solo (testo SVG sopra forme, sfondi sfumati), verificate a mano:
+- Celle del telaino, `--pollen-*` con il suo `-ink`: da 5.3:1 (`nest`) a 9.2:1 (`guide`), uguali di giorno e di sera.
+- Cella in esecuzione, `--honey` / `--on-honey`: 6.4:1 di giorno, 9.0:1 di sera. Cella finita, tappo di cera / #3a2a10: almeno 9.5:1.
+- Cella saltata, `--surface-2` / `--ink-muted`: 6.4:1 e 8.5:1.
+- Diagramma piatto: `--ink` e `--ink-muted` su `--surface` (16.6 e 7.0 di giorno, 14.1 e 9.4 di sera) e su `--honey-soft` (13.8 e 5.8; 9.7 e 6.4).
+- Narrazione: #f8eed4 su bruno all'86%, almeno 9.7:1 anche sulla luce più chiara della scena.
+
 ### Named Rules
 **La regola del miele.** Il miele compare solo per tre cose: ciò che sta lavorando, ciò che è scelto, l'azione principale. Se un elemento ambrato non è nessuna delle tre, è sbagliato. Per questo nessun colore dei moduli somiglia al miele, e la cella che lavora ha anche un bordo scuro spesso.
 
@@ -300,12 +308,12 @@ Problemi: pulsanti a tutta larghezza su `--danger-soft` con bordo `--danger`. Re
 Bordo 2px `--ink`, max 38rem e 84vh. Conversazione come registro di articoli: quello a fuoco prende `--honey-soft` e il filetto `--honey-ink`.
 
 ### Il telaino (componente firma, solo `visual`)
-Una `figure`: il disegno è `aria-hidden`, la `figcaption` porta la stessa descrizione testuale del diagramma piatto. Cornice in legno `--frame` (0.875rem), fondo di cera con il reticolo vuoto. Ogni cella: bordo `--wax-deep`, riempimento `--pollen`, testo `--pollen-ink`.
+Una `figure`: il disegno è `aria-hidden`, la `figcaption` porta la stessa descrizione testuale del diagramma piatto. La scena cede altezza alla didascalia (minimo 8rem, il telaino si adatta): la zona non deve scorrere, perché nel telaino nulla prende il fuoco e con la tastiera non si scorrerebbe. Cornice in legno `--frame` (0.875rem), fondo di cera con il reticolo vuoto. Ogni cella: bordo `--wax-deep`, riempimento `--pollen`, testo `--pollen-ink`.
 - Scelta: bordo `--honey-ink` con tratto `--ink` di 3px.
 - Problema: bordo `--danger` tratteggiato.
 - In esecuzione: riempimento `--honey` con bagliore, testo `--on-honey`.
 - Finita: tappo di cera chiara sopra.
-- Fallita: bordo `--danger` pieno. Saltata: opacità 0.5.
+- Fallita: bordo `--danger` pieno. Saltata: riempimento pieno `--surface-2`, testo `--ink-muted` (6.4:1 di giorno, 8.5:1 di sera), bordo tratteggiato con opacità 0.45. Niente polline trasparente sotto il testo: sulla cera scendeva a 3:1.
 - Collegamenti: archi tratteggiati in `--frame-dark`; quelli percorsi diventano pieni in `--honey-ink`.
 - Sotto, la striscia di narrazione (testo chiaro su bruno 86%) dice a parole il passo in corso.
 
