@@ -1,0 +1,58 @@
+// Annulla e Ripeti. Ogni passo ricorda lo stato precedente e il nome dell'azione,
+// così l'annuncio può dire che cosa è stato annullato.
+interface Step<T> {
+  state: T
+  label: string
+  mergeKey?: string
+}
+
+export interface History<T> {
+  past: Step<T>[]
+  present: T
+  future: Step<T>[]
+}
+
+const LIMIT = 200
+
+export function createHistory<T>(present: T): History<T> {
+  return { past: [], present, future: [] }
+}
+
+// mergeKey unisce azioni consecutive dello stesso tipo, per esempio la scrittura
+// in un campo: si annulla l'intera modifica e non una lettera alla volta.
+export function record<T>(history: History<T>, next: T, label: string, mergeKey?: string): History<T> {
+  if (next === history.present) return history
+  const last = history.past[history.past.length - 1]
+  if (mergeKey && last?.mergeKey === mergeKey) return { ...history, present: next, future: [] }
+  return {
+    past: [...history.past, { state: history.present, label, mergeKey }].slice(-LIMIT),
+    present: next,
+    future: [],
+  }
+}
+
+export function undo<T>(history: History<T>): { history: History<T>; label: string } | null {
+  const step = history.past[history.past.length - 1]
+  if (!step) return null
+  return {
+    label: step.label,
+    history: {
+      past: history.past.slice(0, -1),
+      present: step.state,
+      future: [{ state: history.present, label: step.label }, ...history.future],
+    },
+  }
+}
+
+export function redo<T>(history: History<T>): { history: History<T>; label: string } | null {
+  const step = history.future[0]
+  if (!step) return null
+  return {
+    label: step.label,
+    history: {
+      past: [...history.past, { state: history.present, label: step.label }],
+      present: step.state,
+      future: history.future.slice(1),
+    },
+  }
+}

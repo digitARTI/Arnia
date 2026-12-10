@@ -1,0 +1,885 @@
+// Contratto dei moduli di Arnia. Vedi docs/contratto-moduli.md.
+import { loadProject, type Project, type PortType } from './project'
+import { fieldNames, fieldPort } from './variables'
+
+export type Lang = 'it' | 'en'
+export type Localized = Record<Lang, string>
+
+export interface PortDef {
+  id: string
+  label: Localized
+  type: PortType
+  /** Ingresso che deve essere collegato perché il progetto sia valido. */
+  required?: boolean
+  /** Ingresso che accetta più collegamenti. */
+  multiple?: boolean
+}
+
+/**
+ * 'folder' è una cartella scelta con la finestra di sistema, mai scritta a mano.
+ * 'project' è un altro progetto di Arnia, scelto da file e copiato dentro questo.
+ */
+export type FieldKind = 'text' | 'multiline' | 'number' | 'boolean' | 'select' | 'folder' | 'project' | 'servers'
+
+export interface FieldDef {
+  id: string
+  label: Localized
+  /** Letto dallo screen reader come descrizione del campo. */
+  help: Localized
+  kind: FieldKind
+  required?: boolean
+  /** Obbligatorio solo se almeno uno di questi campi vero/falso è attivo. */
+  requiredWhen?: string[]
+  /** Obbligatorio a meno che un altro campo abbia uno di questi valori. */
+  requiredUnless?: { field: string; values: string[] }
+  /** Mostrato solo in modalità avanzata. */
+  advanced?: boolean
+  options?: { value: string; label: Localized }[]
+  /** Per una scelta da elenco le cui voci arrivano dal sistema: servizi disponibili o modelli installati. */
+  source?: 'profiles' | 'models'
+  default?: string | number | boolean
+}
+
+export type Permission = 'network' | 'files.read' | 'files.write' | 'secrets'
+export type Category = 'input' | 'ai' | 'control' | 'tool' | 'output'
+
+export interface ModuleDefinition {
+  type: string
+  version: number
+  category: Category
+  label: Localized
+  description: Localized
+  inputs: PortDef[]
+  outputs: PortDef[]
+  fields: FieldDef[]
+  /** Permessi che il modulo chiede all'agente che lo contiene. */
+  permissions: Permission[]
+  /** Vero se il modulo agisce fuori dall'app: invia, scrive, cancella, spende. */
+  sideEffects: boolean
+  /** Vero se i dati possono uscire dal computer. */
+  dataMayLeaveDevice: boolean
+  /** Per i moduli le cui porte dipendono dalla configurazione: sostituiscono inputs e outputs. */
+  ports?(config: Record<string, unknown>): { inputs: PortDef[]; outputs: PortDef[] }
+  /** Riassunto di una riga della configurazione, per la vista struttura. */
+  summarize(config: Record<string, unknown>, lang: Lang): string
+}
+
+export type Registry = ReadonlyMap<string, ModuleDefinition>
+
+/** La definizione di un modulo così com'è configurato: con le porte ricavate dalla configurazione, se ne ha. */
+export function definitionOf(
+  registry: Registry,
+  module: { type: string; config: Record<string, unknown> },
+): ModuleDefinition | undefined {
+  const def = registry.get(module.type)
+  return def?.ports ? { ...def, ...def.ports(module.config) } : def
+}
+
+/** Il progetto incluso in un modulo Sotto-agente o Per ogni elemento, se c'è ed è leggibile. */
+export function embedded(config: Record<string, unknown>): Project | null {
+  const loaded = loadProject(config.project)
+  return loaded.ok ? loaded.project : null
+}
+
+/** Vero se, con questa configurazione, il campo va compilato. */
+export function fieldNeeded(field: FieldDef, config: Record<string, unknown>): boolean {
+  if (field.required) return true
+  if (field.requiredWhen?.some((other) => config[other] === true)) return true
+  const unless = field.requiredUnless
+  return unless !== undefined && !unless.values.includes(String(config[unless.field] ?? ''))
+}
+
+export function compatible(from: PortType, to: PortType): boolean {
+  return from === to || from === 'any' || to === 'any'
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const short = (s: string, n = 60): string => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
+
+const input: ModuleDefinition = {
+  type: 'input',
+  version: 1,
+  category: 'input',
+  label: { it: 'Ingresso', en: 'Input' },
+  description: {
+    it: "Chiede un testo alla persona che avvia l'agente.",
+    en: 'Asks the person who starts the agent for a text.',
+  },
+  inputs: [],
+  outputs: [{ id: 'text', label: { it: 'Testo', en: 'Text' }, type: 'text' }],
+  fields: [
+    {
+      id: 'question',
+      label: { it: 'Domanda da mostrare', en: 'Question to show' },
+      help: {
+        it: "La frase che l'agente legge quando chiede il testo.",
+        en: 'The sentence the agent reads when it asks for the text.',
+      },
+      kind: 'text',
+      required: true,
+    },
+  ],
+  permissions: [],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+  summarize: (c) => short(str(c.question)),
+}
+
+const instructions: ModuleDefinition = {
+  type: 'instructions',
+  version: 1,
+  category: 'ai',
+  label: { it: 'Istruzioni', en: 'Instructions' },
+  description: {
+    it: 'Il testo che dice al modello come comportarsi.',
+    en: 'The text that tells the model how to behave.',
+  },
+  inputs: [],
+  outputs: [{ id: 'text', label: { it: 'Istruzioni', en: 'Instructions' }, type: 'text' }],
+  fields: [
+    {
+      id: 'text',
+      label: { it: 'Istruzioni', en: 'Instructions' },
+      help: {
+        it: 'Scrivi come deve rispondere il modello: ruolo, tono, limiti.',
+        en: 'Write how the model must answer: role, tone, limits.',
+      },
+      kind: 'multiline',
+      required: true,
+    },
+  ],
+  permissions: [],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+  summarize: (c) => short(str(c.text)),
+}
+
+const model: ModuleDefinition = {
+  type: 'model',
+  version: 1,
+  category: 'ai',
+  label: { it: 'Modello', en: 'Model' },
+  description: {
+    it: 'Invia la richiesta a un modello AI e ne restituisce la risposta.',
+    en: 'Sends the request to an AI model and returns its answer.',
+  },
+  inputs: [
+    { id: 'prompt', label: { it: 'Richiesta', en: 'Request' }, type: 'text', required: true },
+    { id: 'instructions', label: { it: 'Istruzioni', en: 'Instructions' }, type: 'text', multiple: true },
+  ],
+  outputs: [{ id: 'text', label: { it: 'Risposta', en: 'Answer' }, type: 'text' }],
+  fields: [
+    {
+      id: 'profile',
+      label: { it: 'Servizio', en: 'Service' },
+      help: {
+        it: 'Il servizio a chiave o il programma di AI in locale da usare.',
+        en: 'The key-based service or the local AI program to use.',
+      },
+      kind: 'select',
+      source: 'profiles',
+      required: true,
+    },
+    {
+      id: 'model',
+      label: { it: 'Modello', en: 'Model' },
+      help: {
+        it: 'Uno dei modelli installati nel servizio scelto.',
+        en: 'One of the models installed in the chosen service.',
+      },
+      kind: 'select',
+      source: 'models',
+      required: true,
+    },
+    {
+      id: 'temperature',
+      label: { it: 'Variabilità delle risposte', en: 'Answer variability' },
+      help: {
+        it: 'Da 0, risposte più costanti, a 1, risposte più varie.',
+        en: 'From 0, steadier answers, to 1, more varied answers.',
+      },
+      kind: 'number',
+      advanced: true,
+      default: 0.7,
+    },
+    {
+      id: 'instructionsAs',
+      label: { it: 'Come inviare le istruzioni', en: 'How to send the instructions' },
+      help: {
+        it: 'I modelli piccoli sul computer seguono meglio le istruzioni unite alla richiesta. Automatico sceglie in base al servizio.',
+        en: 'Small models on this computer follow instructions better when they are joined to the request. Automatic chooses by service.',
+      },
+      kind: 'select',
+      advanced: true,
+      default: 'auto',
+      options: [
+        { value: 'auto', label: { it: 'Automatico', en: 'Automatic' } },
+        { value: 'system', label: { it: 'Separate dalla richiesta', en: 'Separate from the request' } },
+        { value: 'prompt', label: { it: 'Unite alla richiesta', en: 'Joined to the request' } },
+      ],
+    },
+    {
+      id: 'priceIn',
+      label: { it: 'Prezzo del testo inviato, in dollari per milione di token', en: 'Price of the text sent, in dollars per million tokens' },
+      help: {
+        it: 'Lo trovi nel listino del servizio a chiave. Serve a calcolare la spesa. Vuoto: la spesa di questo modulo non viene calcolata. Per un modello sul computer non serve: non costa.',
+        en: 'You find it in the price list of the key-based service. It is used to compute the cost. Empty: the cost of this module is not computed. Not needed for a model on this computer: it costs nothing.',
+      },
+      kind: 'number',
+      advanced: true,
+    },
+    {
+      id: 'priceOut',
+      label: { it: 'Prezzo del testo ricevuto, in dollari per milione di token', en: 'Price of the text received, in dollars per million tokens' },
+      help: {
+        it: 'Di solito è più alto del prezzo del testo inviato. Lo trovi nello stesso listino.',
+        en: 'It is usually higher than the price of the text sent. You find it in the same price list.',
+      },
+      kind: 'number',
+      advanced: true,
+    },
+    {
+      id: 'fields',
+      label: { it: 'Campi della risposta', en: 'Fields of the answer' },
+      help: {
+        it: 'Vuoto: il modello risponde con un testo libero. Se scrivi dei nomi separati da virgola, per esempio "categoria, urgenza, riassunto", il modello deve rispondere con quei campi, e ogni campo diventa un’uscita del modulo da collegare ad altri moduli. I nomi sono senza spazi.',
+        en: 'Empty: the model answers with free text. If you write names separated by commas, for example "category, urgency, summary", the model must answer with those fields, and each field becomes an output of the module that you can connect to other modules. Names have no spaces.',
+      },
+      kind: 'text',
+      advanced: true,
+    },
+  ],
+  // Con i campi della risposta, ogni campo è un'uscita in più; l'uscita Risposta porta tutti i campi insieme.
+  ports: (config) => ({
+    inputs: model.inputs,
+    outputs: [...model.outputs, ...fieldNames(config).map((name): PortDef => ({ id: fieldPort(name), label: { it: name, en: name }, type: 'text' }))],
+  }),
+  permissions: ['network', 'secrets'],
+  sideEffects: false,
+  dataMayLeaveDevice: true,
+  summarize: (c) => [str(c.model), str(c.profile)].filter(Boolean).join(', '),
+}
+
+const modelFields = (model: ModuleDefinition): FieldDef[] => model.fields.filter((f) => ['profile', 'model'].includes(f.id))
+const advancedModelFields = (model: ModuleDefinition): FieldDef[] =>
+  model.fields.filter((f) => ['temperature', 'instructionsAs', 'priceIn', 'priceOut'].includes(f.id))
+
+const TOOL_WORDS: Record<string, Localized> = {
+  readFiles: { it: 'legge file', en: 'reads files' },
+  writeFiles: { it: 'scrive file', en: 'writes files' },
+  web: { it: 'legge pagine web', en: 'reads web pages' },
+}
+
+const agent: ModuleDefinition = {
+  type: 'agent',
+  version: 1,
+  category: 'ai',
+  label: { it: 'Agente', en: 'Agent' },
+  description: {
+    it: 'Un modello che decide da solo quali strumenti usare per rispondere: leggere e scrivere file in una cartella, leggere pagine web.',
+    en: 'A model that decides by itself which tools to use to answer: reading and writing files in a folder, reading web pages.',
+  },
+  inputs: [
+    { id: 'prompt', label: { it: 'Richiesta', en: 'Request' }, type: 'text', required: true },
+    { id: 'instructions', label: { it: 'Istruzioni', en: 'Instructions' }, type: 'text', multiple: true },
+  ],
+  outputs: [{ id: 'text', label: { it: 'Risposta', en: 'Answer' }, type: 'text' }],
+  fields: [
+    ...modelFields(model),
+    {
+      id: 'readFiles',
+      label: { it: 'Può leggere i file della cartella di lavoro', en: 'Can read the files of the working folder' },
+      help: {
+        it: 'Elenca, legge e cerca nei file di testo della cartella scelta qui sotto, e solo di quella.',
+        en: 'Lists, reads and searches the text files of the folder chosen below, and only that one.',
+      },
+      kind: 'boolean',
+      default: false,
+    },
+    {
+      id: 'writeFiles',
+      label: { it: 'Può scrivere file nella cartella di lavoro', en: 'Can write files in the working folder' },
+      help: {
+        it: 'Crea o sostituisce file di testo nella cartella scelta. Prima di ogni scrittura ti chiede il permesso.',
+        en: 'Creates or replaces text files in the chosen folder. It asks your permission before each write.',
+      },
+      kind: 'boolean',
+      default: false,
+    },
+    {
+      id: 'folder',
+      label: { it: 'Cartella di lavoro', en: 'Working folder' },
+      help: {
+        it: "L'unica cartella che l'agente può toccare. Si sceglie con la finestra di sistema.",
+        en: 'The only folder the agent can touch. It is chosen with the system window.',
+      },
+      kind: 'folder',
+      requiredWhen: ['readFiles', 'writeFiles'],
+    },
+    {
+      id: 'web',
+      label: { it: 'Può leggere pagine web', en: 'Can read web pages' },
+      help: {
+        it: 'Scarica il testo di pagine pubbliche. Non può raggiungere questo computer né la rete locale.',
+        en: 'Downloads the text of public pages. It cannot reach this computer or the local network.',
+      },
+      kind: 'boolean',
+      default: false,
+    },
+    {
+      id: 'sourcesTitle',
+      label: { it: 'Titolo dell’elenco delle pagine lette', en: 'Title of the list of pages read' },
+      help: {
+        it: 'Se scrivi un titolo, per esempio "Fonti:", Arnia aggiunge in fondo alla risposta gli indirizzi delle pagine web lette davvero. L’elenco non lo scrive il modello. Vuoto: nessun elenco.',
+        en: 'If you write a title, for example "Sources:", Arnia adds at the end of the answer the addresses of the web pages actually read. The list is not written by the model. Empty: no list.',
+      },
+      kind: 'text',
+      advanced: true,
+    },
+    {
+      id: 'servers',
+      label: { it: 'Server MCP', en: 'MCP servers' },
+      help: {
+        it: "L'agente può usare gli strumenti dei server scelti. I server si aggiungono con il comando Server MCP, nel menu Agente; lì si decide anche quali strumenti chiedono il permesso.",
+        en: 'The agent can use the tools of the chosen servers. Servers are added with the MCP servers command, in the Agent menu; there you also decide which tools ask for permission.',
+      },
+      kind: 'servers',
+    },
+    {
+      id: 'confirmWrites',
+      label: { it: 'Scrittura dei file', en: 'Writing files' },
+      help: {
+        it: 'Se chiedere il permesso prima di ogni scrittura.',
+        en: 'Whether to ask permission before each write.',
+      },
+      kind: 'select',
+      advanced: true,
+      default: 'ask',
+      options: [
+        { value: 'ask', label: { it: 'Chiedi ogni volta', en: 'Ask every time' } },
+        { value: 'always', label: { it: 'Scrivi senza chiedere', en: 'Write without asking' } },
+      ],
+    },
+    {
+      id: 'maxTurns',
+      label: { it: 'Numero massimo di giri', en: 'Maximum number of turns' },
+      help: {
+        it: "Quante volte l'agente può interrogare il modello prima di fermarsi.",
+        en: 'How many times the agent can query the model before stopping.',
+      },
+      kind: 'number',
+      advanced: true,
+      default: 8,
+    },
+    ...advancedModelFields(model),
+  ],
+  permissions: ['network', 'secrets', 'files.read', 'files.write'],
+  sideEffects: true,
+  dataMayLeaveDevice: true,
+  summarize: (c, lang) =>
+    [
+      str(c.model),
+      ...Object.keys(TOOL_WORDS)
+        .filter((key) => c[key] === true)
+        .map((key) => TOOL_WORDS[key][lang]),
+    ]
+      .filter(Boolean)
+      .join(', '),
+}
+
+const knowledge: ModuleDefinition = {
+  type: 'knowledge',
+  version: 1,
+  category: 'tool',
+  label: { it: 'Conoscenza', en: 'Knowledge' },
+  description: {
+    it: 'Cerca nei documenti di una cartella i brani che riguardano la domanda e li passa a un Modello o a un Agente, di solito come istruzioni. Legge solo file di testo.',
+    en: 'Searches the documents of a folder for the passages about the question and passes them to a Model or an Agent, usually as instructions. It reads text files only.',
+  },
+  inputs: [{ id: 'query', label: { it: 'Domanda', en: 'Question' }, type: 'text', required: true }],
+  outputs: [{ id: 'text', label: { it: 'Brani', en: 'Passages' }, type: 'text' }],
+  fields: [
+    {
+      id: 'folder',
+      label: { it: 'Cartella dei documenti', en: 'Folder of the documents' },
+      help: {
+        it: 'La cartella da cui leggere, comprese le sue sottocartelle. Si sceglie con la finestra di sistema. Conta solo il testo: file di testo, Markdown, CSV, pagine HTML. I file più grandi di 1 MB vengono saltati.',
+        en: 'The folder to read from, including its subfolders. It is chosen with the system window. Only text counts: text files, Markdown, CSV, HTML pages. Files larger than 1 MB are skipped.',
+      },
+      kind: 'folder',
+      required: true,
+    },
+    {
+      id: 'mode',
+      label: { it: 'Che cosa passare', en: 'What to pass on' },
+      help: {
+        it: 'Con pochi documenti brevi conviene passarli tutti; con molti, solo i brani che riguardano la domanda.',
+        en: 'With a few short documents it is better to pass them all; with many, only the passages about the question.',
+      },
+      kind: 'select',
+      default: 'search',
+      options: [
+        { value: 'search', label: { it: 'Solo i brani che riguardano la domanda', en: 'Only the passages about the question' } },
+        { value: 'all', label: { it: 'Tutti i documenti, finché ci stanno', en: 'All the documents, as long as they fit' } },
+      ],
+    },
+    {
+      id: 'maxChars',
+      label: { it: 'Quanto testo passare al massimo, in caratteri', en: 'How much text to pass at most, in characters' },
+      help: {
+        it: 'I modelli piccoli sul computer reggono poco testo: 6000 caratteri sono circa due pagine. Se il testo utile è di più, il Registro lo dice.',
+        en: 'Small models on this computer take little text: 6000 characters are about two pages. If there is more useful text, the Log says so.',
+      },
+      kind: 'number',
+      advanced: true,
+      default: 6000,
+    },
+  ],
+  permissions: ['files.read'],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+  summarize: (c) => short(str(c.folder)),
+}
+
+const output: ModuleDefinition = {
+  type: 'output',
+  version: 1,
+  category: 'output',
+  label: { it: 'Uscita', en: 'Output' },
+  description: {
+    it: "Mostra il risultato alla persona che ha avviato l'agente.",
+    en: 'Shows the result to the person who started the agent.',
+  },
+  inputs: [{ id: 'text', label: { it: 'Testo', en: 'Text' }, type: 'text', required: true }],
+  outputs: [],
+  fields: [
+    {
+      id: 'format',
+      label: { it: 'Formato', en: 'Format' },
+      help: { it: 'Come presentare il testo.', en: 'How to present the text.' },
+      kind: 'select',
+      advanced: true,
+      default: 'plain',
+      options: [
+        { value: 'plain', label: { it: 'Testo semplice', en: 'Plain text' } },
+        { value: 'markdown', label: { it: 'Testo formattato', en: 'Formatted text' } },
+      ],
+    },
+  ],
+  permissions: [],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+  summarize: () => '',
+}
+
+const textIn: PortDef = { id: 'text', label: { it: 'Testo', en: 'Text' }, type: 'text', required: true }
+const noEffects: Pick<ModuleDefinition, 'permissions' | 'sideEffects' | 'dataMayLeaveDevice'> = {
+  permissions: [],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+}
+
+/** Le parole di un campo "parola, altra parola": minuscole, senza spazi attorno. */
+export function words(value: unknown): string[] {
+  return str(value)
+    .split(',')
+    .map((word) => word.trim().toLowerCase())
+    .filter(Boolean)
+}
+
+const TESTS: { value: string; label: Localized }[] = [
+  { value: 'contains', label: { it: 'contiene', en: 'contains' } },
+  { value: 'notContains', label: { it: 'non contiene', en: 'does not contain' } },
+  { value: 'equals', label: { it: 'è uguale a', en: 'is equal to' } },
+  { value: 'startsWith', label: { it: 'comincia con', en: 'starts with' } },
+  { value: 'empty', label: { it: 'è vuoto', en: 'is empty' } },
+  { value: 'notEmpty', label: { it: 'non è vuoto', en: 'is not empty' } },
+]
+
+/** Il risultato della prova di un modulo Condizione. Maiuscole e spazi attorno non contano. */
+export function conditionHolds(config: Record<string, unknown>, text: string): boolean {
+  const subject = text.trim().toLowerCase()
+  const list = words(config.value)
+  switch (config.test) {
+    case 'notContains':
+      return !list.some((word) => subject.includes(word))
+    case 'equals':
+      return list.some((word) => subject === word)
+    case 'startsWith':
+      return list.some((word) => subject.startsWith(word))
+    case 'empty':
+      return subject === ''
+    case 'notEmpty':
+      return subject !== ''
+    default:
+      return list.some((word) => subject.includes(word))
+  }
+}
+
+const condition: ModuleDefinition = {
+  type: 'condition',
+  version: 1,
+  category: 'control',
+  label: { it: 'Condizione', en: 'Condition' },
+  description: {
+    it: 'Guarda il testo che riceve e lo manda su una di due strade: "Se sì" oppure "Se no". I moduli sulla strada non scelta non vengono eseguiti.',
+    en: 'Looks at the text it receives and sends it down one of two paths: "If yes" or "If no". The modules on the path not chosen are not run.',
+  },
+  inputs: [textIn],
+  outputs: [
+    { id: 'yes', label: { it: 'Se sì', en: 'If yes' }, type: 'text' },
+    { id: 'no', label: { it: 'Se no', en: 'If no' }, type: 'text' },
+  ],
+  fields: [
+    {
+      id: 'test',
+      label: { it: 'Il testo', en: 'The text' },
+      help: { it: 'La prova da fare sul testo ricevuto.', en: 'The test to make on the received text.' },
+      kind: 'select',
+      required: true,
+      default: 'contains',
+      options: TESTS,
+    },
+    {
+      id: 'value',
+      label: { it: 'Parole', en: 'Words' },
+      help: {
+        it: 'Una parola o una frase. Più alternative si separano con una virgola: ne basta una. Le maiuscole non contano.',
+        en: 'A word or a phrase. Separate alternatives with a comma: one is enough. Case is ignored.',
+      },
+      kind: 'text',
+      requiredUnless: { field: 'test', values: ['empty', 'notEmpty'] },
+    },
+  ],
+  ...noEffects,
+  summarize: (c, lang) => {
+    const test = TESTS.find((x) => x.value === c.test)?.label[lang] ?? ''
+    return [test, c.test === 'empty' || c.test === 'notEmpty' ? '' : short(str(c.value), 40)].filter(Boolean).join(' ')
+  },
+}
+
+/** L'uscita scelta da un modulo Smista per questo testo. */
+export function routeOf(config: Record<string, unknown>, text: string): 'first' | 'second' | 'other' {
+  const subject = text.toLowerCase()
+  if (words(config.first).some((word) => subject.includes(word))) return 'first'
+  if (words(config.second).some((word) => subject.includes(word))) return 'second'
+  return 'other'
+}
+
+const router: ModuleDefinition = {
+  type: 'router',
+  version: 1,
+  category: 'control',
+  label: { it: 'Smista', en: 'Route' },
+  description: {
+    it: 'Manda il testo su una di tre strade secondo le parole che contiene. Utile dopo un modello a cui hai chiesto di rispondere con una categoria.',
+    en: 'Sends the text down one of three paths according to the words it contains. Useful after a model you asked to answer with a category.',
+  },
+  inputs: [textIn],
+  outputs: [
+    { id: 'first', label: { it: 'Prima strada', en: 'First path' }, type: 'text' },
+    { id: 'second', label: { it: 'Seconda strada', en: 'Second path' }, type: 'text' },
+    { id: 'other', label: { it: 'Altrimenti', en: 'Otherwise' }, type: 'text' },
+  ],
+  fields: [
+    {
+      id: 'first',
+      label: { it: 'Parole della prima strada', en: 'Words of the first path' },
+      help: {
+        it: 'Se il testo contiene una di queste parole va sulla prima strada. Più parole si separano con una virgola.',
+        en: 'If the text contains one of these words it takes the first path. Separate several words with a comma.',
+      },
+      kind: 'text',
+      required: true,
+    },
+    {
+      id: 'second',
+      label: { it: 'Parole della seconda strada', en: 'Words of the second path' },
+      help: {
+        it: 'Guardate solo se la prima strada non vale. Lascia vuoto se bastano due strade: prima e Altrimenti.',
+        en: 'Checked only if the first path does not apply. Leave empty if two paths are enough: first and Otherwise.',
+      },
+      kind: 'text',
+    },
+  ],
+  ...noEffects,
+  summarize: (c) => [short(str(c.first), 30), short(str(c.second), 30)].filter(Boolean).join(' / '),
+}
+
+export const SEPARATORS: Record<string, string> = { paragraph: '\n\n', line: '\n', space: ' ' }
+
+const merge: ModuleDefinition = {
+  type: 'merge',
+  version: 1,
+  category: 'control',
+  label: { it: 'Unisci', en: 'Merge' },
+  description: {
+    it: 'Riceve testi da più moduli e li unisce in uno solo. Riunisce anche le strade di una Condizione: passa ciò che arriva dalla strada scelta.',
+    en: 'Receives texts from several modules and joins them into one. It also rejoins the paths of a Condition: it passes on what arrives from the chosen path.',
+  },
+  inputs: [{ id: 'texts', label: { it: 'Testi', en: 'Texts' }, type: 'text', required: true, multiple: true }],
+  outputs: [{ id: 'text', label: { it: 'Testo unito', en: 'Joined text' }, type: 'text' }],
+  fields: [
+    {
+      id: 'separator',
+      label: { it: 'Tra un testo e l’altro', en: 'Between one text and the next' },
+      help: { it: 'Che cosa mettere tra i testi uniti.', en: 'What to put between the joined texts.' },
+      kind: 'select',
+      default: 'paragraph',
+      options: [
+        { value: 'paragraph', label: { it: 'Una riga vuota', en: 'An empty line' } },
+        { value: 'line', label: { it: 'A capo', en: 'A new line' } },
+        { value: 'space', label: { it: 'Uno spazio', en: 'A space' } },
+      ],
+    },
+  ],
+  ...noEffects,
+  summarize: () => '',
+}
+
+const transform: ModuleDefinition = {
+  type: 'transform',
+  version: 1,
+  category: 'control',
+  label: { it: 'Trasforma', en: 'Transform' },
+  description: {
+    it: 'Compone un testo nuovo dai testi che riceve, senza usare un modello. Nel testo, {{primo}}, {{secondo}} e {{terzo}} sono i testi ricevuti.',
+    en: 'Composes a new text from the texts it receives, without using a model. In the text, {{first}}, {{second}} and {{third}} are the texts received.',
+  },
+  inputs: [
+    { id: 'first', label: { it: 'Primo testo', en: 'First text' }, type: 'text', required: true },
+    { id: 'second', label: { it: 'Secondo testo', en: 'Second text' }, type: 'text' },
+    { id: 'third', label: { it: 'Terzo testo', en: 'Third text' }, type: 'text' },
+  ],
+  outputs: [{ id: 'text', label: { it: 'Testo composto', en: 'Composed text' }, type: 'text' }],
+  fields: [
+    {
+      id: 'template',
+      label: { it: 'Testo da comporre', en: 'Text to compose' },
+      help: {
+        it: 'Scrivi il testo e metti {{primo}}, {{secondo}} o {{terzo}} dove vanno i testi ricevuti. Per un solo campo della risposta a campi di un Modello scrivi {{primo.nomedelcampo}}. Valgono anche le variabili del progetto, come {{nome}}.',
+        en: 'Write the text and put {{first}}, {{second}} or {{third}} where the texts received go. For a single field of a Model’s answer with fields write {{first.fieldname}}. Project variables, such as {{name}}, work too.',
+      },
+      kind: 'multiline',
+      required: true,
+    },
+  ],
+  ...noEffects,
+  summarize: (c) => short(str(c.template)),
+}
+
+const approval: ModuleDefinition = {
+  type: 'approval',
+  version: 1,
+  category: 'control',
+  label: { it: 'Approvazione umana', en: 'Human approval' },
+  description: {
+    it: 'Ferma il progetto e mostra il testo a una persona, che può approvarlo, correggerlo o rifiutarlo. Il testo prosegue sulla strada "Approvato" oppure "Rifiutato".',
+    en: 'Pauses the project and shows the text to a person, who can approve it, correct it or reject it. The text goes on down the "Approved" or the "Rejected" path.',
+  },
+  inputs: [textIn],
+  outputs: [
+    { id: 'approved', label: { it: 'Approvato', en: 'Approved' }, type: 'text' },
+    { id: 'rejected', label: { it: 'Rifiutato', en: 'Rejected' }, type: 'text' },
+  ],
+  fields: [
+    {
+      id: 'message',
+      label: { it: 'Che cosa chiedere', en: 'What to ask' },
+      help: {
+        it: 'La frase mostrata sopra il testo da controllare. Se la lasci vuota, Arnia chiede soltanto di controllare il testo.',
+        en: 'The sentence shown above the text to check. If you leave it empty, Arnia just asks to check the text.',
+      },
+      kind: 'text',
+    },
+    {
+      id: 'allowEdit',
+      label: { it: 'Si può correggere il testo prima di approvarlo', en: 'The text can be corrected before approving it' },
+      help: {
+        it: 'Se attivo, sulla strada "Approvato" prosegue il testo corretto dalla persona.',
+        en: 'If on, the text corrected by the person goes on down the "Approved" path.',
+      },
+      kind: 'boolean',
+      default: true,
+    },
+    {
+      id: 'notify',
+      label: { it: 'Avvisa con una notifica di sistema', en: 'Alert with a system notification' },
+      help: {
+        it: 'Se la finestra di Arnia non è in primo piano, una notifica dice che il progetto aspetta te.',
+        en: 'If the Arnia window is not in front, a notification says the project is waiting for you.',
+      },
+      kind: 'boolean',
+      advanced: true,
+      default: true,
+    },
+  ],
+  ...noEffects,
+  summarize: (c) => short(str(c.message)),
+}
+
+const projectField: FieldDef = {
+  id: 'project',
+  label: { it: 'Progetto incluso', en: 'Included project' },
+  help: {
+    it: 'Un altro progetto di Arnia, scelto da file. Ne viene inclusa una copia: se poi cambi il file, sceglilo di nuovo.',
+    en: 'Another Arnia project, chosen from a file. A copy is included: if you later change the file, choose it again.',
+  },
+  kind: 'project',
+  required: true,
+}
+const subEffects: Pick<ModuleDefinition, 'permissions' | 'sideEffects' | 'dataMayLeaveDevice'> = {
+  permissions: ['network', 'secrets', 'files.read', 'files.write'],
+  sideEffects: true,
+  dataMayLeaveDevice: true,
+}
+const subName = (c: Record<string, unknown>): string => embedded(c)?.name ?? ''
+
+const subagent: ModuleDefinition = {
+  type: 'subagent',
+  version: 1,
+  category: 'control',
+  label: { it: 'Sotto-agente', en: 'Sub-agent' },
+  description: {
+    it: 'Usa un altro progetto come se fosse un solo modulo. I suoi moduli Ingresso diventano gli ingressi, i suoi moduli Uscita le uscite.',
+    en: 'Uses another project as if it were a single module. Its Input modules become the inputs, its Output modules the outputs.',
+  },
+  inputs: [],
+  outputs: [],
+  ports: (config) => {
+    const sub = embedded(config)
+    const port = (m: { id: string; name: string }): PortDef => ({ id: m.id, label: { it: m.name, en: m.name }, type: 'text' })
+    return {
+      inputs: (sub?.modules ?? []).filter((m) => m.type === 'input').map((m) => ({ ...port(m), required: true })),
+      outputs: (sub?.modules ?? []).filter((m) => m.type === 'output').map(port),
+    }
+  },
+  fields: [projectField],
+  ...subEffects,
+  summarize: subName,
+}
+
+export const SPLITS: Record<string, RegExp> = { line: /\r?\n/, paragraph: /\r?\n\s*\r?\n/, comma: /,/, semicolon: /;/ }
+
+/** Gli elementi di un elenco scritto come testo, senza spazi attorno e senza elementi vuoti. */
+export function itemsOf(config: Record<string, unknown>, text: string): string[] {
+  return text
+    .split(SPLITS[str(config.split)] ?? SPLITS.line)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+const loop: ModuleDefinition = {
+  type: 'loop',
+  version: 1,
+  category: 'control',
+  label: { it: 'Per ogni elemento', en: 'For each item' },
+  description: {
+    it: 'Riceve un elenco ed esegue il progetto incluso una volta per ogni elemento, uno dopo l’altro oppure insieme. Restituisce i risultati nello stesso ordine.',
+    en: 'Receives a list and runs the included project once for each item, one after the other or together. It returns the results in the same order.',
+  },
+  inputs: [{ id: 'text', label: { it: 'Elenco', en: 'List' }, type: 'text', required: true }],
+  outputs: [{ id: 'text', label: { it: 'Risultati', en: 'Results' }, type: 'text' }],
+  fields: [
+    {
+      ...projectField,
+      help: {
+        it: 'Il progetto da eseguire per ogni elemento: deve avere un solo modulo Ingresso, che riceve l’elemento, e almeno un modulo Uscita. Ne viene inclusa una copia.',
+        en: 'The project to run for each item: it must have a single Input module, which receives the item, and at least one Output module. A copy is included.',
+      },
+    },
+    {
+      id: 'split',
+      label: { it: 'Gli elementi sono separati da', en: 'The items are separated by' },
+      help: { it: 'Come riconoscere gli elementi nel testo ricevuto.', en: 'How to recognize the items in the received text.' },
+      kind: 'select',
+      default: 'line',
+      options: [
+        { value: 'line', label: { it: 'A capo', en: 'A new line' } },
+        { value: 'paragraph', label: { it: 'Una riga vuota', en: 'An empty line' } },
+        { value: 'comma', label: { it: 'Una virgola', en: 'A comma' } },
+        { value: 'semicolon', label: { it: 'Un punto e virgola', en: 'A semicolon' } },
+      ],
+    },
+    {
+      id: 'parallel',
+      label: { it: 'Esegui insieme, non uno dopo l’altro', en: 'Run together, not one after the other' },
+      help: {
+        it: 'Fino a tre elementi alla volta. Conviene con i servizi a chiave; con un modello sul computer di solito non accelera.',
+        en: 'Up to three items at a time. Worth it with key-based services; with a model on this computer it usually does not speed things up.',
+      },
+      kind: 'boolean',
+      default: false,
+    },
+    {
+      id: 'maxItems',
+      label: { it: 'Numero massimo di elementi', en: 'Maximum number of items' },
+      help: {
+        it: 'Se l’elenco ne ha di più, l’esecuzione si ferma prima di cominciare.',
+        en: 'If the list has more, the run stops before starting.',
+      },
+      kind: 'number',
+      advanced: true,
+      default: 20,
+    },
+  ],
+  ...subEffects,
+  summarize: subName,
+}
+
+/** L'uscita in più dei moduli che proseguono anche quando non riescono. */
+export const ERROR_PORT: PortDef = { id: 'error', label: { it: 'Se fallisce', en: 'If it fails' }, type: 'text' }
+
+const errorFields: FieldDef[] = [
+  {
+    id: 'retries',
+    label: { it: 'Quante volte riprovare se non riesce', en: 'How many times to retry if it fails' },
+    help: {
+      it: 'Da 0 a 5. Riprova solo dopo errori che possono passare da soli, come un servizio che non risponde o è troppo occupato; tra un tentativo e l’altro aspetta qualche secondo.',
+      en: 'From 0 to 5. It retries only after errors that may pass by themselves, such as a service that does not answer or is too busy; it waits a few seconds between attempts.',
+    },
+    kind: 'number',
+    advanced: true,
+    default: 0,
+  },
+  {
+    id: 'onError',
+    label: { it: 'Se alla fine non riesce', en: 'If in the end it fails' },
+    help: {
+      it: 'Con la strada "Se fallisce" il modulo ha un’uscita in più, che porta ciò che aveva ricevuto: collegala a un altro modulo, per esempio un secondo Modello.',
+      en: 'With the "If it fails" path the module has one more output, carrying what it had received: connect it to another module, for example a second Model.',
+    },
+    kind: 'select',
+    advanced: true,
+    default: 'stop',
+    options: [
+      { value: 'stop', label: { it: 'Ferma l’esecuzione e spiega', en: 'Stop the run and explain' } },
+      { value: 'fallback', label: { it: 'Prosegui sulla strada "Se fallisce"', en: 'Go on down the "If it fails" path' } },
+    ],
+  },
+]
+
+/** I tipi di modulo che possono non riuscire per cause esterne: per loro si sceglie che cosa fare. */
+export const FALLIBLE: ReadonlySet<string> = new Set(['model', 'agent', 'knowledge', 'subagent', 'loop'])
+
+/** Che cosa fare se il modulo non riesce, come scritto nella sua configurazione. */
+export function errorPolicy(config: Record<string, unknown>): { retries: number; fallback: boolean } {
+  const retries = typeof config.retries === 'number' && Number.isFinite(config.retries) ? Math.round(config.retries) : 0
+  return { retries: Math.max(0, Math.min(5, retries)), fallback: config.onError === 'fallback' }
+}
+
+const fallible = (def: ModuleDefinition): ModuleDefinition => ({
+  ...def,
+  fields: [...def.fields, ...errorFields],
+  ports: (config) => {
+    const base = def.ports?.(config) ?? { inputs: def.inputs, outputs: def.outputs }
+    return errorPolicy(config).fallback ? { inputs: base.inputs, outputs: [...base.outputs, ERROR_PORT] } : base
+  },
+})
+
+export const builtinModules: Registry = new Map(
+  [input, instructions, model, agent, knowledge, condition, router, merge, transform, approval, subagent, loop, output].map((d) => [
+    d.type,
+    FALLIBLE.has(d.type) ? fallible(d) : d,
+  ]),
+)

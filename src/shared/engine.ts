@@ -1,0 +1,698 @@
+// Motore di esecuzione: percorre i moduli nell'ordine del flusso e passa i dati
+// lungo i collegamenti. Non sa nulla di interfaccia né di rete: chiede tutto all'ospite.
+import { conditionHolds, embedded, errorPolicy, FALLIBLE, itemsOf, routeOf, SEPARATORS } from './modules'
+import { fieldNames, fieldPort, fill, parseStructured, pick, slotOf } from './variables'
+import type { KnowledgeRequest, KnowledgeResult, KnowledgeSummary } from './knowledge'
+import type { ChatMessage, ChatResult, ToolSpec } from './openai'
+import type { Project, ProjectModule } from './project'
+import { specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
+
+export type RunErrorCode =
+  | 'unknown-type'
+  | 'max-steps'
+  | 'timeout'
+  | 'cycle'
+  | 'module'
+  /** Il progetto incluso manca o non si legge. */
+  | 'sub-invalid'
+  /** Troppi progetti uno dentro l'altro. */
+  | 'nested'
+  | 'too-many-items'
+  /** Superato il limite di spesa del progetto. */
+  | 'max-cost'
+  /** Un Modello con campi della risposta non ha dato quei campi. */
+  | 'bad-structure'
+  /** Un modulo Trasforma chiede un campo che nel testo ricevuto non c'è. */
+  | 'missing-data'
+
+/** Quanti progetti possono stare uno dentro l'altro. */
+const MAX_DEPTH = 5
+/** Quanti elementi insieme, quando un ciclo lavora in parallelo. */
+const PARALLEL = 3
+
+export type RunEvent =
+  | { type: 'module-start'; moduleId: string }
+  | { type: 'module-end'; moduleId: string }
+  /** Che cosa ha ricevuto e prodotto un modulo: serve a seguire l'esecuzione passo per passo. */
+  /** `via`, qui e sotto: il modulo del progetto incluso a cui l'evento si riferisce. */
+  /** `edited`: in un'Approvazione umana, la persona ha corretto il testo prima di approvarlo. */
+  | { type: 'step'; moduleId: string; received: string[]; produced: string; route?: string; edited?: boolean; knowledge?: KnowledgeSummary; failure?: RunFailure; usage?: Usage; via?: string }
+  /** All'inizio di una ripresa: i moduli che non vengono rifatti. */
+  | { type: 'resumed'; kept: string[] }
+  /** Dopo ogni modulo riuscito: ciò che ha messo sulle sue uscite. Serve a riprendere senza rifarlo. */
+  | { type: 'values'; moduleId: string; values: Record<string, unknown> }
+  /** L'utilizzo dell'intera esecuzione, detto una volta prima dell'evento finale se un modello è stato interrogato. */
+  | { type: 'usage'; total: Usage; maxCostUsd: number | null }
+  /** Il modulo non è riuscito e riprova: `attempt` è il tentativo che sta per cominciare, `of` quanti ne può fare. */
+  | { type: 'retry'; moduleId: string; attempt: number; of: number; failure: RunFailure; via?: string }
+  /** Il modulo non è stato eseguito: sta su una strada che una Condizione o uno Smista non hanno scelto. */
+  | { type: 'skipped'; moduleId: string; via?: string }
+  /** Un agente sta per usare uno strumento. */
+  /** `server`: il nome del server MCP da cui viene lo strumento, se non è uno di quelli integrati. */
+  | { type: 'tool-start'; moduleId: string; name: string; server?: string; args: Record<string, unknown>; via?: string }
+  /** Lo strumento ha risposto; ok falso se ha dato un errore, che il modello riceve come testo. */
+  | { type: 'tool'; moduleId: string; name: string; server?: string; args: Record<string, unknown>; result: string; ok: boolean; via?: string }
+  | { type: 'delta'; moduleId: string; text: string }
+  | { type: 'output'; moduleId: string; text: string }
+  /** `attempts`: quanti tentativi sono stati fatti, se più di uno. */
+  | { type: 'error'; code: RunErrorCode; moduleId?: string; cause?: unknown; via?: string; attempts?: number }
+  | { type: 'done' }
+  | { type: 'stopped' }
+
+/** Quanto un modulo, o un'intera esecuzione, ha usato i modelli. */
+export interface Usage {
+  /** Richieste fatte ai modelli. */
+  calls: number
+  inputTokens: number
+  outputTokens: number
+  /** In dollari. null se per almeno una richiesta manca il prezzo. */
+  cost: number | null
+  /** Falso se almeno un servizio non ha detto i token usati: in quel caso sono stimati dalla lunghezza dei testi. */
+  measured: boolean
+}
+
+const NO_USAGE: Usage = { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0, measured: true }
+const sum = (a: Usage, b: Usage): Usage => ({
+  calls: a.calls + b.calls,
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+  cost: a.cost === null || b.cost === null ? null : a.cost + b.cost,
+  measured: a.measured && b.measured,
+})
+
+/** Perché un modulo non è riuscito: la stessa forma dell'evento di errore. */
+export type RunFailure = Extract<RunEvent, { type: 'error' }>
+
+/** Un errore già descritto, lanciato dentro l'esecuzione di un modulo. */
+class Failure {
+  constructor(public event: RunFailure) {}
+}
+
+/** Vero per gli errori che possono passare da soli: servizio che non risponde, troppo traffico, guasto del servizio. */
+export function retryable(failure: RunFailure): boolean {
+  // Un modello che non ha rispettato i campi può riuscirci al tentativo dopo.
+  if (failure.code === 'bad-structure') return true
+  if (failure.code !== 'module') return false
+  const cause = failure.cause as { code?: unknown; status?: unknown } | null | undefined
+  const status = typeof cause?.status === 'number' ? cause.status : undefined
+  if (status !== undefined) return status === 408 || status === 429 || status >= 500
+  const code = typeof cause?.code === 'string' ? cause.code : ''
+  return !['folder-not-approved', 'unknown-profile', 'server-missing', 'not-found', 'http'].includes(code)
+}
+
+export interface ModelCall {
+  profile: string
+  model: string
+  temperature?: number
+  messages: ChatMessage[]
+  tools?: ToolSpec[]
+  /** Chiede al servizio una risposta che sia un oggetto di dati. */
+  json?: boolean
+}
+
+export interface ToolRequest {
+  name: string
+  args: Record<string, unknown>
+  /** La cartella di lavoro dell'agente. */
+  folder: string
+  /** Per uno strumento di un server MCP: il codice del server. */
+  server?: string
+}
+
+/** Uno strumento offerto da un server MCP. */
+export interface ServerTool {
+  server: string
+  serverName: string
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+/** Ciò che un modulo Approvazione umana mostra alla persona. */
+export interface ReviewRequest {
+  message: string
+  text: string
+  allowEdit: boolean
+  /** Vero se conviene avvisare con una notifica di sistema. */
+  notify: boolean
+  /** Il modulo del progetto incluso che chiede, se la richiesta viene da lì. */
+  via?: string
+}
+
+export interface ReviewVerdict {
+  approved: boolean
+  /** Il testo come la persona l'ha lasciato. */
+  text: string
+}
+
+/** Ciò che i moduli Modello e Agente ricordano dei messaggi precedenti di una conversazione. */
+export interface RunMemory {
+  get(key: string): ChatMessage[] | undefined
+  set(key: string, messages: ChatMessage[]): void
+}
+
+/** Quanti messaggi precedenti ricorda ogni modulo: dieci scambi. */
+const MEMORY = 20
+
+export interface RunHost {
+  /** Chiede un testo alla persona. null significa che ha rinunciato. */
+  askInput(moduleId: string, question: string): Promise<string | null>
+  chat(call: ModelCall, onDelta: (text: string) => void, signal: AbortSignal): Promise<ChatResult>
+  emit(event: RunEvent): void
+  /** Mostra un testo alla persona perché lo approvi, lo corregga o lo rifiuti. null significa che ha fermato l'esecuzione. */
+  review?(moduleId: string, request: ReviewRequest, signal: AbortSignal): Promise<ReviewVerdict | null>
+  /** Cerca nei documenti di una cartella i brani per una domanda. Rifiuta se la cartella non si può leggere. */
+  knowledge?(moduleId: string, request: KnowledgeRequest, signal: AbortSignal): Promise<KnowledgeResult>
+  /** In una conversazione: i messaggi precedenti, modulo per modulo. Senza, ogni esecuzione parte da zero. */
+  memory?: RunMemory
+  /**
+   * Esegue uno strumento e ne restituisce il testo. Un errore normale torna al modello come testo;
+   * un errore con `fatal: true` ferma l'esecuzione.
+   */
+  callTool?(moduleId: string, request: ToolRequest, signal: AbortSignal): Promise<string>
+  /** Gli strumenti consentiti dei server MCP indicati. Rifiuta se un server manca o non si collega. */
+  serverTools?(servers: string[], signal: AbortSignal): Promise<ServerTool[]>
+  /** Quanto aspettare prima di riprovare, in millesimi di secondo: raddoppia a ogni tentativo. Se manca, un secondo. */
+  retryDelayMs?: number
+  /** Vero se il servizio è un programma su questo computer: le sue richieste non costano. */
+  local?(profile: string): boolean
+  /**
+   * Esecuzione passo per passo: chiamato prima di ogni modulo del progetto (non di quelli inclusi), con ciò che riceverà.
+   * false ferma l'esecuzione. L'attesa non consuma il tempo massimo.
+   */
+  pause?(moduleId: string, received: string[]): Promise<boolean>
+  /** Ripresa: i moduli da non rifare e i valori che avevano prodotto. */
+  resume?: { done: string[]; values: Record<string, unknown> }
+  /** Riceve l'utilizzo di ogni richiesta a un modello: lo usa il motore per contare anche i progetti inclusi. */
+  onUsage?(spent: Usage): void
+  /** La lingua delle frasi che il motore aggiunge alle istruzioni di un modello. Se manca, inglese. */
+  language?: 'it' | 'en'
+  /** Vero se per questo servizio conviene unire le istruzioni alla richiesta (modelli piccoli sul computer). */
+  joinsInstructions?(profile: string): boolean
+}
+
+export type RunOutcome = 'done' | 'stopped' | 'error'
+
+/** I moduli nell'ordine in cui vanno eseguiti, oppure null se il flusso torna su sé stesso. */
+export function executionOrder(project: Project): ProjectModule[] | null {
+  const waiting = new Map(project.modules.map((m) => [m.id, new Set<string>()]))
+  for (const c of project.connections) waiting.get(c.to.module)?.add(c.from.module)
+  const order: ProjectModule[] = []
+  const pending = [...project.modules]
+  while (pending.length > 0) {
+    const index = pending.findIndex((m) => waiting.get(m.id)!.size === 0)
+    if (index === -1) return null
+    const [next] = pending.splice(index, 1)
+    order.push(next)
+    for (const set of waiting.values()) set.delete(next.id)
+  }
+  return order
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : value == null ? '' : String(value))
+
+export async function runProject(project: Project, host: RunHost, outer?: AbortSignal, depth = 0): Promise<RunOutcome> {
+  const order = executionOrder(project)
+  if (!order) {
+    host.emit({ type: 'error', code: 'cycle' })
+    return 'error'
+  }
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  outer?.addEventListener('abort', stop)
+  let timedOut = false
+  const expire = () => {
+    timedOut = true
+    controller.abort()
+  }
+  // Il tempo massimo conta il lavoro del progetto, non l'attesa di una persona.
+  let budget = project.permissions.maxMinutes * 60_000
+  let since = Date.now()
+  let waiting = 0
+  let timer = setTimeout(expire, budget)
+  const human = async <T>(ask: () => Promise<T>): Promise<T> => {
+    if (waiting++ === 0) {
+      clearTimeout(timer)
+      budget -= Date.now() - since
+    }
+    try {
+      return await ask()
+    } finally {
+      if (--waiting === 0) {
+        since = Date.now()
+        timer = setTimeout(expire, Math.max(budget, 0))
+      }
+    }
+  }
+
+  const values = new Map<string, unknown>(Object.entries(host.resume?.values ?? {}))
+  const kept = new Set(host.resume?.done ?? [])
+  if (kept.size > 0) host.emit({ type: 'resumed', kept: order.filter((m) => kept.has(m.id)).map((m) => m.id) })
+  const input = (module: ProjectModule, port: string): unknown => {
+    return inputs(module, port)[0]
+  }
+  /** I valori arrivati a un ingresso, nell'ordine dei collegamenti. Le strade non scelte non portano nulla. */
+  const inputs = (module: ProjectModule, port: string): unknown[] =>
+    project.connections
+      .filter((x) => x.to.module === module.id && x.to.port === port && values.has(`${x.from.module}.${x.from.port}`))
+      .map((x) => values.get(`${x.from.module}.${x.from.port}`))
+  /** Vero se a un ingresso collegato non è arrivato nulla: il modulo sta su una strada non scelta. */
+  const starved = (module: ProjectModule): boolean => {
+    const ports = new Set(project.connections.filter((x) => x.to.module === module.id).map((x) => x.to.port))
+    return [...ports].some((port) => inputs(module, port).length === 0)
+  }
+  // Utilizzo dei modelli, modulo per modulo. I progetti inclusi lo riferiscono al modulo che li contiene.
+  const usage = new Map<string, Usage>()
+  const total = (): Usage => [...usage.values()].reduce(sum, NO_USAGE)
+  const spend = (moduleId: string, spent: Usage): void => {
+    usage.set(moduleId, sum(usage.get(moduleId) ?? NO_USAGE, spent))
+    host.onUsage?.(spent)
+    const max = project.permissions.maxCostUsd
+    // Il costo si conosce solo a richiesta finita: il limite ferma l'esecuzione dopo la richiesta che lo supera.
+    if (max !== null && (total().cost ?? 0) > max) throw new Failure({ type: 'error', code: 'max-cost', moduleId })
+  }
+  /** Interroga un modello per conto di un modulo e ne conta token e spesa. */
+  const ask = async (module: ProjectModule, call: ModelCall): Promise<ChatResult> => {
+    const result = await host.chat(call, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
+    if (controller.signal.aborted) return result
+    const inputTokens = result.usage?.inputTokens ?? Math.ceil(call.messages.reduce((n, m) => n + m.content.length, 0) / 4)
+    const outputTokens = result.usage?.outputTokens ?? Math.ceil(result.text.length / 4)
+    const price = (key: string) => (typeof module.config[key] === 'number' && (module.config[key] as number) >= 0 ? (module.config[key] as number) : undefined)
+    const [priceIn, priceOut] = [price('priceIn'), price('priceOut')]
+    const cost =
+      host.local?.(call.profile) === true
+        ? 0
+        : priceIn === undefined && priceOut === undefined
+          ? null
+          : (inputTokens * (priceIn ?? 0) + outputTokens * (priceOut ?? 0)) / 1_000_000
+    spend(module.id, { calls: 1, inputTokens, outputTokens, cost, measured: result.usage !== undefined })
+    return result
+  }
+  let reported = false
+  /** Prima dell'evento finale dice quanto è stato usato, se qualcosa è stato usato. */
+  const report = (): void => {
+    if (reported || total().calls === 0) return
+    reported = true
+    host.emit({ type: 'usage', total: total(), maxCostUsd: project.permissions.maxCostUsd })
+  }
+
+  const ended = (): RunOutcome => {
+    report()
+    if (timedOut) {
+      host.emit({ type: 'error', code: 'timeout' })
+      return 'error'
+    }
+    host.emit({ type: 'stopped' })
+    return 'stopped'
+  }
+
+  // Le variabili del progetto: {{nome}} nei testi dei moduli.
+  const variables = project.variables ?? {}
+  const withVariables = (value: unknown): string =>
+    fill(text(value), (ref) => (ref.path.length === 0 && Object.hasOwn(variables, ref.name) ? variables[ref.name] : undefined))
+
+  /** Le istruzioni arrivate a un modulo: più testi, per esempio istruzioni e brani di documenti, si uniscono. */
+  const guidance = (module: ProjectModule): string => inputs(module, 'instructions').map(text).filter(Boolean).join('\n\n')
+
+  // I primi messaggi per un modello: istruzioni separate, oppure unite alla richiesta
+  // quando il modulo lo chiede o il servizio è un modello piccolo sul computer.
+  const opening = (module: ProjectModule, system: string, prompt: string): ChatMessage[] => {
+    const how = module.config.instructionsAs
+    const joined = how === 'prompt' || (how !== 'system' && host.joinsInstructions?.(text(module.config.profile)) === true)
+    return system && joined
+      ? [{ role: 'user', content: `${system}\n\n${prompt}` }]
+      : [...(system ? [{ role: 'system' as const, content: system }] : []), { role: 'user', content: prompt }]
+  }
+
+  // In una conversazione i messaggi precedenti vanno prima della nuova richiesta.
+  const recall = (module: ProjectModule, fresh: ChatMessage[]): ChatMessage[] => {
+    const prior = host.memory?.get(module.id) ?? []
+    return prior.length > 0 ? [...fresh.slice(0, -1), ...prior, fresh[fresh.length - 1]] : fresh
+  }
+  const remember = (module: ProjectModule, prompt: string, answer: string): void => {
+    if (!host.memory) return
+    const prior = host.memory.get(module.id) ?? []
+    host.memory.set(module.id, [...prior, { role: 'user' as const, content: prompt }, { role: 'assistant' as const, content: answer }].slice(-MEMORY))
+  }
+
+  type ErrorEvent = Extract<RunEvent, { type: 'error' }>
+  // Esegue un progetto incluso. I suoi Ingressi ricevono ciò che `feed` restituisce; i suoi passi
+  // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
+  const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '') => {
+    const outputs = new Map<string, string>()
+    const state: { failure: ErrorEvent | null } = { failure: null }
+    const via = (event: { moduleId?: string; via?: string }): string =>
+      [prefix, sub.modules.find((m) => m.id === event.moduleId)?.name ?? event.moduleId, event.via].filter(Boolean).join(' › ')
+    const outcome = await runProject(
+      sub,
+      {
+        askInput: async (innerId) => feed(innerId),
+        chat: (call, onDelta, signal) => host.chat(call, onDelta, signal),
+        joinsInstructions: host.joinsInstructions ? (profile) => host.joinsInstructions!(profile) : undefined,
+        local: host.local ? (profile) => host.local!(profile) : undefined,
+        language: host.language,
+        // Ciò che spende un progetto incluso conta per il modulo che lo contiene, e per il limite di questo progetto.
+        onUsage: (spent) => spend(outerId, spent),
+        // Ogni modulo interno ha la sua memoria, distinta per modulo esterno e per elemento.
+        memory: host.memory && {
+          get: (key) => host.memory!.get(`${outerId}/${prefix}/${key}`),
+          set: (key, messages) => host.memory!.set(`${outerId}/${prefix}/${key}`, messages),
+        },
+        // Gli strumenti di un progetto incluso agiscono a nome del modulo esterno.
+        callTool: host.callTool ? (_innerId, request, signal) => host.callTool!(outerId, request, signal) : undefined,
+        serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
+        knowledge: host.knowledge ? (_innerId, request, signal) => host.knowledge!(outerId, request, signal) : undefined,
+        // Un'approvazione chiesta da un progetto incluso arriva alla stessa persona, a nome del modulo esterno.
+        review: host.review
+          ? (innerId, request, signal) =>
+              human(() => host.review!(outerId, { ...request, via: via({ moduleId: innerId, via: request.via }) }, signal))
+          : undefined,
+        emit: (event) => {
+          if (event.type === 'output') outputs.set(event.moduleId, event.text)
+          else if (event.type === 'error') state.failure = { ...event, moduleId: outerId, via: via(event) }
+          else if (event.type === 'delta') host.emit({ ...event, moduleId: outerId })
+          else if (event.type === 'step' || event.type === 'skipped' || event.type === 'tool-start' || event.type === 'tool' || event.type === 'retry') {
+            host.emit({ ...event, moduleId: outerId, via: via(event) })
+          }
+        },
+      },
+      controller.signal,
+      depth + 1,
+    )
+    return { outcome, outputs, failure: state.failure }
+  }
+
+  let steps = 0
+  try {
+    for (const module of order) {
+      if (controller.signal.aborted) return ended()
+      if (kept.has(module.id)) continue
+      if (starved(module)) {
+        host.emit({ type: 'skipped', moduleId: module.id })
+        continue
+      }
+      if (host.pause) {
+        const received = project.connections
+          .filter((x) => x.to.module === module.id && values.has(`${x.from.module}.${x.from.port}`))
+          .map((x) => text(values.get(`${x.from.module}.${x.from.port}`)))
+        const go = await human(() => host.pause!(module.id, received))
+        if (!go || controller.signal.aborted) return ended()
+      }
+      host.emit({ type: 'module-start', moduleId: module.id })
+      // Un modulo che non riesce può riprovare, proseguire sulla strada "Se fallisce", oppure fermare tutto.
+      const policy = FALLIBLE.has(module.type) ? errorPolicy(module.config) : { retries: 0, fallback: false }
+      for (let tries = 0; ; ) {
+      try {
+        if (module.type === 'input') {
+          const answer = await human(() => host.askInput(module.id, withVariables(module.config.question)))
+          if (answer === null || controller.signal.aborted) return ended()
+          values.set(`${module.id}.text`, answer)
+          host.emit({ type: 'step', moduleId: module.id, received: [], produced: answer })
+        } else if (module.type === 'instructions') {
+          values.set(`${module.id}.text`, withVariables(module.config.text))
+          host.emit({ type: 'step', moduleId: module.id, received: [], produced: withVariables(module.config.text) })
+        } else if (module.type === 'model') {
+          steps += 1
+          if (steps > project.permissions.maxSteps) {
+            throw new Failure({ type: 'error', code: 'max-steps', moduleId: module.id })
+          }
+          const asked = text(input(module, 'prompt'))
+          // Con i campi della risposta il modello deve dare un oggetto con quei campi, e solo quello.
+          const fields = fieldNames(module.config)
+          const shape =
+            fields.length === 0
+              ? ''
+              : host.language === 'it'
+                ? `Rispondi solo con un oggetto JSON che ha esattamente questi campi: ${fields.join(', ')}. Il valore di ogni campo è un testo. Non scrivere nulla fuori dall'oggetto.`
+                : `Answer only with a JSON object that has exactly these fields: ${fields.join(', ')}. The value of each field is a text. Write nothing outside the object.`
+          const fresh = opening(module, [guidance(module), shape].filter(Boolean).join('\n\n'), asked)
+          const messages = recall(module, fresh)
+          const temperature = typeof module.config.temperature === 'number' ? module.config.temperature : undefined
+          const result = await ask(module, {
+            profile: text(module.config.profile),
+            model: text(module.config.model),
+            temperature,
+            messages,
+            json: fields.length > 0 ? true : undefined,
+          })
+          if (controller.signal.aborted) return ended()
+          let answer = result.text
+          if (fields.length > 0) {
+            const data = parseStructured(result.text, fields)
+            if (!data) throw new Failure({ type: 'error', code: 'bad-structure', moduleId: module.id, cause: result.text })
+            answer = JSON.stringify(data, null, 2)
+            for (const name of fields) values.set(`${module.id}.${fieldPort(name)}`, data[name])
+          }
+          values.set(`${module.id}.text`, answer)
+          remember(module, asked, answer)
+          host.emit({ type: 'step', moduleId: module.id, received: fresh.map((m) => m.content), produced: answer, usage: usage.get(module.id) })
+        } else if (module.type === 'agent') {
+          const tools = toolsFor(module.config)
+          // Gli strumenti dei server MCP: al modello arrivano con un nome che dice anche il server.
+          const serverIds = Array.isArray(module.config.servers)
+            ? module.config.servers.filter((s): s is string => typeof s === 'string')
+            : []
+          const remote = new Map<string, ServerTool>()
+          if (serverIds.length > 0 && host.serverTools) {
+            const found = await host.serverTools(serverIds, controller.signal)
+            if (controller.signal.aborted) return ended()
+            for (const tool of found) {
+              const base = `${tool.server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60)
+              let alias = base
+              for (let n = 2; remote.has(alias) || toolDef(alias); n++) alias = `${base}_${n}`
+              remote.set(alias, tool)
+            }
+          }
+          const specs = [
+            ...tools.map(specOf),
+            ...[...remote].map(([name, tool]) => ({ name, description: tool.description, parameters: tool.parameters })),
+          ]
+          const own = guidance(module)
+          const prompt = text(input(module, 'prompt'))
+          const messages = recall(module, opening(module, specs.length > 0 ? [TOOL_RULES, own].filter(Boolean).join('\n\n') : own, prompt))
+          const temperature = typeof module.config.temperature === 'number' ? module.config.temperature : undefined
+          const maxTurns = typeof module.config.maxTurns === 'number' && module.config.maxTurns >= 1 ? module.config.maxTurns : 8
+          let answer: string | null = null
+          // Le pagine web lette davvero: servono per l'elenco delle fonti, che non si lascia scrivere al modello.
+          const pages: string[] = []
+          for (let turn = 0; turn < maxTurns && answer === null; turn++) {
+            steps += 1
+            if (steps > project.permissions.maxSteps) break
+            const result = await ask(module, {
+              profile: text(module.config.profile),
+              model: text(module.config.model),
+              temperature,
+              messages,
+              tools: specs.length > 0 ? specs : undefined,
+            })
+            if (controller.signal.aborted) return ended()
+            const calls = result.toolCalls ?? []
+            if (calls.length === 0) {
+              answer = result.text
+              break
+            }
+            messages.push({ role: 'assistant', content: result.text, toolCalls: calls })
+            for (const call of calls) {
+              let args: Record<string, unknown> = {}
+              let reply: string
+              let ok = false
+              let parsed = true
+              try {
+                const data: unknown = JSON.parse(call.arguments || '{}')
+                if (typeof data === 'object' && data !== null && !Array.isArray(data)) args = data as Record<string, unknown>
+                else parsed = false
+              } catch {
+                parsed = false
+              }
+              const far = remote.get(call.name)
+              const shown = far ? { name: far.name, server: far.serverName } : { name: call.name }
+              if (!far && !tools.some((tool) => tool.name === call.name)) {
+                reply = `Error: the tool "${call.name}" is not available.`
+              } else if (!parsed) {
+                reply = 'Error: the arguments are not a valid JSON object.'
+              } else if (!host.callTool) {
+                reply = 'Error: tools cannot be used here.'
+              } else {
+                host.emit({ type: 'tool-start', moduleId: module.id, ...shown, args })
+                try {
+                  reply = await host.callTool(
+                    module.id,
+                    far ? { name: far.name, args, folder: '', server: far.server } : { name: call.name, args, folder: text(module.config.folder) },
+                    controller.signal,
+                  )
+                  ok = true
+                  if (!far && call.name === 'fetch_url' && typeof args.url === 'string' && !pages.includes(args.url)) pages.push(args.url)
+                } catch (cause) {
+                  if (controller.signal.aborted) return ended()
+                  if ((cause as { fatal?: unknown } | null)?.fatal === true) throw cause
+                  reply = `Error: ${(cause as { message?: unknown } | null)?.message ?? String(cause)}`
+                }
+                if (controller.signal.aborted) return ended()
+              }
+              host.emit({ type: 'tool', moduleId: module.id, ...shown, args, result: reply, ok })
+              messages.push({ role: 'tool', content: reply, toolCallId: call.id })
+            }
+          }
+          if (answer === null) {
+            throw new Failure({ type: 'error', code: 'max-steps', moduleId: module.id })
+          }
+          const sourcesTitle = text(module.config.sourcesTitle).trim()
+          if (sourcesTitle && pages.length > 0) answer = `${answer.trim()}\n\n${sourcesTitle}\n${pages.map((url) => `- ${url}`).join('\n')}`
+          values.set(`${module.id}.text`, answer)
+          remember(module, prompt, answer)
+          host.emit({ type: 'step', moduleId: module.id, received: [prompt], produced: answer, usage: usage.get(module.id) })
+        } else if (module.type === 'condition' || module.type === 'router') {
+          const received = text(input(module, 'text'))
+          const route = module.type === 'condition' ? (conditionHolds(module.config, received) ? 'yes' : 'no') : routeOf(module.config, received)
+          values.set(`${module.id}.${route}`, received)
+          host.emit({ type: 'step', moduleId: module.id, received: [received], produced: '', route })
+        } else if (module.type === 'knowledge') {
+          const query = text(input(module, 'query'))
+          if (!host.knowledge) throw new Error('Documents cannot be read here.')
+          const mode = module.config.mode === 'all' ? 'all' : 'search'
+          const maxChars = typeof module.config.maxChars === 'number' && module.config.maxChars >= 200 ? module.config.maxChars : 6000
+          const { text: found, ...counts } = await host.knowledge(module.id, { folder: text(module.config.folder), query, mode, maxChars }, controller.signal)
+          if (controller.signal.aborted) return ended()
+          values.set(`${module.id}.text`, found)
+          host.emit({ type: 'step', moduleId: module.id, received: [query], produced: found, knowledge: { ...counts, mode, maxChars } })
+        } else if (module.type === 'approval') {
+          const received = text(input(module, 'text'))
+          if (!host.review) throw new Error('No one can approve here.')
+          const allowEdit = module.config.allowEdit !== false
+          const verdict = await human(() =>
+            host.review!(
+              module.id,
+              { message: withVariables(module.config.message), text: received, allowEdit, notify: module.config.notify !== false },
+              controller.signal,
+            ),
+          )
+          if (verdict === null || controller.signal.aborted) return ended()
+          // Sulla strada "Rifiutato" va il testo com'era; su "Approvato" quello corretto, se correggere è permesso.
+          const passed = verdict.approved && allowEdit ? verdict.text : received
+          const route = verdict.approved ? 'approved' : 'rejected'
+          values.set(`${module.id}.${route}`, passed)
+          const edited = passed !== received
+          host.emit({ type: 'step', moduleId: module.id, received: [received], produced: edited ? passed : '', route, edited })
+        } else if (module.type === 'transform') {
+          const got = { first: text(input(module, 'first')), second: text(input(module, 'second')), third: text(input(module, 'third')) }
+          const missing: string[] = []
+          const composed = fill(text(module.config.template), (ref) => {
+            const slot = slotOf(ref.name)
+            if (!slot) return ref.path.length === 0 && Object.hasOwn(variables, ref.name) ? variables[ref.name] : undefined
+            if (ref.path.length === 0) return got[slot]
+            const value = pick(got[slot], ref.path)
+            if (value === undefined) missing.push(ref.raw)
+            return value ?? ''
+          })
+          if (missing.length > 0) throw new Failure({ type: 'error', code: 'missing-data', moduleId: module.id, cause: missing.join(', ') })
+          values.set(`${module.id}.text`, composed)
+          host.emit({ type: 'step', moduleId: module.id, received: Object.values(got).filter(Boolean), produced: composed })
+        } else if (module.type === 'merge') {
+          const received = inputs(module, 'texts').map(text)
+          const joined = received.join(SEPARATORS[text(module.config.separator)] ?? SEPARATORS.paragraph)
+          values.set(`${module.id}.text`, joined)
+          host.emit({ type: 'step', moduleId: module.id, received, produced: joined })
+        } else if (module.type === 'subagent' || module.type === 'loop') {
+          const sub = embedded(module.config)
+          if (!sub || depth >= MAX_DEPTH) {
+            throw new Failure({ type: 'error', code: sub ? 'nested' : 'sub-invalid', moduleId: module.id })
+          }
+          if (module.type === 'subagent') {
+            const received = sub.modules.filter((m) => m.type === 'input').map((m) => text(input(module, m.id)))
+            const inner = await runInner(sub, module.id, (innerId) => text(input(module, innerId)))
+            if (inner.outcome === 'stopped' || controller.signal.aborted) return ended()
+            if (inner.outcome === 'error') {
+              throw new Failure(inner.failure ?? { type: 'error', code: 'module', moduleId: module.id })
+            }
+            // Solo le Uscite raggiunte producono un valore: le altre lasciano ferma la loro strada.
+            for (const [outputId, value] of inner.outputs) values.set(`${module.id}.${outputId}`, value)
+            host.emit({ type: 'step', moduleId: module.id, received, produced: [...inner.outputs.values()].join('\n\n'), usage: usage.get(module.id) })
+          } else {
+            const list = text(input(module, 'text'))
+            const items = itemsOf(module.config, list)
+            const maxItems = typeof module.config.maxItems === 'number' && module.config.maxItems >= 1 ? module.config.maxItems : 20
+            if (items.length > maxItems) {
+              throw new Failure({ type: 'error', code: 'too-many-items', moduleId: module.id })
+            }
+            const results: Awaited<ReturnType<typeof runInner>>[] = []
+            const one = async (index: number) => {
+              results[index] = await runInner(sub, module.id, () => items[index], String(index + 1))
+            }
+            if (module.config.parallel === true) {
+              let next = 0
+              const worker = async () => {
+                while (next < items.length && !controller.signal.aborted) await one(next++)
+              }
+              await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, worker))
+            } else {
+              for (let index = 0; index < items.length; index++) {
+                await one(index)
+                if (results[index].outcome !== 'done') break
+              }
+            }
+            const done = results.filter(Boolean)
+            if (controller.signal.aborted || done.some((r) => r.outcome === 'stopped')) return ended()
+            const failed = done.find((r) => r.outcome === 'error')
+            if (failed) {
+              throw new Failure(failed.failure ?? { type: 'error', code: 'module', moduleId: module.id })
+            }
+            // Di ogni elemento si tiene il testo dell'ultima Uscita raggiunta.
+            const joined = done.map((r) => [...r.outputs.values()].at(-1) ?? '').join('\n\n')
+            values.set(`${module.id}.text`, joined)
+            host.emit({ type: 'step', moduleId: module.id, received: [list], produced: joined, usage: usage.get(module.id) })
+          }
+        } else if (module.type === 'output') {
+          host.emit({ type: 'step', moduleId: module.id, received: [text(input(module, 'text'))], produced: '' })
+          host.emit({ type: 'output', moduleId: module.id, text: text(input(module, 'text')) })
+        } else {
+          report()
+          host.emit({ type: 'error', code: 'unknown-type', moduleId: module.id })
+          return 'error'
+        }
+        break
+      } catch (cause) {
+        if (controller.signal.aborted) return ended()
+        const failure: RunFailure = cause instanceof Failure ? cause.event : { type: 'error', code: 'module', moduleId: module.id, cause }
+        if (tries < policy.retries && retryable(failure)) {
+          tries += 1
+          host.emit({ type: 'retry', moduleId: module.id, attempt: tries + 1, of: policy.retries + 1, failure })
+          // Aspetta un po' di più a ogni tentativo; l'attesa finisce subito se l'esecuzione viene fermata.
+          await new Promise<void>((resolve) => {
+            const wake = () => {
+              clearTimeout(pause)
+              controller.signal.removeEventListener('abort', wake)
+              resolve()
+            }
+            const pause = setTimeout(wake, (host.retryDelayMs ?? 1000) * 2 ** (tries - 1))
+            controller.signal.addEventListener('abort', wake)
+          })
+          if (controller.signal.aborted) return ended()
+          continue
+        }
+        const told = tries > 0 ? { ...failure, attempts: tries + 1 } : failure
+        // Il limite di spesa ferma sempre: non c'è strada alternativa che tenga.
+        if (policy.fallback && failure.code !== 'max-cost') {
+          // Sulla strada "Se fallisce" va ciò che il modulo aveva ricevuto, così un altro modulo può occuparsene.
+          const port = { model: 'prompt', agent: 'prompt', knowledge: 'query', loop: 'text' }[module.type]
+          const first = project.connections.find((x) => x.to.module === module.id)?.to.port
+          const received = text(input(module, port ?? first ?? ''))
+          values.set(`${module.id}.error`, received)
+          host.emit({ type: 'step', moduleId: module.id, received: [received], produced: '', route: 'error', failure: told, usage: usage.get(module.id) })
+          break
+        }
+        report()
+        host.emit(told)
+        return 'error'
+      }
+      }
+      host.emit({ type: 'values', moduleId: module.id, values: Object.fromEntries([...values].filter(([key]) => key.startsWith(`${module.id}.`))) })
+      host.emit({ type: 'module-end', moduleId: module.id })
+    }
+    report()
+    host.emit({ type: 'done' })
+    return 'done'
+  } finally {
+    clearTimeout(timer)
+    outer?.removeEventListener('abort', stop)
+  }
+}

@@ -1,0 +1,250 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import axe from 'axe-core'
+import { App } from '../src/renderer/src/App'
+import type { Project } from '../src/shared/project'
+
+const zoneOf = (el: Element | null) => el?.closest('section')?.querySelector('h2')?.textContent
+const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const labels = () => screen.queryAllByRole('treeitem').map((i) => i.getAttribute('aria-label'))
+const focused = () => document.activeElement?.getAttribute('aria-label')
+const ADD = '{Control>}{Shift>}a{/Shift}{/Control}'
+const empty: Project = {
+  format: 'arnia.project',
+  version: 1,
+  id: 'nuovo',
+  name: 'Nuovo agente',
+  description: '',
+  modules: [],
+  connections: [],
+  permissions: { folders: [], tools: [], maxSteps: 20, maxCostUsd: null, maxMinutes: 10 },
+}
+const checkAxe = async (container: Element) => {
+  const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
+  expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([])
+}
+
+describe('zone e navigazione', () => {
+  it('ha sei zone con nome', () => {
+    render(<App lang="it" />)
+    expect(screen.getAllByRole('region')).toHaveLength(6)
+    for (const name of ['Libreria moduli', 'Struttura', 'Proprietà', 'Problemi', 'Registro', 'Diagramma']) {
+      expect(screen.getByRole('region', { name })).toBeTruthy()
+    }
+  })
+
+  it('F6 e Maiusc+F6 girano tra le zone e lo annunciano', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const visited: (string | null | undefined)[] = []
+    for (let i = 0; i < 7; i++) {
+      await user.keyboard('{F6}')
+      visited.push(zoneOf(document.activeElement))
+    }
+    expect(visited).toEqual(['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Libreria moduli', 'Struttura', 'Proprietà'])
+    expect(status()).toBe('Zona Proprietà')
+    await user.keyboard('{Shift>}{F6}{/Shift}')
+    expect(zoneOf(document.activeElement)).toBe('Struttura')
+  })
+
+  it("l'albero si percorre con le frecce e dice dove va il flusso", async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const tree = screen.getByRole('tree', { name: 'Struttura di Assistente' })
+    const items = within(tree).getAllByRole('treeitem')
+    expect(labels()).toEqual([
+      'Domanda. Ingresso. Invia a: Modello',
+      'Modello. Invia a: Risposta',
+      'Risposta. Uscita. Fine del flusso',
+      'Istruzioni. Invia a: Modello',
+      'Rimando a Modello',
+    ])
+    items[0].focus()
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(items[1])
+    expect(screen.getByRole('form', { name: 'Proprietà di Modello' })).toBeTruthy()
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(items[2])
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(document.activeElement).toBe(items[0])
+    await user.keyboard('{End}')
+    expect(document.activeElement).toBe(items[4])
+    expect(within(tree).getAllByRole('treeitem').filter((i) => i.tabIndex === 0)).toHaveLength(1)
+  })
+
+  it('non ha violazioni rilevabili in automatico, nemmeno con una finestra aperta', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<App lang="it" />)
+    await checkAxe(container)
+    screen.getAllByRole('treeitem')[1].focus()
+    await user.keyboard('{Control>}g{/Control}')
+    expect(screen.getByRole('dialog', { name: 'Moduli collegati a Modello' })).toBeTruthy()
+    await checkAxe(container)
+  })
+})
+
+describe('costruire un agente da zero con la tastiera', () => {
+  it('aggiunge tre moduli, li collega da solo e porta al campo da correggere', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" initial={empty} />)
+    expect(screen.getByText('Il progetto è vuoto. Aggiungi un modulo dalla libreria.')).toBeTruthy()
+
+    // Un progetto vuoto parte con il focus sulla Libreria.
+    await user.keyboard('{Enter}')
+    expect(status()).toBe('Modulo Ingresso aggiunto. Non è collegato.')
+    expect(focused()).toBe('Ingresso. Fine del flusso. 1 problema')
+
+    await user.keyboard(ADD)
+    const dialog = screen.getByRole('dialog', { name: 'Aggiungi modulo' })
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('Cerca'))
+    await user.keyboard('mod')
+    // "mod" compare anche nella descrizione di Istruzioni: il modulo che inizia così viene prima.
+    expect(within(dialog).getAllByRole('option').map((o) => o.textContent?.split('.')[0]).slice(0, 3)).toEqual([
+      'Modello',
+      'Istruzioni',
+      'Agente',
+    ])
+    expect(within(dialog).getByRole('status').textContent).toBe('9 risultati')
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(status()).toBe('Modulo Modello aggiunto e collegato a Ingresso.')
+    expect(focused()).toBe('Modello. Fine del flusso. 2 problemi')
+
+    await user.keyboard(`${ADD}usc{ArrowDown}{Enter}`)
+    expect(status()).toBe('Modulo Uscita aggiunto e collegato a Modello.')
+    expect(labels()).toEqual([
+      'Ingresso. Invia a: Modello. 1 problema',
+      'Modello. Invia a: Uscita. 2 problemi',
+      'Uscita. Fine del flusso',
+    ])
+
+    const problems = within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')
+    expect(problems.map((b) => b.textContent)).toEqual([
+      'Ingresso: il campo Domanda da mostrare è vuoto.',
+      'Modello: il campo Servizio è vuoto.',
+      'Modello: il campo Modello è vuoto.',
+    ])
+    await user.click(problems[1])
+    const field = screen.getByLabelText('Servizio (obbligatorio)')
+    expect(document.activeElement).toBe(field)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    await user.selectOptions(field, 'ollama')
+    expect(within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')).toHaveLength(2)
+  })
+})
+
+describe('comandi sulla struttura', () => {
+  it('scollega, annulla e ricollega', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    screen.getAllByRole('treeitem')[1].focus()
+    await user.keyboard('{Control>}{Shift>}l{/Shift}{/Control}')
+    const dialog = screen.getByRole('dialog', { name: 'Scollega Modello' })
+    expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Da Domanda, uscita Testo',
+      'Da Istruzioni, uscita Istruzioni',
+      'Verso Risposta, ingresso Testo',
+    ])
+    await user.keyboard('{Enter}')
+    expect(status()).toBe('Collegamento tra Domanda e Modello rimosso.')
+    expect(focused()).toBe('Modello. Invia a: Risposta. 1 problema')
+    expect(screen.getByRole('button', { name: 'Modello: l’ingresso Richiesta non è collegato.' })).toBeTruthy()
+
+    await user.keyboard('{Control>}l{/Control}')
+    const options = within(screen.getByRole('dialog', { name: 'Collega Modello' })).getAllByRole('option')
+    expect(options[0].textContent).toBe('Ricevi Testo da Domanda, ingresso Richiesta')
+    await user.keyboard('{Escape}')
+    expect(focused()).toBe('Modello. Invia a: Risposta. 1 problema')
+
+    await user.keyboard('{Control>}z{/Control}')
+    expect(status()).toBe('Annullato: scollegamento tra Domanda e Modello.')
+    expect(screen.queryByRole('button', { name: /non è collegato/ })).toBeNull()
+    await user.keyboard('{Control>}y{/Control}')
+    expect(status()).toBe('Ripetuto: scollegamento tra Domanda e Modello.')
+    await user.keyboard('{Control>}l{/Control}{Enter}')
+    expect(status()).toBe('Domanda collegato a Modello.')
+    expect(screen.queryByRole('button', { name: /non è collegato/ })).toBeNull()
+  })
+
+  it('elimina con Canc, sposta il focus sul vicino e ripristina con Annulla', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    screen.getAllByRole('treeitem')[2].focus()
+    await user.keyboard('{Delete}')
+    expect(status()).toBe('Modulo Risposta eliminato. Ctrl più Z per annullare.')
+    expect(focused()).toBe('Modello. Fine del flusso')
+    expect(labels()).toHaveLength(4)
+    await user.keyboard('{Control>}z{/Control}')
+    expect(status()).toBe('Annullato: eliminazione di Risposta.')
+    expect(labels()).toHaveLength(5)
+    expect(focused()).toBe('Modello. Invia a: Risposta')
+    await user.keyboard('{Control>}z{/Control}')
+    expect(status()).toBe('Niente da annullare.')
+  })
+
+  it('rinomina con F2 e torna sul modulo', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    screen.getAllByRole('treeitem')[0].focus()
+    await user.keyboard('{F2}')
+    const input = within(screen.getByRole('dialog', { name: 'Rinomina Domanda' })).getByLabelText('Nuovo nome')
+    expect(document.activeElement).toBe(input)
+    await user.clear(input)
+    await user.keyboard('Richiesta{Enter}')
+    expect(status()).toBe('Modulo rinominato in Richiesta.')
+    expect(focused()).toBe('Richiesta. Ingresso. Invia a: Modello')
+  })
+
+  it('va al modulo collegato', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    screen.getAllByRole('treeitem')[1].focus()
+    await user.keyboard('{Control>}g{/Control}')
+    const options = within(screen.getByRole('dialog')).getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual([
+      'Invia a Risposta',
+      'Riceve da Domanda',
+      'Riceve da Istruzioni',
+    ])
+    await user.keyboard('{End}{Enter}')
+    expect(focused()).toBe('Istruzioni. Invia a: Modello')
+  })
+
+  it('la tavolozza elenca i comandi con le scorciatoie e li esegue', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    screen.getAllByRole('treeitem')[0].focus()
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    const palette = screen.getByRole('dialog', { name: 'Tutti i comandi' })
+    expect(within(palette).getAllByRole('option').map((o) => o.textContent)).toContain('Collega a, Ctrl+L')
+    await user.keyboard('rin{Enter}')
+    expect(screen.getByRole('dialog', { name: 'Rinomina Domanda' })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(focused()).toBe('Domanda. Ingresso. Invia a: Modello')
+  })
+
+  it('le scorciatoie di modifica non scattano mentre si scrive in un campo', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const field = screen.getByLabelText('Domanda da mostrare (obbligatorio)')
+    await user.click(field)
+    await user.keyboard('{Delete}{Control>}l{/Control}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(labels()).toHaveLength(5)
+  })
+
+  it('la scrittura in un campo si annulla in un solo passo', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const field = screen.getByLabelText<HTMLInputElement>('Domanda da mostrare (obbligatorio)')
+    await user.click(field)
+    await user.keyboard(' Grazie')
+    expect(field.value).toBe('Che cosa vuoi chiedere? Grazie')
+    screen.getAllByRole('treeitem')[0].focus()
+    await user.keyboard('{Control>}z{/Control}')
+    expect(status()).toBe('Annullato: modifica di Domanda da mostrare in Domanda.')
+    expect(screen.getByLabelText<HTMLInputElement>('Domanda da mostrare (obbligatorio)').value).toBe(
+      'Che cosa vuoi chiedere?',
+    )
+  })
+})

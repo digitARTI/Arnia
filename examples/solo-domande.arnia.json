@@ -1,0 +1,130 @@
+{
+  "format": "arnia.project",
+  "version": 1,
+  "id": "solo-domande",
+  "name": "Risponde solo alle domande",
+  "description": "Se il testo contiene un punto interrogativo lo passa al modello; altrimenti lo restituisce com'è, senza interrogare il modello.",
+  "modules": [
+    {
+      "id": "testo",
+      "type": "input",
+      "name": "Testo",
+      "config": {
+        "question": "Scrivi una domanda o una frase."
+      }
+    },
+    {
+      "id": "condizione",
+      "type": "condition",
+      "name": "È una domanda?",
+      "config": {
+        "test": "contains",
+        "value": "?"
+      }
+    },
+    {
+      "id": "istruzioni",
+      "type": "instructions",
+      "name": "Istruzioni",
+      "config": {
+        "text": "Rispondi alla domanda in una sola frase."
+      }
+    },
+    {
+      "id": "modello",
+      "type": "model",
+      "name": "Modello",
+      "config": {
+        "profile": "ollama",
+        "model": "llama3.2:latest",
+        "temperature": 0.2,
+        "instructionsAs": "auto"
+      }
+    },
+    {
+      "id": "unisci",
+      "type": "merge",
+      "name": "Unisci",
+      "config": {
+        "separator": "space"
+      }
+    },
+    {
+      "id": "risposta",
+      "type": "output",
+      "name": "Risposta",
+      "config": {
+        "format": "plain"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "module": "testo",
+        "port": "text"
+      },
+      "to": {
+        "module": "condizione",
+        "port": "text"
+      }
+    },
+    {
+      "from": {
+        "module": "condizione",
+        "port": "yes"
+      },
+      "to": {
+        "module": "modello",
+        "port": "prompt"
+      }
+    },
+    {
+      "from": {
+        "module": "istruzioni",
+        "port": "text"
+      },
+      "to": {
+        "module": "modello",
+        "port": "instructions"
+      }
+    },
+    {
+      "from": {
+        "module": "modello",
+        "port": "text"
+      },
+      "to": {
+        "module": "unisci",
+        "port": "texts"
+      }
+    },
+    {
+      "from": {
+        "module": "condizione",
+        "port": "no"
+      },
+      "to": {
+        "module": "unisci",
+        "port": "texts"
+      }
+    },
+    {
+      "from": {
+        "module": "unisci",
+        "port": "text"
+      },
+      "to": {
+        "module": "risposta",
+        "port": "text"
+      }
+    }
+  ],
+  "permissions": {
+    "folders": [],
+    "tools": [],
+    "maxSteps": 20,
+    "maxCostUsd": null,
+    "maxMinutes": 10
+  }
+}

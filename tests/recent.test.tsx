@@ -1,0 +1,147 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { App } from '../src/renderer/src/App'
+import type { OpenedFile, Services } from '../src/renderer/src/services'
+import { serializeProject } from '../src/shared/project'
+import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import { templates } from '../src/shared/templates'
+
+const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const labels = () => screen.getAllByRole('treeitem').map((i) => i.getAttribute('aria-label'))
+const RECENT = '{Control>}{Shift>}o{/Shift}{/Control}'
+
+function fake(recent: string[], open: (path: string) => OpenedFile | null): Services {
+  return {
+    openProject: async () => null,
+    recentProjects: async () => recent,
+    openRecent: async (path) => open(path),
+    saveProject: async () => null,
+    confirmDiscard: async () => 'discard',
+    setDirty: () => {},
+    closeWindow: () => {},
+    onMenuCommand: () => () => {},
+    getDraft: async () => null,
+    readProjectFile: async () => null,
+      listServers: async () => [],
+      saveServer: async () => ({ ok: false, code: 'bad-name' }),
+      removeServer: async () => {},
+      discoverServer: async (id) => ({ ok: false, code: 'unknown-server', message: id }),
+      setToolPolicy: async () => null,
+      notify: () => {},
+    chooseFolder: async () => null,
+    runTool: async () => '',
+    setDraft: () => {},
+    getSettings: async () => DEFAULT_SETTINGS,
+    setSettings: async () => DEFAULT_SETTINGS,
+    listProfiles: async () => [],
+    saveProfile: async () => ({ ok: false, code: 'not-found' }),
+    removeProfile: async () => {},
+    listModels: async () => ({ ok: true, models: [] }),
+    chat: async () => ({ text: '' }),
+  }
+}
+
+describe('progetti recenti', () => {
+  it('elenca file e cartella e apre quello scelto', async () => {
+    const user = userEvent.setup()
+    const text = serializeProject(templates('it')[2].project)
+    const services = fake(['C:\\lavoro\\agenti\\traduzione.arnia.json', '/home/ada/riassunto.arnia.json'], (path) => ({ path, text }))
+    render(<App lang="it" services={services} />)
+    await user.keyboard(RECENT)
+    const dialog = await screen.findByRole('dialog', { name: 'Progetti recenti' })
+    expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'traduzione.arnia.json, nella cartella agenti',
+      'riassunto.arnia.json, nella cartella ada',
+    ])
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(status()).toBe('Progetto Traduzione aperto. 4 moduli, 1 problema.'))
+    expect(document.title).toBe('Traduzione — Arnia')
+  })
+
+  it('dice se non ce ne sono o se il file non esiste più', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<App lang="it" services={fake([], () => null)} />)
+    await user.keyboard(RECENT)
+    await waitFor(() => expect(status()).toBe('Nessun progetto recente.'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    unmount()
+
+    render(<App lang="it" services={fake(['C:\\x\\perso.arnia.json'], (path) => ({ path, text: null, missing: true }))} />)
+    await user.keyboard(RECENT)
+    await screen.findByRole('dialog', { name: 'Progetti recenti' })
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(status()).toBe('Il file perso.arnia.json non esiste più. È stato tolto dai recenti.'))
+    expect(document.title).toBe('Assistente — Arnia')
+  })
+})
+
+describe('ricerca nella Libreria', () => {
+  const library = () => screen.getByRole('region', { name: 'Libreria moduli' })
+  const options = () => within(library()).queryAllByRole('option').map((o) => o.firstChild?.textContent)
+
+  it('F6 porta sull’elenco, non sul campo di ricerca', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    await user.keyboard('{Shift>}{F6}{/Shift}')
+    expect(document.activeElement?.getAttribute('role')).toBe('option')
+  })
+
+  it('filtra, dice quanti risultati ci sono e aggiunge con Invio o dall’elenco', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const search = within(library()).getByLabelText('Cerca un modulo')
+    await user.click(search)
+    await user.keyboard('usc')
+    // Prima il modulo che si chiama così, poi quelli che lo citano nella descrizione.
+    expect(options()).toEqual(['Uscita', 'Sotto-agente'])
+    expect(within(library()).getByRole('status').textContent).toBe('2 risultati')
+    await user.keyboard('{Enter}')
+    expect(status()).toMatch(/^Modulo Uscita aggiunto/)
+
+    await user.click(search)
+    await user.clear(search)
+    await user.keyboard('zzz')
+    expect(options()).toEqual([])
+    expect(within(library()).getByRole('status').textContent).toBe('Nessun modulo trovato.')
+    await user.keyboard('{Escape}')
+    expect(options()).toHaveLength(13)
+    expect(within(library()).getByRole('status').textContent).toBe('')
+
+    // Dalla ricerca all'aggiunta in quattro tasti: tre lettere, poi Freccia giù e Invio.
+    await user.keyboard('ist{ArrowDown}')
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Istruzioni\./)
+    await user.keyboard('{Enter}')
+    expect(status()).toMatch(/^Modulo Istruzioni 2 aggiunto/)
+  })
+})
+
+describe('dettaglio degli annunci', () => {
+  const withLevel = (verbosity: 'brief' | 'detailed') =>
+    render(<App lang="it" settings={{ ...DEFAULT_SETTINGS, verbosity }} />)
+
+  it('breve: voci e annunci ridotti all’essenziale', async () => {
+    const user = userEvent.setup()
+    withLevel('brief')
+    expect(labels()).toEqual(['Domanda', 'Modello', 'Risposta', 'Istruzioni', 'Rimando a Modello'])
+    act(() => screen.getAllByRole('treeitem')[1].focus())
+    await user.keyboard('{Delete}')
+    expect(status()).toBe('Eliminato Modello.')
+    expect(labels()).toContain('Risposta. 1 problema')
+  })
+
+  it('dettagliato: ogni modulo dice anche il suo contenuto', () => {
+    withLevel('detailed')
+    expect(labels()[0]).toBe('Domanda. Ingresso. Che cosa vuoi chiedere?. Invia a: Modello')
+    expect(labels()[1]).toBe('Modello. llama3.2, ollama. Invia a: Risposta')
+  })
+
+  it('si cambia dalle Impostazioni e vale subito', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    await user.keyboard('{Control>},{/Control}')
+    await user.selectOptions(screen.getByLabelText('Dettaglio degli annunci'), 'brief')
+    expect(status()).toBe('Annunci brevi.')
+    await user.keyboard('{Escape}')
+    expect(labels()[0]).toBe('Domanda')
+  })
+})

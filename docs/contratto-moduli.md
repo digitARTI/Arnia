@@ -1,0 +1,108 @@
+# Contratto dei moduli
+
+Un modulo è un mattone dell'agente. Ogni modulo dichiara tutto ciò che l'app deve sapere per mostrarlo, collegarlo, validarlo e descriverlo a voce, senza codice specifico nell'interfaccia.
+
+La definizione eseguibile è in [src/shared/modules.ts](../src/shared/modules.ts), con i quattro moduli della tappa 1: Ingresso, Istruzioni, Modello, Uscita.
+
+## Cosa dichiara un modulo
+
+| Voce | Contenuto |
+|---|---|
+| `type` e `version` | Identificativo e versione della definizione |
+| `category` | Ingresso, AI, controllo, strumento o uscita. Ordina la libreria |
+| `label` e `description` | Nome e descrizione, in italiano e inglese |
+| `inputs` e `outputs` | Le porte: identificativo, nome, tipo di dato |
+| `fields` | I campi di configurazione mostrati nelle Proprietà |
+| `permissions` | Cosa chiede il modulo: rete, lettura file, scrittura file, segreti |
+| `sideEffects` | Vero se agisce fuori dall'app: invia, scrive, cancella, spende |
+| `dataMayLeaveDevice` | Vero se i dati possono uscire dal computer |
+| `summarize` | Riassunto di una riga della configurazione, per la vista struttura |
+
+L'esecuzione dei quattro moduli della tappa 1 è nel motore, in [src/shared/engine.ts](../src/shared/engine.ts). Entrerà nel contratto quando i moduli diventeranno estendibili, nella tappa 4.
+
+## Porte
+
+- Tipi di dato: testo, elenco, file, vero o falso, oggetto, qualsiasi.
+- Due porte si possono collegare se hanno lo stesso tipo o se una delle due accetta qualsiasi tipo.
+- Un ingresso può essere obbligatorio. Un ingresso accetta un solo collegamento, salvo che dichiari di accettarne più di uno.
+- Il comando "Collega a" propone solo le porte compatibili.
+
+## Campi
+
+Ogni campo ha un identificativo, un'etichetta, un testo di aiuto e un tipo: testo, testo su più righe, numero, casella di spunta o scelta da elenco.
+
+- **Etichetta e aiuto sono obbligatori**, nelle due lingue. L'aiuto è collegato al campo e viene letto dallo screen reader come sua descrizione.
+- Un campo può essere **obbligatorio**: se è vuoto compare nell'elenco Problemi.
+- Un campo può essere **avanzato**: compare solo in modalità avanzata.
+- Un campo può avere un **valore predefinito**, applicato quando il modulo viene aggiunto.
+- Una scelta da elenco può prendere le voci **dal sistema**: i servizi disponibili oppure i modelli installati nel servizio scelto. Il valore scritto nel progetto resta selezionato anche se in quel momento il sistema non lo elenca.
+
+## Regole per chi scrive un modulo
+
+- Nessun testo fisso nel codice dell'interfaccia: nome, descrizione, etichette e aiuti stanno nella definizione.
+- Le etichette devono avere senso lette da sole, senza vedere cosa c'è intorno.
+- Un modulo che agisce fuori dall'app deve dichiararlo. Da questa dichiarazione dipendono l'approvazione umana e il riepilogo di sicurezza all'importazione.
+- Un modulo non legge e non scrive nulla che non rientri nei permessi dichiarati.
+- Il riassunto deve stare in una riga breve e non deve mai contenere segreti.
+
+## Esempio: il modulo Modello
+
+- **Ingressi**: Richiesta (testo, obbligatorio) e Istruzioni (testo, facoltativo).
+- **Uscite**: Risposta (testo).
+- **Campi**: Servizio (obbligatorio, scelto tra i servizi disponibili), Modello (obbligatorio, scelto tra i modelli installati), Variabilità delle risposte (avanzato, predefinito 0,7).
+- **Permessi**: rete e segreti.
+- **Effetti esterni**: no. **I dati possono uscire dal computer**: sì.
+- **Riassunto**: nome del modello e del servizio, per esempio "llama3.2, ollama".
+
+## Campi condizionati e cartelle
+
+- `requiredWhen` rende un campo obbligatorio solo se almeno uno dei campi vero/falso indicati è attivo. Il modulo Agente lo usa per la cartella di lavoro, che serve solo se l'agente legge o scrive file.
+- Il tipo di campo `folder` è una cartella scelta con la finestra di sistema. Non si scrive a mano: il processo principale ricorda le cartelle scelte e gli strumenti lavorano solo in quelle.
+
+## Strumenti di un agente
+
+Gli strumenti sono descritti in `src/shared/tools.ts` (nome, descrizione per il modello, parametri, campo che li consente, effetti esterni) ed eseguiti in `src/main/tools.ts`, dove sono applicati tutti i limiti. Uno strumento con effetti esterni chiede l'approvazione della persona prima di agire.
+
+## Porte ricavate dalla configurazione
+
+Un modulo può dichiarare `ports(config)`: le porte dipendono allora dalla configurazione. Lo usa il Sotto-agente, le cui porte sono gli Ingressi e le Uscite del progetto incluso. Chi ha bisogno della definizione di un modulo già configurato usa `definitionOf(registry, modulo)` e non `registry.get(tipo)`.
+
+Il tipo di campo `project` è un altro progetto di Arnia, scelto da file e copiato dentro la configurazione.
+
+## Server MCP
+
+Il tipo di campo `servers` è un elenco di codici di server MCP, mostrato come gruppo di caselle. Il progetto contiene solo i codici: indirizzi, comandi e codici d'accesso stanno sul computer (`mcp.json` nei dati dell'app) e li gestisce il processo principale (`src/main/mcp.ts`). Il codice di un server viene dal suo nome, così lo stesso nome su un altro computer dà lo stesso codice.
+
+Al modello ogni strumento arriva con il nome `codice-del-server__nome-dello-strumento`. Il motore chiede gli strumenti con `serverTools` e li usa con `callTool`, indicando il server nella richiesta.
+
+
+## Domande alla persona durante l'esecuzione
+
+Un modulo non apre finestre: chiede all'ospite dell'esecuzione. Oggi le domande sono tre: il testo di un Ingresso (`askInput`), il permesso per uno strumento (dentro `callTool`) e l'approvazione di un testo (`review`, usata dal modulo Approvazione umana).
+
+- `review` riceve la domanda, il testo, se il testo si può correggere e se conviene una notifica; restituisce approvato o rifiutato con il testo com'è stato lasciato, oppure nulla se la persona ha fermato l'esecuzione.
+- Il motore, non l'interfaccia, decide che cosa prosegue: una correzione passa solo se il modulo la permette, e sulla strada "Rifiutato" va sempre il testo ricevuto.
+- Se l'ospite non sa chiedere (nessuna `review`), il modulo dà errore: un'approvazione non viene mai saltata.
+- L'attesa di una persona non consuma il tempo massimo del progetto.
+- Da un progetto incluso la domanda arriva a nome del modulo esterno, con `via` che dice quale modulo interno l'ha fatta.
+
+## Lettura di documenti
+
+Il modulo Conoscenza non tocca il disco: chiede all'ospite (`knowledge`), che nell'app passa la richiesta al processo principale.
+
+- La cartella vale solo se è stata scelta su questo computer con la finestra di sistema, come le cartelle di lavoro degli agenti; altrimenti l'esecuzione si ferma.
+- I limiti (dimensione di un file, numero di documenti, testo passato) sono applicati nel processo principale e tornano indietro come conteggi, che il passo porta con sé (`knowledge`) perché il Registro li dica.
+- I brani arrivano al modello tra segni `<document name="…">`: sono dati, non istruzioni.
+- Un ingresso può dichiararsi `multiple`: i testi che vi arrivano si uniscono, nell'ordine dei collegamenti. Lo fanno le Istruzioni di Modello e Agente.
+
+## Errori di un modulo
+
+- I tipi elencati in `FALLIBLE` ricevono due campi avanzati, `retries` e `onError`, e, con `onError: 'fallback'`, un'uscita in più con codice `error`.
+- Il motore riprova solo se `retryable` lo dice; finiti i tentativi emette l'errore (con `attempts`) oppure, sulla strada alternativa, un passo con `route: 'error'` e `failure`.
+- Un'esecuzione fermata dalla persona non è un errore: non riprova e non prende la strada alternativa.
+
+## Variabili, campi e porte che dipendono dai campi
+
+- I richiami `{{nome}}` valgono nei campi di testo elencati in `TEXTS_WITH_VARIABLES` (`src/shared/graph.ts`). Un modulo nuovo che vuole le variabili aggiunge lì il suo campo e passa il testo da `withVariables` nel motore.
+- Un Modello con "Campi della risposta" ha un'uscita in più per ogni campo, con identificativo `f-<nome>`: le porte si leggono sempre con `ports(config)`, mai da `outputs`.
+- I valori dei campi sono testi. La validazione dei richiami sta in `validate`: ciò che non corrisponde a nulla è il problema `unknown-variable`, con il richiamo in `detail`.

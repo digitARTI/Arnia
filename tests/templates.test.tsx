@@ -1,0 +1,244 @@
+import { powersOf } from '../src/shared/powers'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import axe from 'axe-core'
+import { App } from '../src/renderer/src/App'
+import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import type { Services } from '../src/renderer/src/services'
+import { validate } from '../src/shared/graph'
+import { layout, NODE } from '../src/shared/layout'
+import { builtinModules } from '../src/shared/modules'
+import { loadProject, serializeProject, type Project } from '../src/shared/project'
+import { templates } from '../src/shared/templates'
+
+const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const TEMPLATE = '{Control>}{Shift>}n{/Shift}{/Control}'
+const DIAGRAM = '{Control>}{Shift>}d{/Shift}{/Control}'
+
+function fake(models: string[]): Services {
+  return {
+    openProject: async () => null,
+    recentProjects: async () => [],
+    openRecent: async () => null,
+    saveProject: async () => null,
+    confirmDiscard: async () => 'discard',
+    setDirty: () => {},
+    closeWindow: () => {},
+    onMenuCommand: () => () => {},
+    getDraft: async () => null,
+    readProjectFile: async () => null,
+      listServers: async () => [],
+      saveServer: async () => ({ ok: false, code: 'bad-name' }),
+      removeServer: async () => {},
+      discoverServer: async (id) => ({ ok: false, code: 'unknown-server', message: id }),
+      setToolPolicy: async () => null,
+      notify: () => {},
+    chooseFolder: async () => null,
+    runTool: async () => '',
+    setDraft: () => {},
+    getSettings: async () => DEFAULT_SETTINGS,
+    setSettings: async (patch) => ({ ...DEFAULT_SETTINGS, ...patch }),
+    listProfiles: async () => [
+      { id: 'ollama', name: 'Ollama, sul computer', baseUrl: 'http://localhost:11434/v1', local: true, hasKey: false, builtin: true },
+    ],
+    saveProfile: async () => ({ ok: false, code: 'not-found' }),
+    removeProfile: async () => {},
+    listModels: async () => (models.length ? { ok: true, models } : { ok: false, code: 'unreachable', message: '' }),
+    chat: async (_call, onDelta) => {
+      onDelta('Fatto')
+      return { text: 'Fatto' }
+    },
+  }
+}
+
+describe('template', () => {
+  it.each(['it', 'en'] as const)('sono progetti validi a cui manca solo ciò che dipende dal computer (%s)', (lang) => {
+    const list = templates(lang)
+    expect(list.map((x) => x.id)).toEqual(['assistente', 'riassunto', 'traduzione', 'documenti', 'pagine-web', 'cartella', 'bozza'])
+    const missing = (id: string) =>
+      validate(list.find((x) => x.id === id)!.project, builtinModules).map((p) => `${p.code}:${p.moduleId}.${p.fieldId}`)
+    for (const template of list) {
+      expect(loadProject(JSON.parse(serializeProject(template.project)))).toMatchObject({ ok: true })
+      expect(template.description.length).toBeGreaterThan(20)
+      // Ogni modulo indicato come "da completare con un modello" esiste e usa un modello.
+      for (const id of template.modelModules) {
+        expect(['model', 'agent']).toContain(template.project.modules.find((m) => m.id === id)?.type)
+      }
+    }
+    for (const id of ['assistente', 'riassunto', 'traduzione', 'bozza']) expect(missing(id)).toEqual(['missing-field:modello.model'])
+    expect(missing('documenti')).toEqual(['missing-field:documenti.folder', 'missing-field:modello.model'])
+    expect(missing('pagine-web')).toEqual(['missing-field:agente.model'])
+    expect(missing('cartella')).toEqual(['missing-field:agente.model', 'missing-field:agente.folder'])
+  })
+
+  it('i template dichiarano ciò che possono fare, e non possono fare altro', () => {
+    const powers = (id: string) =>
+      powersOf(templates('it').find((x) => x.id === id)!.project)
+        .filter((p) => p.kind !== 'model')
+        .map((p) => (p.kind === 'write' ? `write:${p.asks ? 'chiede' : 'senza chiedere'}` : p.kind))
+    expect(powers('assistente')).toEqual([])
+    expect(powers('documenti')).toEqual(['read'])
+    expect(powers('pagine-web')).toEqual(['web'])
+    expect(powers('cartella')).toEqual(['read', 'write:chiede'])
+    expect(powers('bozza')).toEqual(['review'])
+  })
+
+  it('con un template che vuole una cartella dice che cosa resta da fare, senza invitare a eseguire', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" services={fake(['mistral'])} />)
+    await user.keyboard(`${TEMPLATE}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}`)
+    await waitFor(() =>
+      expect(status()).toBe(
+        'Creato Risponde dai tuoi documenti dal template, con 5 moduli. Modello scelto: mistral. Resta una cosa da completare: la trovi nella zona Problemi.',
+      ),
+    )
+    expect(within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('il modello scelto va a tutti i moduli che ne hanno bisogno, anche a un Agente', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" services={fake(['mistral'])} />)
+    await user.keyboard(`${TEMPLATE}{End}{Enter}`)
+    await waitFor(() =>
+      expect(status()).toBe('Creato Bozza da approvare dal template, con 6 moduli. Modello scelto: mistral. F5 per eseguirlo.'),
+    )
+    await user.keyboard('{F5}')
+    await screen.findByRole('dialog', { name: 'Domanda' })
+    await user.keyboard('Un invito{Enter}')
+    const review = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    expect((within(review).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Fatto')
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(status()).toBe('Esecuzione terminata. Testo approvato: Fatto'))
+  })
+
+  it('dal template all’esecuzione: scelta, modello già impostato, F5', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" services={fake(['mistral', 'altro'])} />)
+    await user.keyboard(TEMPLATE)
+    const dialog = screen.getByRole('dialog', { name: 'Da quale template vuoi partire?' })
+    expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Assistente. Risponde a una domanda seguendo le istruzioni che gli dai.',
+      'Riassunto di un testo. Riassume in pochi punti il testo che incolli.',
+      'Traduzione. Traduce in inglese il testo che incolli. La lingua si cambia nelle istruzioni.',
+      'Risponde dai tuoi documenti. Cerca la risposta nei file di testo di una cartella che scegli tu. Legge solo quella cartella e non scrive nulla.',
+      'Risponde da pagine web, con le fonti. Legge le pagine web che indichi e risponde elencando le fonti. Gli indirizzi che apre escono dal computer. Non ha un motore di ricerca: gli indirizzi li dai tu.',
+      'Assistente che lavora in una cartella. Legge e scrive file di testo in una cartella che scegli tu, e solo lì. Prima di ogni scrittura ti chiede il permesso.',
+      'Bozza da approvare. Scrive una bozza e si ferma per fartela approvare o correggere prima di consegnarla. Non tocca file e non usa la rete oltre al modello.',
+    ])
+    await user.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() =>
+      expect(status()).toBe(
+        'Creato Riassunto di un testo dal template, con 4 moduli. Modello scelto: mistral. F5 per eseguirlo.',
+      ),
+    )
+    expect(document.title).toBe('Riassunto di un testo — Arnia')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Domanda. Ingresso. Invia a: Modello')
+    expect(screen.getByRole('region', { name: 'Problemi' }).textContent).toContain('Nessun problema.')
+
+    await user.keyboard('{F5}')
+    const question = await screen.findByRole('dialog', { name: 'Domanda' })
+    expect(within(question).getByLabelText('Incolla il testo da riassumere.')).toBeTruthy()
+    await user.keyboard('Un testo{Enter}')
+    await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto'))
+  })
+
+  it('se nessun modello è disponibile lo dice e lo segnala tra i problemi', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" services={fake([])} />)
+    await user.keyboard(`${TEMPLATE}{ArrowDown}{ArrowDown}{Enter}`)
+    await waitFor(() =>
+      expect(status()).toBe(
+        'Creato Traduzione dal template, con 4 moduli. Scegli il modello nelle Proprietà del modulo Modello prima di eseguirlo.',
+      ),
+    )
+    expect(within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')).toHaveLength(1)
+  })
+})
+
+const project = (modules: string[], links: [string, string][]): Project => ({
+  format: 'arnia.project',
+  version: 1,
+  id: 'p',
+  name: 'P',
+  description: '',
+  modules: modules.map((id) => ({ id, type: 'instructions', name: id, config: {} })),
+  connections: links.map(([from, to]) => ({ from: { module: from, port: 'text' }, to: { module: to, port: 'x' } })),
+  permissions: { folders: [], tools: [], maxSteps: 20, maxCostUsd: null, maxMinutes: 10 },
+})
+
+describe('disposizione del diagramma', () => {
+  const place = (p: Project) => Object.fromEntries(layout(p).nodes.map((n) => [n.id, [n.column, n.row]]))
+
+  it('mette ogni modulo dopo quelli da cui riceve, senza sovrapposizioni', () => {
+    const p = project(['a', 'b', 'c', 'd', 'e'], [['a', 'c'], ['b', 'c'], ['c', 'd'], ['a', 'd'], ['c', 'e']])
+    expect(place(p)).toEqual({ a: [0, 0], b: [0, 1], c: [1, 0], d: [2, 0], e: [2, 1] })
+    const plan = layout(p)
+    expect(new Set(plan.nodes.map((n) => `${n.x},${n.y}`)).size).toBe(5)
+    expect(plan.edges).toHaveLength(5)
+    expect(plan.width).toBe(NODE.margin * 2 + 3 * NODE.width + 2 * NODE.gapX)
+    expect(plan.height).toBe(NODE.margin * 2 + 2 * NODE.height + NODE.gapY)
+  })
+
+  it('regge progetti vuoti, cicli e collegamenti rotti', () => {
+    expect(layout(project([], []))).toMatchObject({ nodes: [], edges: [] })
+    const cyclic = layout(project(['a', 'b'], [['a', 'b'], ['b', 'a'], ['a', 'manca']]))
+    expect(cyclic.nodes).toHaveLength(2)
+    expect(cyclic.edges).toHaveLength(2)
+    expect(new Set(cyclic.nodes.map((n) => `${n.x},${n.y}`)).size).toBe(2)
+  })
+})
+
+describe('zona Diagramma', () => {
+  const zone = () => screen.getByRole('region', { name: 'Diagramma' })
+
+  it('descrive il flusso a parole e nasconde il disegno agli screen reader', async () => {
+    const { container } = render(<App lang="it" />)
+    expect(zone().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(zone().querySelector('figcaption')?.textContent).toBe(
+      'Diagramma di Assistente: 4 moduli, 3 collegamenti. Domanda invia a Modello. Istruzioni invia a Modello. ' +
+        'Modello invia a Risposta. Il diagramma è disposto in automatico e segue la Struttura. Si modifica dalla Struttura.',
+    )
+    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
+    expect(results.violations.map((v) => v.id)).toEqual([])
+  })
+
+  it('segue le modifiche e la selezione della Struttura', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const node = (id: string) => zone().querySelector(`[data-module="${id}"]`)!
+    expect(node('domanda').getAttribute('class')).toContain('is-selected')
+    act(() => screen.getAllByRole('treeitem')[1].focus())
+    expect(node('modello').getAttribute('class')).toContain('is-selected')
+    expect(node('domanda').getAttribute('class')).not.toContain('is-selected')
+
+    await user.keyboard('{Delete}')
+    expect(zone().querySelectorAll('[data-module]')).toHaveLength(3)
+    expect(zone().querySelectorAll('.diagram-edge')).toHaveLength(0)
+    expect(zone().querySelector('figcaption')?.textContent).toContain('Domanda non è collegato.')
+    expect(node('risposta').getAttribute('class')).toContain('has-problem')
+    await user.keyboard('{Control>}z{/Control}')
+    expect(zone().querySelectorAll('.diagram-edge')).toHaveLength(3)
+  })
+
+  it('un clic su un modulo del disegno lo seleziona nella Struttura', () => {
+    render(<App lang="it" />)
+    fireEvent.click(zone().querySelector('[data-module="risposta"]')!)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Risposta. Uscita. Fine del flusso')
+  })
+
+  it('si nasconde e si mostra con un comando, e F6 la salta quando è nascosta', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    await user.keyboard('{Shift>}{F6}{F6}{/Shift}')
+    expect(document.activeElement).toBe(zone())
+    await user.keyboard(DIAGRAM)
+    expect(status()).toBe('Diagramma nascosto.')
+    expect(screen.queryByRole('region', { name: 'Diagramma' })).toBeNull()
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem')
+    await user.keyboard('{Shift>}{F6}{/Shift}{Shift>}{F6}{/Shift}')
+    expect(document.activeElement?.closest('section')?.querySelector('h2')?.textContent).toBe('Registro')
+    await user.keyboard(DIAGRAM)
+    expect(status()).toBe('Diagramma mostrato.')
+    expect(zone()).toBeTruthy()
+  })
+})

@@ -1,0 +1,89 @@
+{
+  "format": "arnia.project",
+  "version": 1,
+  "id": "agente-documenti",
+  "name": "Agente per i documenti",
+  "description": "Risponde a domande sui file di una cartella e, se glielo chiedi, ne scrive di nuovi. La cartella di lavoro va scelta nelle Proprietà del modulo Agente.",
+  "modules": [
+    {
+      "id": "domanda",
+      "type": "input",
+      "name": "Domanda",
+      "config": {
+        "question": "Che cosa vuoi sapere o fare con i tuoi documenti?"
+      }
+    },
+    {
+      "id": "istruzioni",
+      "type": "instructions",
+      "name": "Istruzioni",
+      "config": {
+        "text": "Sei un assistente che lavora sui file di una cartella. Per rispondere usa gli strumenti: guarda quali file ci sono e leggi quelli che servono. Non inventare il contenuto dei file. Rispondi in italiano, in modo breve."
+      }
+    },
+    {
+      "id": "agente",
+      "type": "agent",
+      "name": "Agente",
+      "config": {
+        "profile": "ollama",
+        "model": "llama3.2:latest",
+        "readFiles": true,
+        "writeFiles": true,
+        "folder": "",
+        "web": false,
+        "confirmWrites": "ask",
+        "maxTurns": 8,
+        "temperature": 0.2,
+        "instructionsAs": "auto"
+      }
+    },
+    {
+      "id": "risposta",
+      "type": "output",
+      "name": "Risposta",
+      "config": {
+        "format": "plain"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "module": "domanda",
+        "port": "text"
+      },
+      "to": {
+        "module": "agente",
+        "port": "prompt"
+      }
+    },
+    {
+      "from": {
+        "module": "istruzioni",
+        "port": "text"
+      },
+      "to": {
+        "module": "agente",
+        "port": "instructions"
+      }
+    },
+    {
+      "from": {
+        "module": "agente",
+        "port": "text"
+      },
+      "to": {
+        "module": "risposta",
+        "port": "text"
+      }
+    }
+  ],
+  "permissions": {
+    "folders": [],
+    "tools": [],
+    "maxSteps": 20,
+    "maxCostUsd": null,
+    "maxMinutes": 10
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "format": "arnia.project",
+  "version": 1,
+  "id": "riassunto",
+  "name": "Riassunto di un testo",
+  "description": "Riassume in pochi punti il testo ricevuto.",
+  "modules": [
+    {
+      "id": "domanda",
+      "type": "input",
+      "name": "Domanda",
+      "config": {
+        "question": "Incolla il testo da riassumere."
+      }
+    },
+    {
+      "id": "istruzioni",
+      "type": "instructions",
+      "name": "Istruzioni",
+      "config": {
+        "text": "Riassumi il testo in non più di cinque punti, senza aggiungere informazioni."
+      }
+    },
+    {
+      "id": "modello",
+      "type": "model",
+      "name": "Modello",
+      "config": {
+        "profile": "ollama",
+        "model": "llama3.2",
+        "temperature": 0.7
+      }
+    },
+    {
+      "id": "risposta",
+      "type": "output",
+      "name": "Risposta",
+      "config": {
+        "format": "plain"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "module": "domanda",
+        "port": "text"
+      },
+      "to": {
+        "module": "modello",
+        "port": "prompt"
+      }
+    },
+    {
+      "from": {
+        "module": "istruzioni",
+        "port": "text"
+      },
+      "to": {
+        "module": "modello",
+        "port": "instructions"
+      }
+    },
+    {
+      "from": {
+        "module": "modello",
+        "port": "text"
+      },
+      "to": {
+        "module": "risposta",
+        "port": "text"
+      }
+    }
+  ],
+  "permissions": {
+    "folders": [],
+    "tools": [],
+    "maxSteps": 20,
+    "maxCostUsd": null,
+    "maxMinutes": 10
+  }
+}
