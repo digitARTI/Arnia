@@ -156,7 +156,11 @@ describe('Approvazione umana nel motore', () => {
 })
 
 describe('Approvazione umana nell’interfaccia', () => {
-  const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  const status = () => {
+    // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+    const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+    return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  }
   const steps = () => [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
   const services = (notices: string[] = []): Services => ({
     openProject: async () => null,

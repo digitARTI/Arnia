@@ -173,7 +173,7 @@ describe('connettore compatibile OpenAI', () => {
 })
 
 describe('scorciatoie', () => {
-  const key = (k: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> = {}) => ({
+  const key = (k: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> & { code?: string } = {}) => ({
     key: k,
     ctrlKey: false,
     metaKey: false,
@@ -188,8 +188,27 @@ describe('scorciatoie', () => {
     expect(matchesCommand('stop', key('F5', { shiftKey: true }))).toBe(true)
     expect(matchesCommand('save', key('s', { ctrlKey: true }))).toBe(true)
     expect(matchesCommand('save', key('S', { ctrlKey: true, shiftKey: true }))).toBe(false)
-    expect(matchesCommand('saveAs', key('S', { metaKey: true, shiftKey: true }))).toBe(true)
+    expect(matchesCommand('saveAs', key('S', { metaKey: true, shiftKey: true }), undefined, true)).toBe(true)
     expect(matchesCommand('redo', key('z', { ctrlKey: true, shiftKey: true }))).toBe(true)
+  })
+
+  it('su Mac Mod è solo Cmd, e niente Cmd+F5 che accende VoiceOver', () => {
+    // Ctrl su Mac resta allo screen reader; il tasto Windows altrove non vale come Ctrl.
+    expect(matchesCommand('save', key('s', { ctrlKey: true }), undefined, true)).toBe(false)
+    expect(matchesCommand('save', key('s', { metaKey: true }))).toBe(false)
+    expect(matchesCommand('resume', key('F5', { metaKey: true }), undefined, true)).toBe(false)
+    expect(matchesCommand('resume', key('r', { metaKey: true, altKey: true, code: 'KeyR' }), undefined, true)).toBe(true)
+    expect(shortcutText('resume', 'it', true)).toBe('Cmd+Option+R')
+    expect(shortcutText('run', 'it', true)).toBe('Cmd+R')
+    expect(shortcutText('run', 'it', false)).toBe('F5')
+    expect(matchesCommand('delete', key('Backspace', { metaKey: true }), undefined, true)).toBe(true)
+    expect(matchesCommand('stop', key('.', { metaKey: true }), undefined, true)).toBe(true)
+  })
+
+  it('riconosce il tasto fisico quando il carattere cambia', () => {
+    // Option su Mac trasforma R in ®; una tastiera russa dà к al posto di R.
+    expect(matchesCommand('resume', key('®', { metaKey: true, altKey: true, code: 'KeyR' }), undefined, true)).toBe(true)
+    expect(matchesCommand('save', key('ы', { ctrlKey: true, code: 'KeyS' }))).toBe(true)
   })
 
   it('scrive le scorciatoie nella lingua e per il sistema giusti', () => {

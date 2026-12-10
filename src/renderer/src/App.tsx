@@ -20,7 +20,7 @@ import {
   type OutlineNode,
   type Problem,
 } from '../../shared/graph'
-import { COMMANDS, matchesCommand, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
+import { COMMANDS, matchesCommand, menuOwnsKeys, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
 import { runProject, type Usage, type ReviewVerdict, type RunEvent, type ServerTool } from '../../shared/engine'
 import type { McpPolicy, McpServerInfo } from '../../shared/mcp'
 import { createHistory, record, redo, undo } from '../../shared/history'
@@ -59,6 +59,7 @@ import { AppBar, type BarCommand } from './experience/AppBar'
 import { Telaino } from './experience/Telaino'
 import { IDLE, nextView, type RunSignal, type RunView } from './experience/runView'
 import { switchExperience, useExperience } from './experience/useExperience'
+import { DialogTexts } from './Dialog'
 import type { DialogKind } from './dialogs/common'
 import { servicesFlow, type ServiceStep } from './dialogs/ServicesFlow'
 import { serversFlow, type McpStep } from './dialogs/ServersFlow'
@@ -166,14 +167,26 @@ export function App(props: {
   const [focusRequest, setFocusRequest] = useState<{ moduleId: string; fieldId?: string } | null>(null)
   const [dialog, setDialog] = useState<DialogKind | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  const [alarm, setAlarm] = useState('')
   const [log, setLog] = useState<string[]>([])
   const zoneRefs: ZoneRefs = useRef({})
 
-  // Uno spazio finale alternato fa rileggere due annunci uguali di seguito.
-  const announce = useCallback((text: string, keep = true) => {
-    setAnnouncement((previous) => (previous === text ? `${text} ` : text))
+  // Un solo annunciatore, con due canali: cortese per tutto, urgente per ciò che ferma il lavoro.
+  // Lo stesso testo due volte di seguito: prima si svuota la regione, poi poco dopo si riscrive,
+  // perché tutti gli screen reader lo rileggano davvero.
+  const announce = useCallback((text: string, keep = true, urgent = false) => {
+    const set = urgent ? setAlarm : setAnnouncement
+    // Un canale alla volta: una notizia nuova svuota l'altro, così non resta niente di vecchio.
+    ;(urgent ? setAnnouncement : setAlarm)('')
+    set((previous) => {
+      if (previous !== text) return text
+      setTimeout(() => set(text), 30)
+      return ''
+    })
     if (keep) setLog((entries) => [...entries, text])
   }, [])
+
+  const dialogTexts = useMemo(() => ({ required: (field: string) => t('form.required', { field }) }), [t])
 
   const active = flat.find((f) => f.key === activeKey) ?? flat[0]
   const selected = project.modules.find((m) => m.id === active?.node.moduleId)
@@ -636,7 +649,8 @@ export function App(props: {
     const report: RunReport = { outcome: 'none', outputs: [] }
     const plainRun = message === undefined && !mode.answers
     /** L'esito di un'esecuzione: in un caso di prova resta nel Registro senza essere annunciato. */
-    const conclude = (text: string) => (mode.answers ? setLog((entries) => [...entries, text]) : announce(text))
+    const conclude = (text: string, urgent = false) =>
+      mode.answers ? setLog((entries) => [...entries, text]) : announce(text, true, urgent)
     const say = (role: ChatLine['role'], text: string) => {
       if (message !== undefined) setChatLines((lines) => [...lines, { role, text }])
     }
@@ -946,7 +960,7 @@ export function App(props: {
           } else if (event.type === 'error') {
             say('note', t('run.error', { reason: reason(event) }))
             hint()
-            conclude(t('run.error', { reason: reason(event) }))
+            conclude(t('run.error', { reason: reason(event) }), true)
             Object.assign(report, { outcome: 'error', reason: reason(event) })
           }
         },
@@ -1168,10 +1182,11 @@ export function App(props: {
       const id = COMMAND_IDS.find((candidate) => {
         const info: CommandInfo = COMMANDS[candidate]
         return (
-          matchesCommand(candidate, event, live.current.overrides) && (info.scope === 'structure' ? inStructure : !inField || info.inFields)
+          matchesCommand(candidate, event, live.current.overrides, isMac) && (info.scope === 'structure' ? inStructure : !inField || info.inFields)
         )
       })
-      if (!id) return
+      // Su Mac questi tasti li riceve già il menu nativo: gestirli qui li farebbe scattare due volte.
+      if (!id || (isMac && menuOwnsKeys(id, live.current.overrides))) return
       event.preventDefault()
       live.current.actions[id]()
     }
@@ -1259,7 +1274,7 @@ export function App(props: {
   }
 
   return (
-    <>
+    <DialogTexts.Provider value={dialogTexts}>
       <main ref={mainRef} inert={busy}>
         <AppBar
           t={t}
@@ -1392,9 +1407,13 @@ export function App(props: {
         </div>
       </main>
       {renderDialog()}
+      {/* Fuori da main e dalle finestre, che non sono aria-modal: si sentono sempre. */}
+      <div className="visually-hidden" aria-live="assertive" aria-atomic="true" data-channel="urgent">
+        {alarm}
+      </div>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
-    </>
+    </DialogTexts.Provider>
   )
 }

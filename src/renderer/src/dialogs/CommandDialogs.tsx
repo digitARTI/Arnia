@@ -113,10 +113,10 @@ export function captureDialog(ctx: {
       onKeys={(keys) => {
         if (!keys) return announce(t('keys.invalid'), false)
         const text = keysText(keys, lang, isMac)
-        const other = conflictOf(capture, keys, overrides)
+        const other = conflictOf(capture, keys, overrides, isMac)
         if (other) return announce(t('keys.conflict', { keys: text, command: COMMANDS[other].label[lang] }), false)
         // Riassegnare la combinazione predefinita equivale a ripristinarla.
-        const isDefault = keysOf(capture)[0]?.toLowerCase() === keys.toLowerCase()
+        const isDefault = keysOf(capture, undefined, isMac)[0]?.toLowerCase() === keys.toLowerCase()
         changeSettings({ shortcuts: isDefault ? without : { ...without, [capture]: keys } })
         announce(t('keys.set', { command, keys: text }))
         setDialog('shortcuts')

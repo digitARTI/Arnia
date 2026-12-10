@@ -6,7 +6,11 @@ import type { Services } from '../src/renderer/src/services'
 import type { ModelCall } from '../src/shared/engine'
 import { loadProject } from '../src/shared/project'
 
-const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const status = () => {
+  // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+  const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+  return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+}
 const logZone = () => screen.getByRole('region', { name: 'Registro' })
 const focusItem = (index: number) => act(() => screen.getAllByRole('treeitem')[index].focus())
 

@@ -200,7 +200,11 @@ describe('che cosa si può tenere', () => {
 })
 
 describe('passo per passo e ripresa nell’interfaccia', () => {
-  const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  const status = () => {
+    // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+    const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+    return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  }
   const steps = () => [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
   const services = (chat: RunHost['chat']): Services => ({
     openProject: async () => null,

@@ -226,7 +226,11 @@ describe('Per ogni elemento', () => {
 })
 
 describe('progetti inclusi nell’interfaccia', () => {
-  const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  const status = () => {
+    // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+    const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+    return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  }
   const services = (overrides: Partial<Services> = {}): Services => ({
     openProject: async () => null,
     recentProjects: async () => [],

@@ -117,7 +117,11 @@ describe('strumenti dei server nel motore', () => {
 })
 
 describe('server MCP nell’interfaccia', () => {
-  const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  const status = () => {
+    // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+    const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+    return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+  }
   const options = (dialog: HTMLElement) => within(dialog).getAllByRole('option').map((o) => o.textContent)
 
   function fake(answers: ChatResult[] = [], initial: McpServerInfo[] = []) {

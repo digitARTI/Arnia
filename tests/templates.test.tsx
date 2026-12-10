@@ -11,7 +11,11 @@ import { builtinModules } from '../src/shared/modules'
 import { loadProject, serializeProject, type Project } from '../src/shared/project'
 import { templates } from '../src/shared/templates'
 
-const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const status = () => {
+  // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+  const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+  return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+}
 const TEMPLATE = '{Control>}{Shift>}n{/Shift}{/Control}'
 const DIAGRAM = '{Control>}{Shift>}d{/Shift}{/Control}'
 

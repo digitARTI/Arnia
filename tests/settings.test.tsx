@@ -7,7 +7,11 @@ import { duplicateModule, outline, swapSiblings } from '../src/shared/graph'
 import { DEFAULT_SETTINGS, mergeSettings } from '../src/shared/settings'
 import { templates } from '../src/shared/templates'
 
-const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const status = () => {
+  // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+  const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+  return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+}
 const labels = () => screen.getAllByRole('treeitem').map((i) => i.getAttribute('aria-label'))
 const focused = () => document.activeElement?.getAttribute('aria-label')
 const SETTINGS = '{Control>},{/Control}'

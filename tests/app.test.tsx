@@ -5,7 +5,11 @@ import { App } from '../src/renderer/src/App'
 import type { Project } from '../src/shared/project'
 
 const zoneOf = (el: Element | null) => el?.closest('section')?.querySelector('h2')?.textContent
-const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
+const status = () => {
+  // Le notizie urgenti (un'esecuzione interrotta) hanno un canale loro; l'altro resta vuoto.
+  const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
+  return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
+}
 const labels = () => screen.queryAllByRole('treeitem').map((i) => i.getAttribute('aria-label'))
 const focused = () => document.activeElement?.getAttribute('aria-label')
 const ADD = '{Control>}{Shift>}a{/Shift}{/Control}'

@@ -6,6 +6,11 @@ export interface CommandInfo {
   label: Localized
   /** "Mod" è Ctrl su Windows e Cmd su Mac. La prima è quella mostrata. */
   keys: string[]
+  /**
+   * Le combinazioni su Mac, se diverse: lì Cmd+F5 accende VoiceOver e i tasti
+   * funzione chiedono Fn, quindi la prima proposta usa Cmd.
+   */
+  macKeys?: string[]
   /** 'structure': vale solo con il focus nella vista struttura. */
   scope: 'global' | 'structure'
   /** Vale anche mentre si scrive in un campo. */
@@ -33,19 +38,38 @@ export const COMMANDS = {
   duplicate: { label: { it: 'Duplica modulo', en: 'Duplicate module' }, keys: ['Mod+D'], scope: 'structure' },
   moveUp: { label: { it: 'Sposta prima', en: 'Move before' }, keys: ['Alt+ArrowUp'], scope: 'structure' },
   moveDown: { label: { it: 'Sposta dopo', en: 'Move after' }, keys: ['Alt+ArrowDown'], scope: 'structure' },
-  delete: { label: { it: 'Elimina modulo', en: 'Delete module' }, keys: ['Delete'], scope: 'structure' },
+  delete: { label: { it: 'Elimina modulo', en: 'Delete module' }, keys: ['Delete'], macKeys: ['Mod+Backspace', 'Delete'], scope: 'structure' },
   undo: { label: { it: 'Annulla', en: 'Undo' }, keys: ['Mod+Z'], scope: 'global' },
   redo: { label: { it: 'Ripeti', en: 'Redo' }, keys: ['Mod+Y', 'Mod+Shift+Z'], scope: 'global' },
-  run: { label: { it: 'Esegui agente', en: 'Run agent' }, keys: ['F5'], scope: 'global', inFields: true },
-  runStep: { label: { it: 'Esegui passo per passo', en: 'Run step by step' }, keys: ['F10'], scope: 'global', inFields: true },
-  resume: { label: { it: 'Riprendi l’esecuzione', en: 'Resume the run' }, keys: ['Mod+F5'], scope: 'global', inFields: true },
+  run: { label: { it: 'Esegui agente', en: 'Run agent' }, keys: ['F5', 'Mod+R'], macKeys: ['Mod+R', 'F5'], scope: 'global', inFields: true },
+  // F10 su Windows apre anche la barra dei menu: c'è sempre l'alternativa con Ctrl.
+  runStep: {
+    label: { it: 'Esegui passo per passo', en: 'Run step by step' },
+    keys: ['F10', 'Mod+Shift+R'],
+    macKeys: ['Mod+Shift+R', 'F10'],
+    scope: 'global',
+    inFields: true,
+  },
+  resume: {
+    label: { it: 'Riprendi l’esecuzione', en: 'Resume the run' },
+    keys: ['Mod+F5', 'Mod+Alt+R'],
+    macKeys: ['Mod+Alt+R'],
+    scope: 'global',
+    inFields: true,
+  },
   runFrom: { label: { it: 'Esegui da questo modulo', en: 'Run from this module' }, keys: [], scope: 'global' },
-  stop: { label: { it: 'Ferma esecuzione', en: 'Stop run' }, keys: ['Shift+F5'], scope: 'global', inFields: true },
+  stop: { label: { it: 'Ferma esecuzione', en: 'Stop run' }, keys: ['Shift+F5', 'Mod+.'], macKeys: ['Mod+.', 'Shift+F5'], scope: 'global', inFields: true },
   chat: { label: { it: 'Conversazione', en: 'Conversation' }, keys: ['Mod+Shift+C'], scope: 'global', inFields: true },
   services: { label: { it: 'Servizi AI', en: 'AI services' }, keys: [], scope: 'global', inFields: true },
   diagram: {
     label: { it: 'Mostra o nascondi il diagramma', en: 'Show or hide the diagram' },
     keys: ['Mod+Shift+D'],
+    scope: 'global',
+    inFields: true,
+  },
+  experience: {
+    label: { it: 'Cambia esperienza: visiva o essenziale', en: 'Switch experience: visual or essential' },
+    keys: ['Mod+Shift+E'],
     scope: 'global',
     inFields: true,
   },
@@ -68,17 +92,31 @@ export type CommandId = keyof typeof COMMANDS
 
 export interface KeyLike {
   key: string
+  /** Il tasto fisico: serve con tastiere non latine e con Option su Mac, che cambia il carattere. */
+  code?: string
   ctrlKey: boolean
   metaKey: boolean
   shiftKey: boolean
   altKey: boolean
 }
 
-function matchesKeys(keys: string, event: KeyLike): boolean {
+function sameKey(wanted: string, event: KeyLike): boolean {
+  if (event.key.toLowerCase() === wanted.toLowerCase()) return true
+  if (!event.code) return false
+  if (/^[a-z]$/i.test(wanted)) return event.code === `Key${wanted.toUpperCase()}`
+  if (/^[0-9]$/.test(wanted)) return event.code === `Digit${wanted}`
+  return wanted === '.' && event.code === 'Period'
+}
+
+function matchesKeys(keys: string, event: KeyLike, mac: boolean): boolean {
   const parts = keys.split('+')
+  // Mod è Cmd su Mac e Ctrl altrove: Ctrl su Mac resta libero per VoiceOver.
+  const mod = mac ? event.metaKey : event.ctrlKey
+  const other = mac ? event.ctrlKey : event.metaKey
   return (
-    event.key.toLowerCase() === parts[parts.length - 1].toLowerCase() &&
-    (event.ctrlKey || event.metaKey) === parts.includes('Mod') &&
+    sameKey(parts[parts.length - 1], event) &&
+    mod === parts.includes('Mod') &&
+    !other &&
     event.shiftKey === parts.includes('Shift') &&
     event.altKey === parts.includes('Alt')
   )
@@ -87,14 +125,24 @@ function matchesKeys(keys: string, event: KeyLike): boolean {
 export type Overrides = Record<string, string>
 
 /** Le combinazioni di un comando: quella scelta dalla persona, altrimenti le predefinite. */
-export function keysOf(id: CommandId, overrides?: Overrides): string[] {
+export function keysOf(id: CommandId, overrides?: Overrides, mac = false): string[] {
   const own = overrides?.[id]
   const info: CommandInfo = COMMANDS[id]
-  return own ? [own] : info.keys
+  return own ? [own] : mac ? (info.macKeys ?? info.keys) : info.keys
 }
 
-export function matchesCommand(id: CommandId, event: KeyLike, overrides?: Overrides): boolean {
-  return keysOf(id, overrides).some((keys) => matchesKeys(keys, event))
+export function matchesCommand(id: CommandId, event: KeyLike, overrides?: Overrides, mac = false): boolean {
+  return keysOf(id, overrides, mac).some((keys) => matchesKeys(keys, event, mac))
+}
+
+/**
+ * Su Mac i menu nativi rispondono ai tasti con Cmd prima della pagina: per i comandi
+ * globali validi anche nei campi la scorciatoia la gestisce il menu, non l'interfaccia.
+ */
+export function menuOwnsKeys(id: CommandId, overrides?: Overrides): boolean {
+  const info: CommandInfo = COMMANDS[id]
+  const first = keysOf(id, overrides, true)[0] ?? ''
+  return info.scope === 'global' && !!info.inFields && first.split('+').includes('Mod')
 }
 
 const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Insert', 'NumLock', 'OS'])
@@ -115,10 +163,10 @@ export function keysFromEvent(event: KeyLike): string | null {
 }
 
 /** Il comando che usa già la combinazione, se c'è. */
-export function conflictOf(id: CommandId, keys: string, overrides?: Overrides): CommandId | null {
+export function conflictOf(id: CommandId, keys: string, overrides?: Overrides, mac = false): CommandId | null {
   const same = (a: string) => a.toLowerCase() === keys.toLowerCase()
   const ids = Object.keys(COMMANDS) as CommandId[]
-  return ids.find((other) => other !== id && keysOf(other, overrides).some(same)) ?? null
+  return ids.find((other) => other !== id && keysOf(other, overrides, mac).some(same)) ?? null
 }
 
 /** Una combinazione scritta per le persone, per esempio "Ctrl+Maiusc+S". */
@@ -133,6 +181,8 @@ export function keysText(keys: string, lang: Lang, mac: boolean): string {
     ArrowLeft: lang === 'it' ? 'Freccia sinistra' : 'Left arrow',
     ArrowRight: lang === 'it' ? 'Freccia destra' : 'Right arrow',
     ',': lang === 'it' ? 'Virgola' : 'Comma',
+    '.': lang === 'it' ? 'Punto' : 'Period',
+    Backspace: mac ? (lang === 'it' ? 'Cancella' : 'Delete') : 'Backspace',
     ' ': lang === 'it' ? 'Spazio' : 'Space',
   }
   return keys
@@ -142,13 +192,13 @@ export function keysText(keys: string, lang: Lang, mac: boolean): string {
 }
 
 export function shortcutText(id: CommandId, lang: Lang, mac: boolean, overrides?: Overrides): string {
-  const keys = keysOf(id, overrides)[0]
+  const keys = keysOf(id, overrides, mac)[0]
   return keys ? keysText(keys, lang, mac) : ''
 }
 
 /** La scorciatoia nel formato dei menu di Electron. */
-export function accelerator(id: CommandId, overrides?: Overrides): string | undefined {
-  return keysOf(id, overrides)[0]
+export function accelerator(id: CommandId, overrides?: Overrides, mac = false): string | undefined {
+  return keysOf(id, overrides, mac)[0]
     ?.replace('Mod', 'CmdOrCtrl')
     .replace(/Arrow(Up|Down|Left|Right)/, '$1')
     .replace(/\+ $/, '+Space')

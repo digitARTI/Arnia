@@ -3,7 +3,7 @@ import { app, dialog, ipcMain, Menu, Notification, safeStorage, type BrowserWind
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { accelerator, COMMANDS, type CommandId } from '../shared/commands'
+import { accelerator, COMMANDS, menuOwnsKeys, type CommandId } from '../shared/commands'
 import type { Lang } from '../shared/modules'
 import { listModels, LlmError, streamChat, type ChatMessage, type ToolSpec } from '../shared/openai'
 import { toolDef } from '../shared/tools'
@@ -70,11 +70,13 @@ export function appLang(): Lang {
 function buildMenu(win: BrowserWindow, lang: Lang, shortcuts: Record<string, string>): Menu {
   const t = texts[lang]
   const mac = process.platform === 'darwin'
-  // I tasti li gestisce l'interfaccia: nel menu la scorciatoia è solo mostrata.
+  // Su Windows e Linux i tasti li gestisce l'interfaccia e il menu li mostra soltanto.
+  // Su Mac il menu risponde da sé ai tasti con Cmd validi ovunque (menuOwnsKeys) e
+  // l'interfaccia li lascia a lui; gli altri sono solo mostrati, come altrove.
   const item = (id: CommandId): MenuItemConstructorOptions => ({
     label: COMMANDS[id].label[lang],
-    accelerator: mac ? undefined : accelerator(id, shortcuts),
-    registerAccelerator: false,
+    accelerator: accelerator(id, shortcuts, mac),
+    registerAccelerator: !mac ? false : menuOwnsKeys(id, shortcuts),
     click: () => win.webContents.send('menu:command', id),
   })
   const separator: MenuItemConstructorOptions = { type: 'separator' }
@@ -132,6 +134,7 @@ function buildMenu(win: BrowserWindow, lang: Lang, shortcuts: Record<string, str
       submenu: [
         item('palette'),
         item('diagram'),
+        item('experience'),
         item('nextZone'),
         item('prevZone'),
         separator,
