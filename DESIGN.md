@@ -6,7 +6,7 @@ colors:
   shell-2: "#2a4a39"
   shell-fg: "#f4eed9"
   shell-muted: "#c3d3c5"
-  shell-line: "#5f8169"
+  shell-line: "#7a9c84"
   ground: "#e6ece3"
   surface: "#f9fbf7"
   surface-2: "#eef2eb"
@@ -30,15 +30,15 @@ colors:
   frame: "#a87842"
   frame-dark: "#6f4a22"
   stage-light: "#fff6dc"
-  pollen-words: "#e07b24"
-  pollen-words-ink: "#23190f"
-  pollen-guide: "#e0bd36"
+  pollen-words: "#b04a2e"
+  pollen-words-ink: "#ffffff"
+  pollen-guide: "#b9c46a"
   pollen-guide-ink: "#23190f"
-  pollen-mind: "#c98a2c"
-  pollen-mind-ink: "#23190f"
-  pollen-knowledge: "#557696"
+  pollen-mind: "#9c3f66"
+  pollen-mind-ink: "#ffffff"
+  pollen-knowledge: "#4a6a8a"
   pollen-knowledge-ink: "#ffffff"
-  pollen-paths: "#6f8f32"
+  pollen-paths: "#55702a"
   pollen-paths-ink: "#ffffff"
   pollen-guard: "#6b4c9a"
   pollen-guard-ink: "#ffffff"
@@ -221,7 +221,7 @@ Una famiglia per colore (vedi `pollen.ts`), ognuna con il suo testo `-ink`:
 Con `prefers-color-scheme: dark` (o `data-theme="dark"`) cambiano: `--shell` #0f2219, `--ground` #15120d, `--surface` #201b14, `--surface-2` #2a231a, `--ink` #f3e9cf, `--ink-muted` #cdbf9d, `--line` #8d7d60, `--line-soft` #4a3f2e, `--honey` #f2a81d, `--honey-ink` e `--focus` #f7c457, `--honey-soft` #4a3410, `--on-honey` #1b140b, `--danger` #f29274, `--ok` #93cf8c, `--wax` #8a6420, `--frame` #6b4a26, `--stage-light` #6e4c12. I pollini restano uguali. `data-theme="light"` forza il giorno.
 
 ### Named Rules
-**La regola del miele.** Il miele compare solo per tre cose: ciò che sta lavorando, ciò che è scelto, l'azione principale. Se un elemento ambrato non è nessuna delle tre, è sbagliato.
+**La regola del miele.** Il miele compare solo per tre cose: ciò che sta lavorando, ciò che è scelto, l'azione principale. Se un elemento ambrato non è nessuna delle tre, è sbagliato. Per questo nessun colore dei moduli somiglia al miele, e la cella che lavora ha anche un bordo scuro spesso.
 
 **La regola del polline.** Un colore per famiglia di moduli, mai l'unico segnale: il nome del tipo è sempre scritto accanto. In `essential` e nel contrasto forzato il polline sparisce o diventa `CanvasText`, e non si perde nulla.
 
