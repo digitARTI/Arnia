@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type ModelCall, type RunEvent, type RunHost } from '../src/shared/engine'
 import { connectionOptions, validate } from '../src/shared/graph'
 import { builtinModules, conditionHolds, routeOf } from '../src/shared/modules'
@@ -162,7 +162,7 @@ describe('strade nell’interfaccia', () => {
     const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
-  const services = (): Services => ({
+  const services = () => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

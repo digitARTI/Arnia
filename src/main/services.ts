@@ -1,192 +1,58 @@
-// Servizi del processo principale: file di progetto, menu, avviso alla chiusura, chiamate al modello.
-import { app, dialog, ipcMain, Menu, Notification, safeStorage, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+// Servizi del processo principale, registrati una volta all'avvio: impostazioni, servizi AI, file,
+// server MCP, cancello di sicurezza e il motore delle esecuzioni. Ogni gestore trova la sua finestra
+// da event.sender, così una finestra si chiude e si riapre senza registrare di nuovo i canali.
+import { app, dialog, ipcMain, Menu, safeStorage, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { accelerator, COMMANDS, menuOwnsKeys, type CommandId } from '../shared/commands'
 import type { Lang } from '../shared/modules'
 import { listModels, LlmError, streamChat, type ChatMessage, type ToolSpec } from '../shared/openai'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
+import { Broker, type Sender } from './broker'
+import { createConfirm } from './confirm'
 import { devEnv } from './dev'
-import { ToolGate, type Confirmation } from './gate'
+import { EngineHost, type EngineChild } from './engine-host'
+import { registerFiles } from './files'
+import { ToolGate } from './gate'
 import { Grants } from './grants'
+import { createRunHandlers } from './handlers/runs'
 import { createToolHandlers } from './handlers/tools'
-import { ProfileStore, type SaveProfileInput } from './profiles'
-import { Origins } from './origins'
-import { runTool } from './tools'
 import { knowledge } from './knowledge'
 import { McpHub, McpStore } from './mcp'
+import { buildMenu } from './menu'
+import { notifyFromWindow } from './notify'
+import { ProfileStore, type SaveProfileInput } from './profiles'
+import { appLang, texts, type Texts } from './texts'
+import { runTool } from './tools'
+import { currentWindow, setWindowHooks, windowOf } from './windows'
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024
-const MAX_RECENT = 8
-
-const texts = {
-  it: {
-    file: 'File',
-    edit: 'Modifica',
-    agent: 'Agente',
-    view: 'Vista',
-    help: 'Aiuto',
-    quit: 'Esci',
-    cut: 'Taglia',
-    copy: 'Copia',
-    paste: 'Incolla',
-    selectAll: 'Seleziona tutto',
-    zoomIn: 'Ingrandisci',
-    zoomOut: 'Riduci',
-    zoomReset: 'Dimensione normale',
-    devTools: 'Strumenti di sviluppo',
-    filter: 'Progetti di Arnia',
-    unsaved: 'Salvare le modifiche a {name}?',
-    unsavedDetail: 'Se non salvi, le modifiche andranno perse.',
-    save: 'Salva',
-    discard: 'Non salvare',
-    cancel: 'Annulla',
-    allow: 'Consenti',
-    refuse: 'Rifiuta',
-    write: '{module} vuole scrivere il file {path}.',
-    writeDetail: 'Inizio del contenuto:\n\n{content}',
-    serverTool: '{module} vuole usare lo strumento {tool} del server {server}.',
-    serverToolDetail: 'Arnia non può sapere che cosa farà lo strumento. Consenti solo se ti fidi del server.\n\nDati inviati:\n{args}',
-    site: '{module} vuole aprire il sito {site}.',
-    siteDetail: 'In questa esecuzione sono stati letti file o documenti di questo computer: l’indirizzo potrebbe contenerne una parte e mandarla al sito.\n\nIndirizzo completo:\n{url}',
-    serverCommand: 'Aggiungere il server {name}?',
-    serverCommandDetail: 'Arnia eseguirà su questo computer il comando qui sotto, con i tuoi permessi. Aggiungilo solo se sai che cosa fa.\n\n{command}',
-    serverAlways: 'Consentire sempre lo strumento {tool} del server {server} nel progetto {project}?',
-    serverAlwaysDetail: 'Nel progetto {project} lo strumento partirà senza chiedere. Negli altri progetti continuerà a chiedere.\n\nServer: {target}',
-    consent: 'Eseguire il progetto {project}?',
-    consentDetail: 'Questo progetto non è stato creato né salvato con Arnia su questo computer. Ecco che cosa può fare:\n\n{lines}',
-  },
-  en: {
-    file: 'File',
-    edit: 'Edit',
-    agent: 'Agent',
-    view: 'View',
-    help: 'Help',
-    quit: 'Quit',
-    cut: 'Cut',
-    copy: 'Copy',
-    paste: 'Paste',
-    selectAll: 'Select all',
-    zoomIn: 'Zoom in',
-    zoomOut: 'Zoom out',
-    zoomReset: 'Actual size',
-    devTools: 'Developer tools',
-    filter: 'Arnia projects',
-    unsaved: 'Save the changes to {name}?',
-    unsavedDetail: 'If you don’t save, your changes will be lost.',
-    save: 'Save',
-    discard: 'Don’t save',
-    cancel: 'Cancel',
-    allow: 'Allow',
-    refuse: 'Refuse',
-    write: '{module} wants to write the file {path}.',
-    writeDetail: 'Beginning of the content:\n\n{content}',
-    serverTool: '{module} wants to use the tool {tool} of the server {server}.',
-    serverToolDetail: 'Arnia cannot know what the tool will do. Allow only if you trust the server.\n\nData sent:\n{args}',
-    site: '{module} wants to open the site {site}.',
-    siteDetail: 'This run has read files or documents of this computer: the address could contain part of them and send it to the site.\n\nFull address:\n{url}',
-    serverCommand: 'Add the server {name}?',
-    serverCommandDetail: 'Arnia will run the command below on this computer, with your permissions. Add it only if you know what it does.\n\n{command}',
-    serverAlways: 'Always allow the tool {tool} of the server {server} in the project {project}?',
-    serverAlwaysDetail: 'In the project {project} the tool will run without asking. In other projects it will keep asking.\n\nServer: {target}',
-    consent: 'Run the project {project}?',
-    consentDetail: 'This project was not created or saved with Arnia on this computer. This is what it can do:\n\n{lines}',
-  },
-} as const
-
-export function appLang(): Lang {
-  return app.getLocale().toLowerCase().startsWith('it') ? 'it' : 'en'
-}
-
-function buildMenu(win: BrowserWindow, lang: Lang, shortcuts: Record<string, string>): Menu {
-  const t = texts[lang]
-  const mac = process.platform === 'darwin'
-  // Su Windows e Linux i tasti li gestisce l'interfaccia e il menu li mostra soltanto.
-  // Su Mac il menu risponde da sé ai tasti con Cmd validi ovunque (menuOwnsKeys) e
-  // l'interfaccia li lascia a lui; gli altri sono solo mostrati, come altrove.
-  const item = (id: CommandId): MenuItemConstructorOptions => ({
-    label: COMMANDS[id].label[lang],
-    accelerator: accelerator(id, shortcuts, mac),
-    registerAccelerator: !mac ? false : menuOwnsKeys(id, shortcuts),
-    click: () => win.webContents.send('menu:command', id),
-  })
-  const separator: MenuItemConstructorOptions = { type: 'separator' }
-  const template: MenuItemConstructorOptions[] = [
-    ...(mac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
-    {
-      label: t.file,
-      submenu: [item('new'), item('template'), item('describe'), item('open'), item('recent'), separator, item('save'), item('saveAs'), separator, item('settings'), separator, { role: 'quit', label: t.quit }],
-    },
-    {
-      label: t.edit,
-      submenu: [
-        item('undo'),
-        item('redo'),
-        separator,
-        { role: 'cut', label: t.cut },
-        { role: 'copy', label: t.copy },
-        { role: 'paste', label: t.paste },
-        { role: 'selectAll', label: t.selectAll },
-      ],
-    },
-    {
-      label: t.agent,
-      submenu: [
-        item('add'),
-        item('connect'),
-        item('disconnect'),
-        item('goto'),
-        item('rename'),
-        item('duplicate'),
-        item('moveUp'),
-        item('moveDown'),
-        item('delete'),
-        separator,
-        item('run'),
-        item('runStep'),
-        item('resume'),
-        item('runFrom'),
-        item('stop'),
-        item('chat'),
-        separator,
-        item('testModel'),
-        item('services'),
-        item('servers'),
-        separator,
-        item('powers'),
-        item('tests'),
-        item('runTests'),
-        item('limits'),
-        item('variables'),
-      ],
-    },
-    {
-      label: t.view,
-      submenu: [
-        item('palette'),
-        item('diagram'),
-        item('experience'),
-        item('nextZone'),
-        item('prevZone'),
-        separator,
-        { role: 'zoomIn', label: t.zoomIn },
-        { role: 'zoomOut', label: t.zoomOut },
-        { role: 'resetZoom', label: t.zoomReset },
-        ...(app.isPackaged ? [] : [separator, { role: 'toggleDevTools', label: t.devTools } as MenuItemConstructorOptions]),
-      ],
-    },
-    { label: t.help, submenu: [item('help'), item('shortcuts')] },
-  ]
-  return Menu.buildFromTemplate(template)
-}
+export { appLang } from './texts'
 
 const isString = (value: unknown): value is string => typeof value === 'string'
-const fill = (text: string, values: Record<string, unknown>): string =>
-  text.replace(/\{(\w+)\}/g, (_, key: string) => (typeof values[key] === 'string' ? (values[key] as string) : ''))
 
-export function registerServices(win: BrowserWindow): void {
-  const settingsFile = join(app.getPath('userData'), 'settings.json')
+const systemCrypto = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (text: string) => safeStorage.encryptString(text).toString('base64'),
+  decrypt: (data: string) => safeStorage.decryptString(Buffer.from(data, 'base64')),
+}
+
+/** Un mittente IPC come lo vede il broker: si conosce solo dal codice, e può sparire. */
+const senders = new Map<number, Sender>()
+function senderOf(contents: WebContents): Sender {
+  let sender = senders.get(contents.id)
+  if (!sender) {
+    sender = { id: contents.id, send: (channel, payload) => contents.send(channel, payload), isDestroyed: () => contents.isDestroyed() }
+    senders.set(contents.id, sender)
+  }
+  return sender
+}
+
+let registered: { engine: EngineHost } | null = null
+
+/** Registra i gestori e avvia il motore. Una volta sola: le chiamate successive non fanno nulla. */
+export function registerServices(): { engine: EngineHost } {
+  if (registered) return registered
+  const userData = app.getPath('userData')
+  const settingsFile = join(userData, 'settings.json')
   let settings: Settings = DEFAULT_SETTINGS
   try {
     settings = mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(settingsFile, 'utf8')))
@@ -195,181 +61,32 @@ export function registerServices(win: BrowserWindow): void {
   }
   const langOf = (): Lang => (settings.lang === 'system' ? appLang() : settings.lang)
   let lang = langOf()
-  let t: (typeof texts)[Lang] = texts[lang]
-  Menu.setApplicationMenu(buildMenu(win, lang, settings.shortcuts))
+  let t: Texts = texts[lang]
+  const setMenu = () =>
+    Menu.setApplicationMenu(
+      buildMenu(lang, settings.shortcuts, (id, win) => {
+        const target = win ?? currentWindow()
+        if (target && !target.isDestroyed()) target.webContents.send('menu:command', id)
+      }),
+    )
+  setMenu()
 
-  // L'interfaccia può scrivere solo nei file che la persona ha scelto in una finestra di sistema.
-  const approved = new Set<string>()
-  const filters = () => [{ name: t.filter, extensions: ['json'] }]
+  const files = registerFiles(() => t)
 
-  // Gli ultimi progetti aperti o salvati, dal più recente.
-  const recentFile = join(app.getPath('userData'), 'recent.json')
-  let recent: string[] = []
-  try {
-    const data: unknown = JSON.parse(readFileSync(recentFile, 'utf8'))
-    if (Array.isArray(data)) recent = data.filter(isString).slice(0, MAX_RECENT)
-  } catch {
-    // Nessun elenco ancora.
-  }
-  const setRecent = (list: string[]) => {
-    recent = list.slice(0, MAX_RECENT)
-    try {
-      writeFileSync(recentFile, JSON.stringify(recent, null, 2), 'utf8')
-    } catch (error) {
-      console.error('Elenco dei recenti non salvato:', error)
-    }
-  }
-  const remember = (path: string) => setRecent([path, ...recent.filter((p) => p !== path)])
-  // Da dove viene ogni file di progetto: salvato da Arnia su questo computer, o ricevuto.
-  const origins = new Origins(join(app.getPath('userData'), 'origini.json'))
-  const readProject = async (path: string) => {
-    if ((await stat(path)).size > MAX_FILE_BYTES) return { path, text: null }
-    approved.add(path)
-    remember(path)
-    return { path, text: await readFile(path, 'utf8'), origin: origins.of(path) }
-  }
-
-  // Solo in sviluppo: un percorso fisso al posto delle finestre di sistema, per le prove automatiche.
-  const fixedFile = devEnv('ARNIA_FILE')
-
-  ipcMain.handle('project:open', async () => {
-    if (fixedFile) return readProject(fixedFile)
-    const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters() })
-    const path = result.filePaths[0]
-    if (result.canceled || !path) return null
-    return readProject(path)
-  })
-
-  // Salvataggio automatico: una bozza del progetto con modifiche non salvate.
-  // Se l'app si chiude bene la bozza viene tolta; se resta, al prossimo avvio si recupera.
-  const draftFile = join(app.getPath('userData'), 'bozza.json')
-  // Un progetto da includere in un altro: si legge e basta, senza metterlo tra i recenti
-  // né autorizzarne la scrittura. In sviluppo ARNIA_SOTTO sostituisce la finestra di sistema.
-  const fixedSub = devEnv('ARNIA_SOTTO')
-  ipcMain.handle('project:read', async () => {
-    let path = fixedSub
-    if (!path) {
-      const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: filters() })
-      if (result.canceled || !result.filePaths[0]) return null
-      path = result.filePaths[0]
-    }
-    if ((await stat(path)).size > MAX_FILE_BYTES) return { path, text: null }
-    return { path, text: await readFile(path, 'utf8') }
-  })
-
-  ipcMain.handle('draft:get', () => {
-    try {
-      const data = JSON.parse(readFileSync(draftFile, 'utf8')) as { path?: unknown; text?: unknown }
-      if (!isString(data.text)) return null
-      const path = isString(data.path) ? data.path : null
-      if (path) approved.add(path)
-      return { path, text: data.text }
-    } catch {
-      return null
-    }
-  })
-  ipcMain.on('draft:set', (_event, draft: { path?: unknown; text?: unknown } | null) => {
-    try {
-      if (!draft || !isString(draft.text) || draft.text.length > MAX_FILE_BYTES) return rmSync(draftFile, { force: true })
-      const path = isString(draft.path) && approved.has(draft.path) ? draft.path : null
-      const temporary = `${draftFile}.tmp`
-      writeFileSync(temporary, JSON.stringify({ path, text: draft.text }), 'utf8')
-      renameSync(temporary, draftFile)
-    } catch (error) {
-      console.error('Bozza non salvata:', error)
-    }
-  })
-  win.on('closed', () => rmSync(draftFile, { force: true }))
-
-  ipcMain.handle('project:recent', () => recent)
-  // Si riapre solo un file che è nell'elenco: l'interfaccia non può chiedere un percorso qualsiasi.
-  ipcMain.handle('project:open-recent', async (_event, path: unknown) => {
-    if (!isString(path) || !recent.includes(path)) return null
-    try {
-      return await readProject(path)
-    } catch {
-      setRecent(recent.filter((p) => p !== path))
-      return { path, text: null, missing: true }
-    }
-  })
-
-  ipcMain.handle('project:save', async (_event, args: { path: unknown; text: unknown; name: unknown }) => {
-    if (!isString(args.text) || args.text.length > MAX_FILE_BYTES) return null
-    let path = isString(args.path) && approved.has(args.path) ? args.path : null
-    if (!path && fixedFile) {
-      path = fixedFile
-      approved.add(path)
-    }
-    if (!path) {
-      const suggested = isString(args.name) ? args.name.replace(/[^a-z0-9-]/gi, '-') : 'progetto'
-      const result = await dialog.showSaveDialog(win, { defaultPath: `${suggested}.arnia.json`, filters: filters() })
-      if (result.canceled || !result.filePath) return null
-      path = result.filePath
-      approved.add(path)
-    }
-    // Scrittura in due tempi: un arresto a metà non lascia un file troncato.
-    const temporary = `${path}.tmp`
-    await writeFile(temporary, args.text, 'utf8')
-    await rename(temporary, path)
-    origins.saved(path, args.text)
-    remember(path)
-    return path
-  })
-
-  const askUnsaved = (name: string): number =>
-    dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      message: t.unsaved.replace('{name}', name),
-      detail: t.unsavedDetail,
-      buttons: [t.save, t.discard, t.cancel],
-      defaultId: 0,
-      cancelId: 2,
-      noLink: true,
-    })
-
-  ipcMain.handle('project:confirm-discard', (_event, name: unknown) => {
-    return (['save', 'discard', 'cancel'] as const)[askUnsaved(isString(name) ? name : '')]
-  })
-
-  let dirty: { name: string } | null = null
-  let closing = false
-  ipcMain.on('window:dirty', (_event, name: unknown) => {
-    dirty = isString(name) ? { name } : null
-  })
-  ipcMain.on('window:close', () => {
-    closing = true
-    win.close()
-  })
-  win.on('close', (event) => {
-    if (!dirty || closing) return
-    event.preventDefault()
-    const choice = askUnsaved(dirty.name)
-    if (choice === 0) win.webContents.send('menu:command', 'saveAndClose')
-    else if (choice === 1) {
-      closing = true
-      win.close()
-    }
-  })
-
-  const store = new ProfileStore(
-    join(app.getPath('userData'), 'services.json'),
-    {
-      available: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
-      decrypt: (data) => safeStorage.decryptString(Buffer.from(data, 'base64')),
-    },
-    lang,
-  )
+  const store = new ProfileStore(join(userData, 'services.json'), systemCrypto, lang)
   ipcMain.handle('profiles:list', () => store.list())
   ipcMain.handle('profiles:save', (_event, input: SaveProfileInput) => {
     const clean: SaveProfileInput = {}
     for (const field of ['id', 'name', 'baseUrl', 'key'] as const) {
       if (isString(input?.[field])) clean[field] = input[field]
     }
-    return store.save(clean)
+    const result = store.save(clean)
+    sendConfig()
+    return result
   })
   ipcMain.handle('profiles:remove', (_event, id: unknown) => {
     if (isString(id)) store.remove(id)
+    sendConfig()
   })
 
   ipcMain.handle('settings:get', () => settings)
@@ -383,7 +100,8 @@ export function registerServices(win: BrowserWindow): void {
     lang = langOf()
     t = texts[lang]
     store.setLang(lang)
-    Menu.setApplicationMenu(buildMenu(win, lang, settings.shortcuts))
+    setMenu()
+    sendConfig()
     return settings
   })
 
@@ -405,6 +123,8 @@ export function registerServices(win: BrowserWindow): void {
     }
   })
 
+  // Le chiamate al modello fuori dalle esecuzioni (prova del servizio, "Descrivi il progetto", assistente):
+  // restano nel principale. Quelle delle esecuzioni le fa il motore.
   const running = new Map<string, AbortController>()
   ipcMain.handle(
     'llm:chat',
@@ -450,78 +170,23 @@ export function registerServices(win: BrowserWindow): void {
   })
 
   // Il progetto aspetta la persona: se la finestra non è in primo piano, lo dice una notifica di sistema.
-  let lastNotice: Notification | null = null
-  ipcMain.on('window:notify', (_event, req: { title: unknown; body: unknown }) => {
-    if (win.isDestroyed() || win.isFocused()) return
-    win.flashFrame(true)
-    win.once('focus', () => win.flashFrame(false))
-    if (!Notification.isSupported()) return
-    lastNotice?.close()
-    const notice = new Notification({ title: String(req?.title ?? '').slice(0, 120), body: String(req?.body ?? '').slice(0, 300) })
-    notice.on('click', () => {
-      if (win.isDestroyed()) return
-      if (win.isMinimized()) win.restore()
-      win.show()
-      win.focus()
-    })
-    notice.show()
-    lastNotice = notice
-    if (devEnv('ARNIA_PROVA')) console.log('[prova] notifica:', String(req?.title ?? ''))
-  })
+  ipcMain.on('window:notify', (event, req: { title: unknown; body: unknown }) => notifyFromWindow(windowOf(event.sender), req))
 
   // I server MCP: li aggiunge la persona, e solo i loro strumenti noti e non esclusi si possono usare.
-  const mcpStore = new McpStore(join(app.getPath('userData'), 'mcp.json'), {
-    available: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
-    decrypt: (data) => safeStorage.decryptString(Buffer.from(data, 'base64')),
-  })
+  const mcpStore = new McpStore(join(userData, 'mcp.json'), systemCrypto)
   const hub = new McpHub(mcpStore)
   app.on('will-quit', () => hub.closeAll())
   // Le autorizzazioni della persona, legate al progetto: cartelle e "Consenti sempre" dei server.
-  // Il vecchio folders.json, che valeva per tutti i progetti, non si legge più: ogni progetto sceglie le sue cartelle.
-  const grants = new Grants(join(app.getPath('userData'), 'autorizzazioni.json'))
+  const grants = new Grants(join(userData, 'autorizzazioni.json'))
 
   // Le domande del processo principale: una finestra di sistema, che uno script dell'interfaccia non può simulare.
-  // Solo in sviluppo, ARNIA_CONFERME=si oppure =no risponde da sé, per le prove automatiche.
-  const fixedAnswer = devEnv('ARNIA_CONFERME')
-  const confirm = async (q: Confirmation): Promise<boolean> => {
-    if (fixedAnswer === 'si' || fixedAnswer === 'no') {
-      console.log(`[prova] conferma ${q.kind}: ${fixedAnswer}`)
-      return fixedAnswer === 'si'
-    }
-    if (win.isDestroyed()) return false
-    const clip = (text: string, max = 1500) => (text.length > max ? `${text.slice(0, max)}…` : text)
-    const [message, detail] =
-      q.kind === 'write'
-        ? [fill(t.write, q), fill(t.writeDetail, { content: clip(q.content) })]
-        : q.kind === 'server-tool'
-          ? [fill(t.serverTool, q), fill(t.serverToolDetail, { args: clip(JSON.stringify(q.args, null, 2)) })]
-          : q.kind === 'site'
-            ? [fill(t.site, q), fill(t.siteDetail, { url: clip(q.url) })]
-            : q.kind === 'server-command'
-              ? [fill(t.serverCommand, q), fill(t.serverCommandDetail, { command: clip(q.command) })]
-              : q.kind === 'server-always'
-                ? [fill(t.serverAlways, q), fill(t.serverAlwaysDetail, q)]
-                : [fill(t.consent, q), fill(t.consentDetail, { lines: q.lines.map((line) => `- ${line}`).join('\n') })]
-    if (!win.isFocused()) win.flashFrame(true)
-    const { response } = await dialog.showMessageBox(win, {
-      type: q.kind === 'server-command' || q.kind === 'consent' ? 'warning' : 'question',
-      message,
-      detail,
-      buttons: [t.allow, t.refuse],
-      // Invio e Esc scelgono "Rifiuta": consentire richiede una scelta esplicita.
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
-    })
-    win.flashFrame(false)
-    return response === 0
-  }
+  const confirm = createConfirm(() => t, currentWindow)
+  const gate = new ToolGate({ grants, mcp: mcpStore, confirm })
 
   // Solo in sviluppo: una cartella fissa al posto della finestra di sistema, per le prove automatiche.
   const fixedFolder = devEnv('ARNIA_CARTELLA')
-  const handlers = createToolHandlers({
-    gate: new ToolGate({ grants, mcp: mcpStore, confirm }),
+  const tools = createToolHandlers({
+    gate,
     grants,
     mcp: mcpStore,
     hub,
@@ -530,24 +195,92 @@ export function registerServices(win: BrowserWindow): void {
     confirm,
     chooseFolder: async () => {
       if (fixedFolder) return fixedFolder
-      const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+      const win = currentWindow()
+      const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
     },
-    origins: { of: (path) => (approved.has(path) ? origins.of(path) : null), trust: (path) => origins.trust(path) },
+    origins: files.origins,
     running,
     lang: () => lang,
   })
-  ipcMain.handle('run:begin', (_event, req: unknown) => handlers['run:begin'](req))
-  ipcMain.on('run:end', (_event, runId: unknown) => handlers['run:end'](runId))
-  ipcMain.handle('tool:run', (_event, req: unknown) => handlers['tool:run'](req))
-  ipcMain.handle('folder:choose', (_event, project: unknown) => handlers['folder:choose'](project))
-  ipcMain.handle('mcp:list', (_event, project: unknown) => handlers['mcp:list'](project))
-  ipcMain.handle('mcp:save', (_event, input: unknown) => handlers['mcp:save'](input))
+  ipcMain.handle('folder:choose', (_event, project: unknown) => tools['folder:choose'](project))
+  ipcMain.handle('mcp:list', (_event, project: unknown) => tools['mcp:list'](project))
+  ipcMain.handle('mcp:save', (_event, input: unknown) => {
+    const result = tools['mcp:save'](input)
+    sendConfig()
+    return result
+  })
   ipcMain.handle('mcp:remove', (_event, id: unknown) => {
     if (!isString(id)) return
     hub.close(id)
     mcpStore.remove(id)
+    sendConfig()
   })
-  ipcMain.handle('mcp:discover', (_event, req: unknown) => handlers['mcp:discover'](req))
-  ipcMain.handle('mcp:policy', (_event, req: unknown) => handlers['mcp:policy'](req))
+  ipcMain.handle('mcp:discover', (_event, req: unknown) => tools['mcp:discover'](req))
+  ipcMain.handle('mcp:policy', (_event, req: unknown) => tools['mcp:policy'](req))
+
+  // Il motore: un processo a parte che esegue i progetti (docs/tappa-3.md, sezione 2).
+  const config = () => ({
+    lang,
+    settings: settings as unknown as Record<string, unknown>,
+    profiles: store.list().map((p) => ({ id: p.id, baseUrl: p.baseUrl, local: p.local })),
+    mcpServers: mcpStore.list().map((s) => ({ id: s.id, name: s.name })),
+  })
+  const broker = new Broker()
+  // Le funzioni del motore servono ai gestori prima che il motore esista: si legano dopo.
+  const engineRef: { current: EngineHost | null } = { current: null }
+  const runs = createRunHandlers({
+    tools,
+    gate,
+    broker,
+    running,
+    engine: {
+      get alive() {
+        return engineRef.current?.alive ?? false
+      },
+      request: (type, body, timeout) => engineRef.current ? engineRef.current.request(type, body, timeout) : Promise.reject({ code: 'engine-stopped' }),
+      send: (type, body) => engineRef.current?.send(type, body),
+      reply: (re, body) => engineRef.current?.reply(re, body),
+    },
+    secrets: {
+      profile: (id) => {
+        const profile = store.resolve(id)
+        return profile ? (profile.apiKey ?? '') : null
+      },
+    },
+    serverName: (id) => mcpStore.get(id)?.name ?? id,
+  })
+  const engine = new EngineHost({
+    spawn: () => utilityProcess.fork(join(__dirname, 'engine.js'), [], { serviceName: 'Arnia motore', stdio: 'inherit' }) as unknown as EngineChild,
+    hello: () => ({ userData, ...config() }),
+    onMessage: (message) => void runs.engineMessage(message),
+    onExit: (code) => {
+      console.error(`[arnia] il motore si è fermato (codice ${code})`)
+      runs.engineStopped()
+    },
+    onGiveUp: () => console.error('[arnia] il motore si è fermato troppe volte: non si riavvia più'),
+  })
+  engineRef.current = engine
+  function sendConfig() {
+    if (engine.alive) engine.send('config.update', config())
+  }
+
+  ipcMain.handle('run:start', (event: IpcMainInvokeEvent, request: unknown) => runs['run:start'](senderOf(event.sender), request))
+  ipcMain.on('run:answer', (event: IpcMainEvent, answer: unknown) => runs['run:answer'](senderOf(event.sender), answer))
+  ipcMain.on('run:stop', (event: IpcMainEvent, runId: unknown) => runs['run:stop'](senderOf(event.sender), runId))
+
+  setWindowHooks({
+    onClose: files.onClose,
+    onClosed: (contents) => {
+      files.onClosed(contents)
+      const sender = senders.get(contents.id)
+      if (sender) runs.senderGone(sender)
+      senders.delete(contents.id)
+    },
+  })
+
+  engine.start()
+  registered = { engine }
+  return registered
 }

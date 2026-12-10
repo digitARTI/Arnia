@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type RunEvent, type RunHost } from '../src/shared/engine'
 import type { Project } from '../src/shared/project'
 import { keepable, keptValues, type Checkpoint } from '../src/shared/resume'
@@ -206,7 +206,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
   const steps = () => [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
-  const services = (chat: RunHost['chat']): Services => ({
+  const services = (chat: RunHost['chat']) => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

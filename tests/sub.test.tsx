@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
 import { runProject, type ModelCall, type RunEvent, type RunHost, type ToolRequest } from '../src/shared/engine'
 import { connectionOptions, validate } from '../src/shared/graph'
 import { builtinModules, definitionOf, itemsOf } from '../src/shared/modules'
@@ -231,7 +231,7 @@ describe('progetti inclusi nell’interfaccia', () => {
     const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
-  const services = (overrides: Partial<Services> = {}): Services => ({
+  const services = (overrides: Partial<LocalServices> = {}) => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

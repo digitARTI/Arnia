@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type ModelCall, type RunEvent, type ServerTool, type ToolRequest } from '../src/shared/engine'
 import type { McpPolicy, McpServerInfo, SaveMcpInput } from '../src/shared/mcp'
 import type { ChatResult } from '../src/shared/openai'
@@ -139,7 +139,7 @@ describe('server MCP nell’interfaccia', () => {
       calls: model.calls,
       menu: null as ((id: string) => void) | null,
     }
-    const services: Services = {
+    const services = motoreLocale({
       openProject: async () => null,
       beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
       endRun: () => {},
@@ -200,7 +200,7 @@ describe('server MCP nell’interfaccia', () => {
         server.tools.find((t) => t.name === name)!.policy = policy
         return structuredClone(server)
       },
-    }
+    })
     return { services, state }
   }
 
@@ -315,8 +315,9 @@ describe('server MCP nell’interfaccia', () => {
     ])
     // Gli strumenti si leggono con le scelte di questo progetto.
     expect(state.discovered).toEqual([['conti', false, 'con-server']])
-    // Solo lo strumento che chiede ogni volta fa comparire la notifica, se la finestra non è in primo piano.
-    expect(state.notices).toEqual(['Arnia: Agente ti chiede un permesso | annota'])
+    // La notifica del permesso la manda il processo principale insieme alla sua finestra di sistema
+    // (src/main/confirm.ts), solo quando chiede davvero: l'interfaccia non ne manda.
+    expect(state.notices).toEqual([])
     const log = screen.getByRole('region', { name: 'Registro' })
     expect(log.textContent).toContain('Agente: usa lo strumento somma del server Conti.')
     expect([...log.querySelectorAll('ol.steps li')].map((li) => li.textContent)).toContain(

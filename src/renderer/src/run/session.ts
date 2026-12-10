@@ -1,13 +1,20 @@
 // Le forme dei dati di un'esecuzione: la sessione in corso, le domande alla persona, i passi.
 import type { ReviewRequest, ReviewVerdict } from '../../../shared/engine'
 
-/** L'esecuzione in corso: si ferma con il controller, e le domande aperte aspettano qui la risposta. */
+/**
+ * Il lavoro in corso: un'esecuzione nel motore (con il suo runId) o una prova del modello nell'interfaccia.
+ * Si ferma con `stop` (o il controller), e le domande aperte aspettano qui la risposta della persona.
+ */
 export interface RunSession {
   controller: AbortController
+  /** L'esecuzione nel motore, appena partita. */
+  runId?: string | null
+  /** Ferma l'esecuzione: nel motore, oltre al controller. */
+  stop?: () => void
   resolveInput: ((value: string | null) => void) | null
   resolveReview?: ((verdict: ReviewVerdict | null) => void) | null
-  resolveStep?: ((go: boolean) => void) | null
-  stepping?: boolean
+  /** true: prosegui; 'all': prosegui fino alla fine senza fermarti; false: fermati. */
+  resolveStep?: ((go: boolean | 'all') => void) | null
 }
 
 /** Un passo mostrato nel Registro. */

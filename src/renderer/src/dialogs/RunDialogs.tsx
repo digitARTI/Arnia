@@ -41,9 +41,8 @@ export function runDialog(ctx: {
         stopText={t('review.stop')}
         onAnswer={(answer) => {
           const session = runRef.current
-          if (answer === 'stop') session?.controller.abort()
-          if (answer === 'all' && session) session.stepping = false
-          session?.resolveStep?.(answer !== 'stop')
+          if (answer === 'stop') (session?.stop ?? (() => session?.controller.abort()))()
+          session?.resolveStep?.(answer === 'stop' ? false : answer === 'all' ? 'all' : true)
         }}
       />
     )
@@ -63,7 +62,7 @@ export function runDialog(ctx: {
         stopText={t('review.stop')}
         onAnswer={(verdict) => {
           const session = runRef.current
-          if (verdict === null) session?.controller.abort()
+          if (verdict === null) (session?.stop ?? (() => session?.controller.abort()))()
           session?.resolveReview?.(verdict)
         }}
       />

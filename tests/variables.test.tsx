@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { retryable, runProject, type ModelCall, type RunEvent, type RunHost } from '../src/shared/engine'
 import { connectionOptions } from '../src/shared/graph'
 import { validate } from '../src/shared/graph'
@@ -270,7 +270,7 @@ describe('variabili e campi nell’interfaccia', () => {
     const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
-  const services = (chat: RunHost['chat']): Services => ({
+  const services = (chat: RunHost['chat']) => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

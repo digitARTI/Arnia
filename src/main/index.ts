@@ -2,8 +2,8 @@ import { app, BrowserWindow, session } from 'electron'
 import { join } from 'node:path'
 import { contentSecurityPolicy } from './csp'
 import { devEnv, devServerUrl } from './dev'
-import { startDevScenario } from './prove'
 import { registerServices } from './services'
+import { createWindow } from './windows'
 
 // Il server di sviluppo dell'interfaccia vale solo fuori dall'app installata: un'app installata
 // carica sempre i suoi file, qualunque cosa ci sia nell'ambiente.
@@ -13,37 +13,11 @@ const devUrl = devServerUrl()
 const dataDir = devEnv('ARNIA_DATI')
 if (dataDir) app.setPath('userData', dataDir)
 
-function createWindow(): void {
-  const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    title: 'Arnia',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-    },
+const openWindow = () =>
+  createWindow((win) => {
+    if (devUrl) void win.loadURL(devUrl)
+    else void win.loadFile(join(__dirname, '../renderer/index.html'))
   })
-  registerServices(win)
-  // L'interfaccia non apre finestre e non naviga altrove.
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  // Gli errori di caricamento finiscono nel registro del processo principale.
-  win.webContents.on('did-fail-load', (_event, code, description, url) => {
-    console.error(`[arnia] caricamento fallito ${code} ${description} ${url}`)
-  })
-  win.webContents.on('render-process-gone', (_event, details) => {
-    console.error(`[arnia] interfaccia terminata: ${details.reason}`)
-  })
-  win.webContents.on('console-message', (event) => {
-    if (event.level === 'error' || event.level === 'warning') console.error(`[arnia] interfaccia: ${event.message}`)
-  })
-  // Solo in sviluppo: le prove automatiche guidate da ARNIA_PROVA (src/main/prove.ts).
-  startDevScenario(win)
-  if (devUrl) void win.loadURL(devUrl)
-  else void win.loadFile(join(__dirname, '../renderer/index.html'))
-}
 
 void app.whenReady().then(() => {
   // Chromium attiva l'albero di accessibilità solo quando riconosce uno screen reader.
@@ -59,8 +33,24 @@ void app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
 
-  createWindow()
+  // I gestori dei canali e il motore: una volta sola, prima della finestra.
+  const { engine } = registerServices()
+  openWindow()
+
+  // Su Mac l'app può restare senza finestre (per esempio durante le prove): l'icona del Dock ne riapre una.
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) openWindow()
+  })
+
+  // Alla chiusura il motore finisce ciò che sta scrivendo e chiude l'archivio.
+  let quitting = false
+  app.on('before-quit', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    quitting = true
+    void engine.stop('quit').finally(() => app.quit())
+  })
 })
 
-// Arnia ha una sola finestra: chiuderla chiude l'app, anche su Mac.
+// Chiudere l'ultima finestra chiude l'app, anche su Mac.
 app.on('window-all-closed', () => app.quit())

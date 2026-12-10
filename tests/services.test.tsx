@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { checkUrl, ProfileStore, type SystemCrypto } from '../src/main/profiles'
 import { App } from '../src/renderer/src/App'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
-import type { ProfileInfo, Services } from '../src/renderer/src/services'
+import type { ProfileInfo } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import type { ModelCall } from '../src/shared/engine'
 
 // Una cifratura finta ma riconoscibile: se la chiave comparisse in chiaro nel file, la prova lo vedrebbe.
@@ -105,7 +106,7 @@ function fake() {
     { id: 'ollama', name: 'Ollama, sul computer', baseUrl: 'http://localhost:11434/v1', local: true, hasKey: false, builtin: true },
   ]
   const state = { saved: [] as unknown[], calls: [] as ModelCall[], menu: null as ((id: string) => void) | null }
-  const services: Services = {
+  const services = motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},
@@ -151,7 +152,7 @@ function fake() {
       state.calls.push(call)
       return { text: 'Fatto' }
     },
-  }
+  })
   return { services, state }
 }
 

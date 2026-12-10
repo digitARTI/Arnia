@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
+import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
 import { buildProject, planPrompt, readPlan, type Plan } from '../src/shared/describe'
 import { runProject, type ModelCall, type RunHost } from '../src/shared/engine'
 import { validate } from '../src/shared/graph'
@@ -136,7 +137,7 @@ describe('creazione da descrizione nell’interfaccia', () => {
     const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
-  const services = (chat: RunHost['chat'], more: Partial<Services> = {}): Services => ({
+  const services = (chat: RunHost['chat'], more: Partial<LocalServices> = {}) => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

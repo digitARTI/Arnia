@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
-import type { Draft, Services } from '../src/renderer/src/services'
+import type { Draft } from '../src/renderer/src/services'
+import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
 import { accelerator, conflictOf, keysFromEvent, matchesCommand } from '../src/shared/commands'
 import type { ModelCall } from '../src/shared/engine'
 import { testModel } from '../src/shared/modeltest'
@@ -18,9 +19,9 @@ const status = () => {
 const logZone = () => screen.getByRole('region', { name: 'Registro' })
 const key = (k: string, mods: object = {}) => ({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods })
 
-function fake(overrides: Partial<Services> = {}) {
+function fake(overrides: Partial<LocalServices> = {}) {
   const state = { drafts: [] as (Draft | null)[], settings: [] as Partial<Settings>[], calls: [] as ModelCall[] }
-  const services: Services = {
+  const services = motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},
@@ -59,7 +60,7 @@ function fake(overrides: Partial<Services> = {}) {
       return { text: 'Buongiorno' }
     },
     ...overrides,
-  }
+  })
   return { services, state }
 }
 

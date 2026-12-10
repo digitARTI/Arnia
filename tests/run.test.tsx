@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
 import type { ModelCall } from '../src/shared/engine'
 import { loadProject } from '../src/shared/project'
 
@@ -14,7 +14,7 @@ const status = () => {
 const logZone = () => screen.getByRole('region', { name: 'Registro' })
 const focusItem = (index: number) => act(() => screen.getAllByRole('treeitem')[index].focus())
 
-function fake(overrides: Partial<Services> = {}) {
+function fake(overrides: Partial<LocalServices> = {}) {
   const state = {
     saved: [] as { path: string | null; text: string }[],
     dirty: [] as (string | null)[],
@@ -22,7 +22,7 @@ function fake(overrides: Partial<Services> = {}) {
     closed: 0,
     menu: null as ((id: string) => void) | null,
   }
-  const services: Services = {
+  const services = motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},
@@ -70,7 +70,7 @@ function fake(overrides: Partial<Services> = {}) {
       return { text: 'Buongiorno' }
     },
     ...overrides,
-  }
+  })
   return { services, state }
 }
 

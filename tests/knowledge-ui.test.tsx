@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type ModelCall, type RunEvent, type RunHost, type ToolRequest } from '../src/shared/engine'
 import { validate } from '../src/shared/graph'
 import type { KnowledgeRequest, KnowledgeResult } from '../src/shared/knowledge'
@@ -120,7 +121,7 @@ describe('Conoscenza nell’interfaccia', () => {
   function fake(answer: () => Promise<string>) {
     const tools: ToolRequest[] = []
     const prompts: ModelCall[] = []
-    const services: Services = {
+    const services = motoreLocale({
       openProject: async () => null,
       beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
       endRun: () => {},
@@ -151,7 +152,7 @@ describe('Conoscenza nell’interfaccia', () => {
       removeProfile: async () => {},
       listModels: async () => ({ ok: true, models: ['llama3.2'] }),
       chat: async (call) => (prompts.push(call), { text: 'Sì, la mattina.' }),
-    }
+    })
     return { services, tools, prompts }
   }
   const start = async (services: Services, p = project()) => {

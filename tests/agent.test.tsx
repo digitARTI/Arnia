@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
 import { runProject, type ModelCall, type RunEvent, type RunHost, type ToolRequest } from '../src/shared/engine'
 import { validate } from '../src/shared/graph'
 import { builtinModules } from '../src/shared/modules'
@@ -231,7 +231,7 @@ describe('modulo Agente nell’interfaccia', () => {
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
 
-  function fake(answers: ChatResult[], overrides: Partial<Services> = {}) {
+  function fake(answers: ChatResult[], overrides: Partial<LocalServices> = {}) {
     const model = script(answers)
     const state = {
       tools: [] as ToolRequest[],
@@ -241,7 +241,7 @@ describe('modulo Agente nell’interfaccia', () => {
       ended: [] as string[],
       notices: [] as string[],
     }
-    const services: Services = {
+    const services = motoreLocale({
       openProject: async () => null,
       beginRun: async (project, path) => {
         state.begun.push({ project, path })
@@ -282,7 +282,7 @@ describe('modulo Agente nell’interfaccia', () => {
         return 'Written nota.txt (4 characters).'
       },
       ...overrides,
-    }
+    })
     return { services, state }
   }
 
@@ -306,8 +306,9 @@ describe('modulo Agente nell’interfaccia', () => {
       { name: 'write_file', args: { path: 'nota.txt', content: 'Ciao' }, folder: FOLDER, path: ['agente'], inner: false, site: 'agente#2', runId: 'esecuzione-1' },
     ])
     expect(state.ended).toEqual(['esecuzione-1'])
-    // Se la finestra non è in primo piano, la notifica dice che il progetto aspetta una risposta.
-    expect(state.notices).toEqual(['Arnia: Agente ti chiede un permesso | nota.txt'])
+    // La notifica del permesso la manda il processo principale insieme alla sua finestra di sistema
+    // (src/main/confirm.ts), solo quando chiede davvero: l'interfaccia non ne manda.
+    expect(state.notices).toEqual([])
     const log = screen.getByRole('region', { name: 'Registro' })
     expect(log.textContent).toContain('Agente: vuole scrivere il file nota.txt.')
     expect(log.textContent).toContain('Agente: file nota.txt scritto.')

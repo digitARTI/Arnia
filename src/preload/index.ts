@@ -7,6 +7,15 @@ ipcRenderer.on('llm:delta', (_event, message: { requestId: string; delta: string
   deltaHandlers.get(message.requestId)?.(message.delta)
 })
 
+/** Un ascoltatore di un canale del processo principale; la funzione restituita lo toglie. */
+const listen = (channel: string, handler: (message: unknown) => void) => {
+  const listener = (_event: unknown, message: unknown) => handler(message)
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
+  }
+}
+
 contextBridge.exposeInMainWorld('arnia', {
   platform: process.platform,
   openProject: () => ipcRenderer.invoke('project:open'),
@@ -44,12 +53,15 @@ contextBridge.exposeInMainWorld('arnia', {
   // La cartella vale solo per il progetto indicato (il suo codice).
   chooseFolder: (project?: string) => ipcRenderer.invoke('folder:choose', project),
   readProjectFile: () => ipcRenderer.invoke('project:read'),
-  // Prima di un'esecuzione: il processo principale registra il progetto e ne controlla ogni strumento.
-  // `path` è il file da cui il progetto è stato aperto, se c'è: un progetto ricevuto chiede conferma.
-  beginRun: (project: unknown, path: string | null) => ipcRenderer.invoke('run:begin', { project, path }),
-  endRun: (runId: string) => ipcRenderer.send('run:end', runId),
-  // La richiesta deve contenere runId, path e inner, come li dà il motore.
-  runTool: (request: unknown) => ipcRenderer.invoke('tool:run', request),
+  // Le esecuzioni: le fa il motore, l'interfaccia ne vede gli eventi. `path` è il file da cui il progetto
+  // è stato aperto, se c'è: un progetto ricevuto chiede conferma con una finestra di sistema.
+  startRun: (request: unknown) => ipcRenderer.invoke('run:start', request),
+  onRunEvent: (handler: (message: unknown) => void) => listen('run:event', handler),
+  onRunAsk: (handler: (message: unknown) => void) => listen('run:ask', handler),
+  onRunEnded: (handler: (message: unknown) => void) => listen('run:ended', handler),
+  // Una risposta di contenuto (testo, verdetto, passo per passo). I permessi li chiede il processo principale.
+  answerRun: (runId: string, askId: string, answer: unknown) => ipcRenderer.send('run:answer', { runId, askId, answer }),
+  stopRun: (runId: string) => ipcRenderer.send('run:stop', runId),
   listServers: (project?: string) => ipcRenderer.invoke('mcp:list', project),
   saveServer: (input: unknown) => ipcRenderer.invoke('mcp:save', input),
   removeServer: (id: string) => ipcRenderer.invoke('mcp:remove', id),

@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type ReviewRequest, type RunEvent, type RunHost } from '../src/shared/engine'
 import { validate } from '../src/shared/graph'
 import { builtinModules } from '../src/shared/modules'
@@ -162,7 +162,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
   const steps = () => [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
-  const services = (notices: string[] = []): Services => ({
+  const services = (notices: string[] = []) => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

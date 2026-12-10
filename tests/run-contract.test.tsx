@@ -6,7 +6,8 @@ import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
 import { errorReason } from '../src/renderer/src/run/words'
 import { translator } from '../src/renderer/src/i18n'
-import type { OpenedFile, Services } from '../src/renderer/src/services'
+import type { OpenedFile } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { loadProject, serializeProject, type Project } from '../src/shared/project'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 
@@ -79,7 +80,7 @@ function fake(opened: OpenedFile | null = null) {
     ended: [] as string[],
     menu: null as ((id: string) => void) | null,
   }
-  const services: Services = {
+  const services = motoreLocale({
     openProject: async () => opened,
     beginRun: async (project, path) => {
       state.begun.push({ id: project.id, path })
@@ -117,7 +118,7 @@ function fake(opened: OpenedFile | null = null) {
     removeProfile: async () => {},
     listModels: async () => ({ ok: true, models: [] }),
     chat: async () => ({ text: '' }),
-  }
+  })
   return { services, state }
 }
 

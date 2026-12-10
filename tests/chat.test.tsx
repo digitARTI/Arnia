@@ -4,7 +4,7 @@ import axe from 'axe-core'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
 import { runProject, type ModelCall, type RunHost } from '../src/shared/engine'
 import type { ChatMessage } from '../src/shared/openai'
 import { loadProject, type Project } from '../src/shared/project'
@@ -116,9 +116,9 @@ describe('finestra di conversazione', () => {
     const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
     return urgent || screen.getAllByRole('status').at(-1)!.textContent!.trim()
   }
-  function fake(overrides: Partial<Services> = {}) {
+  function fake(overrides: Partial<LocalServices> = {}) {
     const calls: ModelCall[] = []
-    const services: Services = {
+    const services = motoreLocale({
       openProject: async () => null,
       beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
       endRun: () => {},
@@ -153,7 +153,7 @@ describe('finestra di conversazione', () => {
         return { text: `Risposta ${calls.length}` }
       },
       ...overrides,
-    }
+    })
     return { services, calls }
   }
   const OPEN = '{Control>}{Shift>}c{/Shift}{/Control}'

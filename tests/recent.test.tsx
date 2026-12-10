@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
-import type { OpenedFile, Services } from '../src/renderer/src/services'
+import type { OpenedFile } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { serializeProject } from '../src/shared/project'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { templates } from '../src/shared/templates'
@@ -14,8 +15,8 @@ const status = () => {
 const labels = () => screen.getAllByRole('treeitem').map((i) => i.getAttribute('aria-label'))
 const RECENT = '{Control>}{Shift>}o{/Shift}{/Control}'
 
-function fake(recent: string[], open: (path: string) => OpenedFile | null): Services {
-  return {
+function fake(recent: string[], open: (path: string) => OpenedFile | null) {
+  return motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},
@@ -44,7 +45,7 @@ function fake(recent: string[], open: (path: string) => OpenedFile | null): Serv
     removeProfile: async () => {},
     listModels: async () => ({ ok: true, models: [] }),
     chat: async () => ({ text: '' }),
-  }
+  })
 }
 
 describe('progetti recenti', () => {

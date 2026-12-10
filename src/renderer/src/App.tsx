@@ -21,35 +21,28 @@ import {
   type Problem,
 } from '../../shared/graph'
 import { COMMANDS, matchesCommand, menuHandles, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
-import { runProject, type Usage, type ReviewVerdict, type RunEvent, type ServerTool } from '../../shared/engine'
-import type { McpPolicy, McpServerInfo } from '../../shared/mcp'
+import type { McpServerInfo } from '../../shared/mcp'
 import { createHistory, record, redo, undo } from '../../shared/history'
 import { testModel } from '../../shared/modeltest'
-import { toolDef } from '../../shared/tools'
-import type { KnowledgeResult, KnowledgeSummary } from '../../shared/knowledge'
 import type { ChatLine } from './Chat'
-import type { ChatMessage } from '../../shared/openai'
-import { builtinModules, ERROR_PORT, type Lang, type ModuleDefinition } from '../../shared/modules'
+import { builtinModules, type Lang, type ModuleDefinition } from '../../shared/modules'
 import { definitionOf } from '../../shared/modules'
 import { PROFILES } from '../../shared/openai'
 import { loadProject, serializeProject, type Project } from '../../shared/project'
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings'
 import type { Template } from '../../shared/templates'
-import { keepable, keptValues, type Checkpoint } from '../../shared/resume'
 import { judge, type TestCase } from '../../shared/cases'
 import { buildProject, planPrompt, readPlan, type Plan } from '../../shared/describe'
-import { moduleAt, needsApproval, sanitizeProject, unpricedModels, type Dropped } from '../../shared/policy'
+import { sanitizeProject, unpricedModels, type Dropped } from '../../shared/policy'
 import { translator } from './i18n'
 import {
   bridgeServices,
-  type BeginRunResult,
   type Draft,
   type OpenedFile,
   type ProfileInfo,
   type Services,
-  type ToolFailure,
 } from './services'
-import { clip, COMMAND_IDS, emptyProject, fileName, initialProject, isMac, money, usesModel } from './util'
+import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, usesModel } from './util'
 import { ZONES, ZoneSection, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
 import { describeNode, flatten, Tree } from './zones/Tree'
@@ -74,10 +67,13 @@ import { captureDialog, paletteDialog, shortcutsDialog } from './dialogs/Command
 import { describeDialog, limitsDialog, recentDialog, templateDialog, variablesDialog, type DescribeWith } from './dialogs/ProjectDialogs'
 import { addDialog, gotoDialog, linkDialog, renameDialog } from './dialogs/ModuleDialogs'
 import type { InputRequest, ReviewAsk, RunReport, RunSession, RunStep, StepAsk } from './run/session'
-import { caseWhy, describedText, errorReason, knowledgeText, modelTestFailure, modelTestText, spentText } from './run/words'
+import { followRun } from './run/events'
+import type { AskAnswer, UiRunAsk } from '../../shared/protocol'
+import { caseWhy, describedText, modelTestFailure, modelTestText } from './run/words'
 
 /** Errori di `tool:run` che vengono da un errore di Arnia, non dal modello: fermano l'esecuzione. */
-const PROGRAM_ERRORS = ['unknown-run', 'bad-request', 'unknown-module']
+/** Un codice nuovo per ogni conversazione: il motore ricorda i turni con questo. */
+const newConversation = () => `c${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 export function App(props: {
   lang: Lang
@@ -125,7 +121,8 @@ export function App(props: {
   const runRef = useRef<RunSession | null>(null)
   // La conversazione: i messaggi mostrati, ciò che i moduli ricordano, e il progetto con cui è cominciata.
   const [chatLines, setChatLines] = useState<ChatLine[]>([])
-  const chatMemory = useRef(new Map<string, ChatMessage[]>())
+  /** La conversazione in corso: il motore ricorda i turni precedenti con questo codice. */
+  const chatConversation = useRef(newConversation())
   const chatProject = useRef<Project | null>(null)
   /** Un agente chiede di scrivere un file: l'esecuzione aspetta la risposta. */
   const [review, setReview] = useState<ReviewAsk | null>(null)
@@ -136,8 +133,6 @@ export function App(props: {
   const lastAnswers = useRef<Record<string, string>>({})
   /** Creazione da descrizione: il modello che leggerà la descrizione, mentre la finestra è aperta. */
   const [describeWith, setDescribeWith] = useState<DescribeWith | null>(null)
-  /** Ciò che resta dell'ultima esecuzione di questo progetto: serve a riprenderla. Sta solo in memoria. */
-  const checkpoint = useRef<Checkpoint | null>(null)
   /** La finestra "Che cosa può fare" aperta da sola, per un progetto ricevuto: in cima dice perché. */
   const [powersLead, setPowersLead] = useState(false)
   const [mcpStep, setMcpStep] = useState<McpStep | null>(null)
@@ -374,7 +369,7 @@ export function App(props: {
     services?.setDirty(dirty ? project.name : null)
   }, [dirty, project.name, services])
 
-  useEffect(() => () => runRef.current?.controller.abort(), [])
+  useEffect(() => () => (runRef.current?.stop ?? (() => runRef.current?.controller.abort()))(), [])
 
   // I modelli installati nel servizio del modulo selezionato.
   const profileId = selected && usesModel(selected) && typeof selected.config.profile === 'string' ? selected.config.profile : ''
@@ -481,7 +476,6 @@ export function App(props: {
   }
 
   const replaceProject = (next: Project, path: string | null) => {
-    checkpoint.current = null
     lastAnswers.current = {}
     setCaseResults([])
     setHistory(createHistory(next))
@@ -669,6 +663,7 @@ export function App(props: {
 
   /** Con `message` è un turno di conversazione: il messaggio va all'Ingresso e i moduli ricordano i turni precedenti. */
   /** `answers`: un caso di prova. Gli Ingressi ricevono quei testi e l'esito non viene annunciato qui. */
+  /** L'esecuzione la fa il motore, in un processo a parte: qui si mostrano i suoi eventi e si risponde alle sue domande. */
   const doRun = async (
     message?: string,
     mode: { step?: boolean; resume?: boolean; from?: string; answers?: Record<string, string> } = {},
@@ -677,11 +672,7 @@ export function App(props: {
       announce(text, false)
       return { outcome: 'none', outputs: [] }
     }
-    const report: RunReport = { outcome: 'none', outputs: [] }
     const plainRun = message === undefined && !mode.answers
-    /** L'esito di un'esecuzione: in un caso di prova resta nel Registro senza essere annunciato. */
-    const conclude = (text: string, urgent = false) =>
-      mode.answers ? setLog((entries) => [...entries, text]) : announce(text, true, urgent)
     const say = (role: ChatLine['role'], text: string) => {
       if (message !== undefined) setChatLines((lines) => [...lines, { role, text }])
     }
@@ -691,368 +682,123 @@ export function App(props: {
     if (problems.length > 0) {
       return none(problems.length === 1 ? t('run.problems.one') : t('run.problems.other', { n: String(problems.length) }))
     }
-    // Ripresa: si tengono i moduli riusciti che non sono cambiati, né loro né ciò che li alimenta.
-    const before = checkpoint.current
-    const keep = mode.resume && before ? keepable(before, project, mode.from) : []
-    // Ripartire dal primo modulo vuol dire rifare tutto: non è un errore.
-    if (mode.resume && keep.length === 0 && !mode.from) return none(t('resume.none'))
-    const saved: Checkpoint = {
-      project,
-      done: [...keep],
-      values: Object.fromEntries(keep.map((id) => [id, before?.values[id] ?? {}])),
-    }
     const snapshot = project
     const moduleOf = (id?: string) => snapshot.modules.find((m) => m.id === id)
-    const session = {
-      controller: new AbortController(),
-      resolveInput: null as ((value: string | null) => void) | null,
-      resolveReview: null as ((verdict: ReviewVerdict | null) => void) | null,
-      resolveStep: null as ((go: boolean) => void) | null,
-      stepping: mode.step === true,
+    const session: RunSession = { controller: new AbortController(), runId: null, resolveInput: null, resolveReview: null, resolveStep: null }
+    session.stop = () => {
+      session.controller.abort()
+      if (session.runId) services.stopRun(session.runId)
     }
     runRef.current = session
-    // Il processo principale registra il progetto: senza, rifiuta ogni strumento. Per un progetto ricevuto
-    // chiede prima conferma con una finestra di sistema, che mostra che cosa il progetto può fare.
-    let begun: BeginRunResult
-    try {
-      begun = await services.beginRun(snapshot, file.path)
-    } catch {
-      begun = { ok: false, code: 'invalid' }
-    }
-    if (!begun.ok) {
-      runRef.current = null
-      const text = t(begun.code === 'no-consent' ? 'run.noConsent' : 'run.invalid')
-      say('note', text)
-      return none(text)
-    }
-    const runId = begun.runId
-    if (plainRun) checkpoint.current = saved
-    // Una domanda alla volta: con più elementi eseguiti insieme le richieste si mettono in fila.
-    let line: Promise<unknown> = Promise.resolve()
     let turn = 0
-    const inTurn = <T,>(ask: () => Promise<T>): Promise<T> => {
-      const next = line.then(ask)
-      line = next.catch(() => undefined)
-      return next
-    }
-    const final = { has: false, name: '', text: '' }
-    // La lettura frase per frase: ciò che è arrivato ma non è ancora una frase intera.
-    // Le frasi complete arrivate nello stesso momento si dicono insieme, così nessuna si perde;
-    // Ferma o la fine della risposta cancellano ciò che non è ancora stato detto.
-    const stream = {
-      on: settings.speakStream && !mode.answers && message === undefined,
-      pending: '',
-      ready: '',
-      spoke: false,
-      timer: 0 as ReturnType<typeof setTimeout> | 0,
-      cancel() {
-        if (this.timer) clearTimeout(this.timer)
-        this.timer = 0
-        const unsaid = this.ready
-        this.ready = ''
-        return unsaid
+    const follow = followRun({
+      t,
+      lang,
+      project: snapshot,
+      profiles,
+      chat: message !== undefined,
+      speakStream: settings.speakStream && !mode.answers && message === undefined,
+      portLabel,
+      announce,
+      conclude: (text, urgent = false) => (mode.answers ? setLog((entries) => [...entries, text]) : announce(text, true, urgent)),
+      say,
+      signal,
+      setSteps,
+      setResult,
+      hint: () => {
+        if (plainRun) setSteps((list) => [...list, { name: t('resume.title'), state: 'note', received: [], produced: '', note: t('resume.hint') }])
       },
-    }
-    let warnedLocal = false
-    setRunning(true)
-    setResult('')
-    setSteps([])
-    signal({ type: 'start' })
-    if (plainRun) announce(t(mode.step ? 'step.started' : 'run.started'))
-    /** Dopo un'esecuzione fermata o interrotta: ricorda che i moduli riusciti non vanno rifatti per forza. */
-    const hint = () => {
-      if (plainRun && saved.done.length > 0) {
-        setSteps((list) => [...list, { name: t('resume.title'), state: 'note', received: [], produced: '', note: t('resume.hint') }])
+    })
+    /** Una domanda del motore alla persona: la finestra giusta, e la risposta torna al motore. */
+    const ask = (asked: UiRunAsk) => {
+      const answer = (value: AskAnswer) => services.answerRun(asked.runId, asked.askId, value)
+      if (asked.kind === 'input') {
+        const { moduleId, question } = asked.payload
+        session.resolveInput = (value) => {
+          session.resolveInput = null
+          setInputRequest(null)
+          // Ricordato per proporlo quando si crea un caso di prova.
+          if (value !== null) lastAnswers.current = { ...lastAnswers.current, [moduleId]: value }
+          answer(value)
+        }
+        setInputRequest({ moduleId, question })
+      } else if (asked.kind === 'review') {
+        const { moduleId, request } = asked.payload
+        const name = [moduleOf(moduleId)?.name ?? moduleId, request.via].filter(Boolean).join(' › ')
+        // Ogni richiesta ha la sua finestra: quella di prima non deve lasciare il suo testo alla successiva.
+        const shown = { ...request, name, turn: ++turn, message: request.message || t('review.default') }
+        if (request.notify) services.notify(t('review.notify', { name }), shown.message)
+        session.resolveReview = (verdict) => {
+          session.resolveReview = null
+          setReview(null)
+          if (verdict) {
+            const edited = verdict.approved && request.allowEdit && verdict.text !== request.text
+            announce(t(!verdict.approved ? 'review.rejected' : edited ? 'review.edited' : 'review.approved', { name }))
+          }
+          answer(verdict)
+        }
+        setReview(shown)
+      } else {
+        const { moduleId, received } = asked.payload
+        session.resolveStep = (go) => {
+          session.resolveStep = null
+          setStepAsk(null)
+          answer(go)
+        }
+        setStepAsk({ moduleId, received, turn: ++turn })
       }
     }
 
-    /** Il nome del modulo, seguito dal modulo del progetto incluso quando il passo viene da lì. */
-    const fullName = (event: { moduleId: string; via?: string }): string =>
-      [moduleOf(event.moduleId)?.name ?? event.moduleId, event.via].filter(Boolean).join(' › ')
-    // Ciò che si sa dei server usati in questa esecuzione: nomi e permessi dei loro strumenti.
-    const serverNames = new Map<string, string>()
-    const policies = new Map<string, McpPolicy>()
-    /** Quanto è stato usato un modello, in parole: richieste, token e spesa. */
-    const spent = (u: Usage): string => spentText(u, t, lang)
-    /** Che cosa ha trovato un modulo Conoscenza. Senza nome è la nota del passo. */
-    const told = (k: KnowledgeSummary, name: string): string => knowledgeText(k, name, t)
-    const reason = (event: Extract<RunEvent, { type: 'error' }>): string => errorReason(event, moduleOf, t)
-
-    try {
-      await runProject(
-        snapshot,
-        {
-          memory: message !== undefined ? chatMemory.current : undefined,
-          askInput: (moduleId, question) =>
-            message !== undefined
-              ? Promise.resolve(message)
-              : mode.answers
-                ? Promise.resolve(mode.answers[moduleId] ?? '')
-                : new Promise<string | null>((resolve) => {
-                    session.resolveInput = resolve
-                    setInputRequest({ moduleId, question })
-                  }).then((answer) => {
-                    // Ricordato per proporlo quando si crea un caso di prova.
-                    if (answer !== null) lastAnswers.current = { ...lastAnswers.current, [moduleId]: answer }
-                    return answer
-                  }),
-          chat: (call, onDelta, signal) => services.chat(call, onDelta, signal),
-          joinsInstructions: (id) => profiles.find((p) => p.id === id)?.local === true,
-          local: (id) => profiles.find((p) => p.id === id)?.local === true,
-          language: lang,
-          resume: keep.length > 0 ? { done: keep, values: keptValues(saved, keep) } : undefined,
-          pause: mode.step
-            ? (moduleId, received) =>
-                !session.stepping
-                  ? Promise.resolve(true)
-                  : inTurn(
-                      () =>
-                        new Promise<boolean>((resolve) => {
-                          if (session.controller.signal.aborted) return resolve(false)
-                          session.resolveStep = resolve
-                          setStepAsk({ moduleId, received, turn: ++turn })
-                        }),
-                    ).finally(() => {
-                      session.resolveStep = null
-                      setStepAsk(null)
-                    })
-            : undefined,
-          serverTools: async (ids) => {
-            const found: ServerTool[] = []
-            for (const id of ids) {
-              const r = await services.discoverServer(id, false, snapshot.id)
-              if (!r.ok) {
-                throw {
-                  code: r.code === 'unknown-server' ? 'server-missing' : 'server-failed',
-                  message: r.message,
-                  server: mcpServers.find((s) => s.id === id)?.name ?? id,
-                }
-              }
-              putServer(r.server)
-              serverNames.set(id, r.server.name)
-              for (const tool of r.server.tools) {
-                policies.set(`${id}/${tool.name}`, tool.policy)
-                if (tool.policy !== 'off') {
-                  found.push({ server: id, serverName: r.server.name, name: tool.name, description: tool.description, parameters: tool.parameters })
-                }
-              }
-            }
-            return found
-          },
-          knowledge: async (_moduleId, request, signal) => {
-            // Il percorso e l'identificativo restano fuori dagli argomenti: il processo principale li controlla.
-            const { folder, path, site, ...args } = request
-            const asked = { name: 'knowledge', args, folder, path, inner: (path?.length ?? 1) > 1, site, runId }
-            return JSON.parse(await services.runTool(asked, signal)) as KnowledgeResult
-          },
-          review: (moduleId, request, signal) =>
-            inTurn(async () => {
-              if (signal.aborted) return null
-              const name = fullName({ moduleId, via: request.via })
-              // Ogni richiesta ha la sua finestra: quella di prima non deve lasciare il suo testo alla successiva.
-              const shown = { ...request, name, turn: ++turn, message: request.message || t('review.default') }
-              if (request.notify) services.notify(t('review.notify', { name }), shown.message)
-              const verdict = await new Promise<ReviewVerdict | null>((resolve) => {
-                session.resolveReview = resolve
-                setReview(shown)
-              })
-              session.resolveReview = null
-              setReview(null)
-              if (verdict) {
-                const edited = verdict.approved && request.allowEdit && verdict.text !== request.text
-                announce(t(!verdict.approved ? 'review.rejected' : edited ? 'review.edited' : 'review.approved', { name }))
-              }
-              return verdict
-            }),
-          callTool: async (moduleId, request, signal) => {
-            const name = moduleOf(moduleId)?.name ?? moduleId
-            const path = typeof request.args.path === 'string' ? request.args.path : ''
-            const remote = request.server
-              ? { server: serverNames.get(request.server) ?? request.server, name: request.name }
-              : undefined
-            // La conferma la chiede il processo principale, con una finestra di sistema che uno script non può
-            // chiudere da sé. Qui resta la notifica, se la finestra di Arnia non è in primo piano.
-            // La regola è quella del processo principale, con la configurazione del modulo che agisce davvero.
-            const asks = needsApproval({
-              name: request.name,
-              server: request.server,
-              inner: request.inner === true,
-              config: moduleAt(snapshot, request.path ?? [moduleId])?.config ?? {},
-              serverAlways: policies.get(`${request.server}/${request.name}`) === 'always',
-            })
-            if (asks) services.notify(t('approve.notify', { name }), remote ? remote.name : path)
-            try {
-              const text = await services.runTool({ ...request, runId }, signal)
-              if (request.name === 'write_file' && !remote) announce(t('approve.written', { name, path }))
-              return text
-            } catch (error) {
-              const failure = (error ?? {}) as Partial<ToolFailure>
-              // Una cartella non autorizzata non è un errore che il modello possa aggirare: l'esecuzione si ferma.
-              // Così anche gli errori di programma: il modello non può farci niente.
-              if (failure.code === 'folder-not-approved' || PROGRAM_ERRORS.includes(failure.code ?? '')) throw { ...failure, fatal: true }
-              if (failure.code === 'refused') {
-                const write = request.name === 'write_file' && !remote
-                announce(remote ? t('mcp.refused', { name, tool: remote.name }) : write ? t('approve.refused', { name }) : t('web.refused', { name }))
-                throw new Error(
-                  remote
-                    ? 'The user refused to let you use this tool. Do not try again.'
-                    : write
-                      ? 'The user refused to let you write this file. Do not try again.'
-                      : 'The user refused to let you open this page. Do not try again.',
-                )
-              }
-              // Strumento non attivo nel modulo, o fuori dai limiti del progetto: il modello lo riceve come testo.
-              throw new Error(failure.message || String(error))
-            }
-          },
-          emit: (event) => {
-            // Il disegno segue solo i moduli di questo progetto, non quelli di un progetto incluso.
-            if (!(event as { via?: string }).via) {
-              if (event.type === 'module-start') signal({ type: 'module', id: event.moduleId })
-              else if (event.type === 'module-end') signal({ type: 'moduleEnd', id: event.moduleId })
-              else if (event.type === 'step' && event.failure) signal({ type: 'failed', id: event.moduleId })
-              else if (event.type === 'skipped') signal({ type: 'skipped', id: event.moduleId })
-            }
-            if (event.type === 'done') signal({ type: 'end', outcome: 'done' })
-            else if (event.type === 'stopped') signal({ type: 'end', outcome: 'stopped' })
-            else if (event.type === 'error') signal({ type: 'end', outcome: 'failed', at: event.moduleId })
-            if (event.type === 'module-start') {
-              const module = moduleOf(event.moduleId)
-              if (module && (module.type === 'subagent' || module.type === 'loop')) announce(t('run.sub', { name: module.name }))
-              if (!module || !usesModel(module)) return
-              setResult('')
-              const service = profiles.find((p) => p.id === module.config.profile)
-              if (service && !service.local) {
-                announce(t('run.modelRemote', { name: module.name, service: service.name }))
-              } else {
-                announce(t(service && !warnedLocal ? 'run.modelLocal' : 'run.model', { name: module.name }))
-                warnedLocal = true
-              }
-            } else if (event.type === 'step') {
-              const name = fullName(event)
-              // Per un modulo di un progetto incluso il nome della strada si cerca tra i moduli che hanno strade.
-              const innerRoute = (id: string) =>
-                [ERROR_PORT, ...[...builtinModules.values()].flatMap((d) => d.outputs)].find((port) => port.id === id)?.label[lang] ?? id
-              const route = !event.route ? '' : event.via ? innerRoute(event.route) : portLabel(event.moduleId, event.route, 'outputs')
-              setSteps((list) => [
-                ...list,
-                {
-                  name,
-                  state: event.failure ? 'failed' : 'done',
-                  received: event.received,
-                  produced: event.produced,
-                  note:
-                    [
-                      event.failure ? t('steps.failed', { reason: reason(event.failure) }) : '',
-                      route ? t('steps.route', { port: route }) : '',
-                      event.edited ? t('steps.edited') : '',
-                      event.knowledge ? told(event.knowledge, '') : '',
-                      event.usage && event.usage.calls > 0 ? spent(event.usage) : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ') || undefined,
-                },
-              ])
-              if (event.knowledge) announce(told(event.knowledge, name))
-              if (event.failure) announce(t('failed.announce', { name, reason: reason(event.failure) }))
-            } else if (event.type === 'values') {
-              saved.values[event.moduleId] = event.values
-              if (!saved.done.includes(event.moduleId)) saved.done.push(event.moduleId)
-            } else if (event.type === 'resumed') {
-              const names = event.kept.map((id) => moduleOf(id)?.name ?? id).join(', ')
-              setSteps((list) => [...list, { name: t('resume.title'), state: 'note', received: [], produced: '', note: t('resume.kept', { names }) }])
-              announce(t('resume.announce', { names }))
-            } else if (event.type === 'usage') {
-              const limit = event.maxCostUsd === null ? '' : t('usage.limit', { max: money(event.maxCostUsd, lang) })
-              setSteps((list) => [...list, { name: t('usage.total'), state: 'note', received: [], produced: '', note: [spent(event.total), limit].filter(Boolean).join(' ') }])
-            } else if (event.type === 'retry') {
-              setResult('')
-              announce(
-                t('retry.announce', { name: fullName(event), reason: reason(event.failure), attempt: String(event.attempt), of: String(event.of) }),
-              )
-            } else if (event.type === 'skipped') {
-              const name = fullName(event)
-              setSteps((list) => [...list, { name, state: 'skipped', received: [], produced: '', note: t('steps.skipped') }])
-            } else if (event.type === 'tool-start') {
-              const name = fullName(event)
-              const arg = (key: string) => (typeof event.args[key] === 'string' ? clip(event.args[key], 120) : '')
-              if (event.server) announce(t('tool.mcp', { name, tool: event.name, server: event.server }))
-              else if (toolDef(event.name)) {
-                announce(
-                  t(`tool.${toolDef(event.name)!.name}`, { name, path: arg('path') || '.', query: arg('query'), url: arg('url') }),
-                )
-              }
-              setResult('')
-            } else if (event.type === 'tool') {
-              const name = fullName(event)
-              const tool = event.server ? `${event.name} (${event.server})` : (toolDef(event.name)?.label[lang] ?? event.name)
-              const args = Object.entries(event.args)
-                .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
-                .join(', ')
-              setSteps((list) => [...list, { name: t('tool.step', { name, tool }), state: event.ok ? 'done' : 'failed', received: [args], produced: event.result }])
-              // Un rifiuto è già stato detto con parole sue.
-              if (!event.ok && (event.server || toolDef(event.name)) && !event.result.startsWith('Error: The user refused')) {
-                announce(t('tool.failed', { name, message: event.result.replace(/^Error: /, '') }))
-              }
-            } else if (event.type === 'delta') {
-              // Il testo compare mentre arriva. Di solito si annuncia per intero alla fine;
-              // con la lettura frase per frase si dice ogni frase appena è completa.
-              setResult((text) => text + event.text)
-              if (stream.on) {
-                stream.pending += event.text
-                const whole = /^[\s\S]*[.!?…:;](?=\s)|^[\s\S]*\n/.exec(stream.pending)
-                if (whole && whole[0].trim()) {
-                  stream.ready = `${stream.ready} ${whole[0].trim()}`.trim()
-                  stream.pending = stream.pending.slice(whole[0].length)
-                  stream.spoke = true
-                  stream.timer ||= setTimeout(() => announce(stream.cancel(), false), 0)
-                }
-              }
-            } else if (event.type === 'output') {
-              Object.assign(final, { has: true, name: moduleOf(event.moduleId)?.name ?? '', text: event.text })
-              report.outputs.push(event.text)
-              setResult(event.text)
-            } else if (event.type === 'done') {
-              const hasOutput = snapshot.modules.some((m) => m.type === 'output')
-              if (message !== undefined) {
-                say(final.has ? 'agent' : 'note', final.has ? final.text : t('chat.noAnswer'))
-                announce(final.has ? t('chat.reply', { name: snapshot.name, text: final.text }) : t('chat.noAnswer'))
-              } else {
-                conclude(
-                  final.has && stream.spoke
-                    ? t('run.doneSpoken', { name: final.name, rest: `${stream.cancel()} ${stream.pending.trim()}`.trim() }).trim()
-                    : final.has
-                      ? t('run.done', { name: final.name, text: final.text })
-                      : t(hasOutput ? 'run.doneNoOutput' : 'run.doneEmpty'),
-                )
-              }
-              report.outcome = 'done'
-            } else if (event.type === 'stopped') {
-              stream.cancel()
-              say('note', t('run.stopped'))
-              hint()
-              conclude(t('run.stopped'))
-              report.outcome = 'stopped'
-            } else if (event.type === 'error') {
-              stream.cancel()
-              say('note', t('run.error', { reason: reason(event) }))
-              hint()
-              conclude(t('run.error', { reason: reason(event) }), true)
-              Object.assign(report, { outcome: 'error', reason: reason(event) })
-            }
-          },
+    // Il processo principale registra il progetto: senza, rifiuta ogni strumento. Per un progetto ricevuto
+    // chiede prima conferma con una finestra di sistema, che mostra che cosa il progetto può fare.
+    const ended = await services.startRun(
+      {
+        project: snapshot,
+        path: file.path,
+        kind: message !== undefined ? 'chat' : mode.answers ? 'case' : 'manual',
+        mode: { step: mode.step === true, resume: mode.resume === true, ...(mode.from ? { from: mode.from } : {}) },
+        ...(mode.answers ? { answers: mode.answers } : {}),
+        ...(message !== undefined ? { message, conversationId: chatConversation.current } : {}),
+        lang,
+      },
+      {
+        started: (runId, kept) => {
+          session.runId = runId
+          // Fermata mentre partiva: il motore lo sa subito.
+          if (session.controller.signal.aborted) services.stopRun(runId)
+          follow.kept(kept.length)
+          setRunning(true)
+          setResult('')
+          setSteps([])
+          signal({ type: 'start' })
+          if (plainRun) announce(t(mode.step ? 'step.started' : 'run.started'))
         },
-        session.controller.signal,
-      )
-    } finally {
-      services.endRun(runId)
-    }
+        event: follow.handle,
+        ask,
+      },
+    )
     runRef.current = null
     setRunning(false)
     setInputRequest(null)
     setReview(null)
     setStepAsk(null)
-    return report
+    if (!ended.ok) {
+      // Ripartire dal primo modulo vuol dire rifare tutto: non è un errore.
+      if (ended.code === 'nothing-to-resume') return none(t('resume.none'))
+      const text = t(
+        ended.code === 'no-consent'
+          ? 'run.noConsent'
+          : ended.code === 'engine-stopped'
+            ? 'run.engineStopped'
+            : ended.code === 'busy'
+              ? 'run.already'
+              : 'run.invalid',
+      )
+      say('note', text)
+      return none(text)
+    }
+    if (ended.code) follow.lost()
+    return follow.report
   }
 
   const cases: TestCase[] = project.tests ?? []
@@ -1093,7 +839,7 @@ export function App(props: {
   }
 
   const newChat = () => {
-    chatMemory.current = new Map()
+    chatConversation.current = newConversation()
     chatProject.current = project
     setChatLines([])
   }
@@ -1150,6 +896,7 @@ export function App(props: {
   const doStop = () => {
     const session = runRef.current
     if (!session) return announce(t('run.notRunning'), false)
+    session.stop?.()
     session.controller.abort()
     session.resolveInput?.(null)
     session.resolveReview?.(null)

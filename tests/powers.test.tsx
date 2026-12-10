@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type RunEvent, type ToolRequest } from '../src/shared/engine'
 import type { McpPolicy, McpServerInfo } from '../src/shared/mcp'
 import type { ChatResult } from '../src/shared/openai'
@@ -215,7 +215,7 @@ describe('il riepilogo nell’interfaccia', () => {
     { id: 'conti', name: 'Conti', kind: 'stdio', target: 'node conti.mjs', hasToken: false, tools: [tool('somma', 'always'), tool('annota', 'ask'), tool('cancella', 'off')] },
     { id: 'rete', name: 'In rete', kind: 'http', target: 'https://mcp.example.com/mcp', hasToken: true, tools: [] },
   ]
-  const services = (): Services => ({
+  const services = () => motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},

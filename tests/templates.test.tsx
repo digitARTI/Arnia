@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
-import type { Services } from '../src/renderer/src/services'
+import { motoreLocale } from './fixtures/motore-locale'
 import { validate } from '../src/shared/graph'
 import { layout, NODE } from '../src/shared/layout'
 import { builtinModules } from '../src/shared/modules'
@@ -19,8 +19,8 @@ const status = () => {
 const TEMPLATE = '{Control>}{Shift>}n{/Shift}{/Control}'
 const DIAGRAM = '{Control>}{Shift>}d{/Shift}{/Control}'
 
-function fake(models: string[]): Services {
-  return {
+function fake(models: string[]) {
+  return motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},
@@ -54,7 +54,7 @@ function fake(models: string[]): Services {
       onDelta('Fatto')
       return { text: 'Fatto' }
     },
-  }
+  })
 }
 
 describe('template', () => {

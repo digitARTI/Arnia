@@ -1,10 +1,10 @@
 // Ciò che l'interfaccia può chiedere al sistema. Nell'app lo fornisce il preload;
 // nelle prove automatiche lo sostituisce un finto.
-import type { ModelCall, ToolRequest } from '../../shared/engine'
+import type { ModelCall, RunEvent } from '../../shared/engine'
 import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpResult } from '../../shared/mcp'
 import type { ChatResult } from '../../shared/openai'
-import type { Dropped, Origin } from '../../shared/policy'
-import type { Project } from '../../shared/project'
+import type { Origin } from '../../shared/policy'
+import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
 import type { Settings } from '../../shared/settings'
 
 export type ModelsResult =
@@ -32,12 +32,19 @@ export interface OpenedFile {
 }
 
 /**
- * La registrazione di un'esecuzione nel processo principale. `no-consent`: la persona non ha confermato
- * un progetto ricevuto; `invalid`: il progetto non è valido.
+ * Come si è conclusa la richiesta di un'esecuzione. Senza `ok` non è partita: `no-consent` (la persona non ha
+ * confermato un progetto ricevuto), `invalid`, `busy`, `nothing-to-resume`, `engine-stopped`, `failed`.
+ * Con `ok` è partita e finita: `code` dice perché è finita senza un evento finale (per esempio `engine-stopped`).
  */
-export type BeginRunResult =
-  | { ok: true; runId: string; projectId: string; dropped: Dropped[] }
-  | { ok: false; code: 'no-consent' | 'invalid' }
+export type RunResult = { ok: true; outcome: 'done' | 'stopped' | 'error'; code?: string } | { ok: false; code: string }
+
+/** Ciò che l'interfaccia vede di un'esecuzione nel motore: la partenza, gli eventi, le domande alla persona. */
+export interface RunWatcher {
+  /** L'esecuzione è partita: `kept` sono i moduli tenuti dall'esecuzione precedente. Arriva prima di ogni evento. */
+  started(runId: string, kept: string[]): void
+  event(event: RunEvent): void
+  ask(ask: UiRunAsk): void
+}
 
 export interface Draft {
   path: string | null
@@ -85,14 +92,14 @@ export interface Services {
   /** Fa scegliere un file di progetto da includere in un altro e ne restituisce il testo, senza aprirlo. */
   readProjectFile(): Promise<OpenedFile | null>
   /**
-   * Registra un'esecuzione prima di cominciarla: senza, il processo principale rifiuta ogni strumento.
-   * `path` è il file da cui il progetto è stato aperto: per un progetto ricevuto chiede conferma con una finestra di sistema.
+   * Esegue un progetto nel motore, a mano, come turno di conversazione o come caso di prova. Il processo principale
+   * registra il progetto (per un progetto ricevuto chiede prima conferma con una finestra di sistema) e lo passa
+   * al motore; l'interfaccia ne vede solo gli eventi. Si risolve alla fine dell'esecuzione.
    */
-  beginRun(project: Project, path: string | null): Promise<BeginRunResult>
-  /** Chiude l'esecuzione registrata. */
-  endRun(runId: string): void
-  /** Esegue uno strumento di un agente nell'esecuzione registrata. Rifiuta con un ToolFailure. */
-  runTool(request: ToolRequest & { runId: string }, signal: AbortSignal): Promise<string>
+  startRun(request: UiStartRequest, view: RunWatcher): Promise<RunResult>
+  /** La risposta della persona a una domanda dell'esecuzione: testo, verdetto, passo per passo. Mai un permesso. */
+  answerRun(runId: string, askId: string, answer: AskAnswer): void
+  stopRun(runId: string): void
   /**
    * I server MCP configurati su questo computer, con gli strumenti letti l'ultima volta.
    * Con il codice di un progetto, le scelte "Consenti sempre" sono quelle di quel progetto.
@@ -121,15 +128,71 @@ export interface ToolFailure {
   message: string
 }
 
-interface Bridge extends Omit<Services, 'chat' | 'runTool'> {
-  runTool(
-    request: ToolRequest & { runId: string; requestId: string },
-  ): Promise<{ ok: true; text: string } | ({ ok: false } & ToolFailure)>
+interface Bridge extends Omit<Services, 'chat' | 'startRun'> {
   chat(
     request: ModelCall & { requestId: string },
     onDelta: (text: string) => void,
   ): Promise<({ ok: true } & ChatResult) | ({ ok: false } & LlmFailure)>
   abortChat(requestId: string): void
+  startRun(request: UiStartRequest): Promise<{ ok: true; runId: string; kept: string[] } | { ok: false; code: string }>
+  onRunEvent(handler: (message: UiRunEvent) => void): () => void
+  onRunAsk(handler: (message: UiRunAsk) => void): () => void
+  onRunEnded(handler: (message: UiRunEnded) => void): () => void
+}
+
+/**
+ * Gli eventi del motore per esecuzione. Possono arrivare prima della risposta a startRun: finché un avvio è in
+ * corso, quelli di un'esecuzione ancora sconosciuta si tengono da parte e si consegnano appena si sa di chi sono.
+ */
+type Delivery = { kind: 'event'; message: UiRunEvent } | { kind: 'ask'; message: UiRunAsk } | { kind: 'ended'; message: UiRunEnded }
+const MAX_HELD = 10_000
+
+function runRouter(bridge: Bridge) {
+  const views = new Map<string, { view: RunWatcher; finish: (result: RunResult) => void }>()
+  const held = new Map<string, Delivery[]>()
+  let starting = 0
+  const deliver = (runId: string, delivery: Delivery) => {
+    const live = views.get(runId)
+    if (!live) {
+      if (starting === 0) return
+      const list = held.get(runId) ?? []
+      if (list.length < MAX_HELD) list.push(delivery)
+      held.set(runId, list)
+      return
+    }
+    if (delivery.kind === 'event') live.view.event(delivery.message.event)
+    else if (delivery.kind === 'ask') live.view.ask(delivery.message)
+    else {
+      views.delete(runId)
+      const { outcome, code } = delivery.message
+      live.finish(code ? { ok: true, outcome, code } : { ok: true, outcome })
+    }
+  }
+  bridge.onRunEvent((message) => deliver(message.runId, { kind: 'event', message }))
+  bridge.onRunAsk((message) => deliver(message.runId, { kind: 'ask', message }))
+  bridge.onRunEnded((message) => deliver(message.runId, { kind: 'ended', message }))
+
+  return async (request: UiStartRequest, view: RunWatcher): Promise<RunResult> => {
+    starting++
+    let begun: Awaited<ReturnType<Bridge['startRun']>>
+    try {
+      begun = await bridge.startRun(request)
+    } catch {
+      begun = { ok: false, code: 'failed' }
+    } finally {
+      starting--
+    }
+    if (!begun.ok) return { ok: false, code: begun.code }
+    const { runId } = begun
+    return new Promise<RunResult>((resolve) => {
+      views.set(runId, { view, finish: resolve })
+      view.started(runId, begun.kept)
+      const waiting = held.get(runId) ?? []
+      held.delete(runId)
+      for (const delivery of waiting) deliver(runId, delivery)
+      if (starting === 0) held.clear()
+    })
+  }
 }
 
 let counter = 0
@@ -168,26 +231,14 @@ export function bridgeServices(): Services | null {
     },
     chooseFolder: (projectId) => bridge.chooseFolder(projectId),
     readProjectFile: () => bridge.readProjectFile(),
-    beginRun: (project, path) => bridge.beginRun(project, path),
-    endRun: (runId) => bridge.endRun(runId),
+    startRun: runRouter(bridge),
+    answerRun: (runId, askId, answer) => bridge.answerRun(runId, askId, answer),
+    stopRun: (runId) => bridge.stopRun(runId),
     listServers: (projectId) => bridge.listServers(projectId),
     saveServer: (input) => bridge.saveServer(input),
     removeServer: (id) => bridge.removeServer(id),
     discoverServer: (id, fresh, projectId) => bridge.discoverServer(id, fresh, projectId),
     setToolPolicy: (id, tool, policy, projectId) => bridge.setToolPolicy(id, tool, policy, projectId),
     notify: (title, body) => bridge.notify(title, body),
-    runTool: async (request, signal) => {
-      const requestId = `t${Date.now()}-${++counter}`
-      // Stessa via delle richieste ai modelli: il processo principale tiene un solo elenco.
-      const abort = () => bridge.abortChat(requestId)
-      signal.addEventListener('abort', abort)
-      try {
-        const result = await bridge.runTool({ ...request, requestId })
-        if (!result.ok) throw { code: result.code, message: result.message } satisfies ToolFailure
-        return result.text
-      } finally {
-        signal.removeEventListener('abort', abort)
-      }
-    },
   }
 }
