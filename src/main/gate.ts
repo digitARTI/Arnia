@@ -61,10 +61,12 @@ export type Refused = { ok: false; code: RefusalCode; message: string }
 interface Run {
   project: Project
   web: WebState
+  /** Le esecuzioni delle automazioni non si scartano: restano finché il motore non manda gate.end. */
+  kind: 'manual' | 'automation'
 }
 
-/** Il numero massimo di esecuzioni aperte insieme: una per finestra di conversazione e una per prova bastano. */
-const MAX_RUNS = 32
+/** Limite di sicurezza delle esecuzioni registrate insieme (docs/tappa-3.md, 2.6, punto 1). */
+const MAX_RUNS = 256
 /** Quanto testo mostrare nella finestra che chiede il permesso di scrivere. */
 const PREVIEW = 1500
 
@@ -88,15 +90,27 @@ export class ToolGate {
 
   constructor(private deps: GateDeps) {}
 
-  /** Registra il progetto di un'esecuzione, ripulito dalle chiavi non dichiarate. */
-  begin(raw: unknown): { ok: true; runId: string; projectId: string; dropped: Dropped[] } | { ok: false; code: 'invalid' } {
+  /**
+   * Registra il progetto di un'esecuzione, ripulito dalle chiavi non dichiarate.
+   * `runId` dato: solo dal codice del principale per conto del motore (ripresa dopo un riavvio), mai dall'interfaccia.
+   */
+  begin(
+    raw: unknown,
+    given: { runId?: string; kind?: 'manual' | 'automation' } = {},
+  ): { ok: true; runId: string; projectId: string; dropped: Dropped[] } | { ok: false; code: 'invalid' | 'busy' } {
     const loaded = loadProject(raw)
     if (!loaded.ok) return { ok: false, code: 'invalid' }
+    if (given.runId !== undefined && (!given.runId || this.runs.has(given.runId))) return { ok: false, code: 'busy' }
     const { project, dropped } = sanitizeProject(loaded.project)
-    // Le esecuzioni dimenticate (interfaccia ricaricata a metà) non si accumulano.
-    while (this.runs.size >= MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string)
-    const runId = randomUUID()
-    this.runs.set(runId, { project, web: { readLocal: false, sites: new Set() } })
+    // Le esecuzioni a mano dimenticate (interfaccia ricaricata a metà) non si accumulano: si scarta la più vecchia.
+    // Quelle delle automazioni no: un'automazione può aspettare una risposta per ore.
+    while (this.runs.size >= MAX_RUNS) {
+      const oldest = [...this.runs].find(([, run]) => run.kind === 'manual')
+      if (!oldest) return { ok: false, code: 'busy' }
+      this.runs.delete(oldest[0])
+    }
+    const runId = given.runId ?? randomUUID()
+    this.runs.set(runId, { project, web: { readLocal: false, sites: new Set() }, kind: given.kind ?? 'manual' })
     return { ok: true, runId, projectId: project.id, dropped }
   }
 

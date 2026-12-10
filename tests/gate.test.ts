@@ -230,3 +230,38 @@ describe('richieste malformate o ostili', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).folders).toEqual({ p: ['/y'] })
   })
 })
+
+describe('registrazioni per il motore (tappa 3, fondazione)', () => {
+  it('accetta un codice dato, una volta sola', () => {
+    const { gate } = setup()
+    const begun = gate.begin(agentProject({}), { runId: 'dal-motore' })
+    expect(begun).toMatchObject({ ok: true, runId: 'dal-motore' })
+    expect(gate.projectOf('dal-motore')).toBe('progetto')
+    // Lo stesso codice non si registra due volte: non si può sostituire il progetto di un'esecuzione aperta.
+    expect(gate.begin(agentProject({}, 'altro'), { runId: 'dal-motore' })).toEqual({ ok: false, code: 'busy' })
+    expect(gate.projectOf('dal-motore')).toBe('progetto')
+  })
+
+  it('scarta solo le esecuzioni a mano più vecchie, mai quelle delle automazioni', () => {
+    const { gate } = setup()
+    const automation = gate.begin(agentProject({}), { runId: 'automazione', kind: 'automation' })
+    expect(automation.ok).toBe(true)
+    const manual: string[] = []
+    for (let i = 0; i < 300; i++) {
+      const r = gate.begin(agentProject({}))
+      if (r.ok) manual.push(r.runId)
+    }
+    expect(manual).toHaveLength(300)
+    expect(gate.projectOf('automazione')).toBe('progetto')
+    expect(gate.projectOf(manual[0])).toBeNull()
+    expect(gate.projectOf(manual.at(-1)!)).toBe('progetto')
+  })
+
+  it('con 256 esecuzioni di automazioni aperte non ne registra altre', () => {
+    const { gate } = setup()
+    for (let i = 0; i < 256; i++) expect(gate.begin(agentProject({}), { runId: `a${i}`, kind: 'automation' }).ok).toBe(true)
+    expect(gate.begin(agentProject({}))).toEqual({ ok: false, code: 'busy' })
+    gate.end('a0')
+    expect(gate.begin(agentProject({})).ok).toBe(true)
+  })
+})
