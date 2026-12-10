@@ -1,0 +1,274 @@
+// Il protocollo tra processo principale e motore (docs/tappa-3.md, 2.5), e le richieste dell'interfaccia
+// che riguardano le esecuzioni. Solo schemi e tipi: ogni lato valida con questi ogni messaggio in arrivo.
+// Un messaggio non valido si scarta; una richiesta non valida riceve { ok: false, code: 'bad-message' }.
+import { z } from 'zod'
+import type { RunEvent } from './engine'
+
+export const PROTOCOL_VERSION = 1
+
+const v = z.literal(PROTOCOL_VERSION)
+/** Numero di una richiesta: la risposta lo ripete in `re`. */
+const id = z.number().int().nonnegative()
+/** Codici: brevi, mai vuoti. */
+const code = z.string().min(1).max(200)
+const text = (max = 100_000) => z.string().max(max)
+const lang = z.enum(['it', 'en'])
+const answers = z.record(z.string().max(200), z.string().max(100_000))
+
+/** Ciò che il motore sa di un servizio AI: mai la chiave, che chiede con secret.get. */
+const profile = z.strictObject({ id: code, baseUrl: text(2000), local: z.boolean() })
+const mcpServer = z.strictObject({ id: code, name: text(200) })
+
+export const RUN_KINDS = ['manual', 'chat', 'case'] as const
+export const runMode = z.strictObject({ step: z.boolean(), resume: z.boolean(), from: code.optional() })
+export type RunMode = z.infer<typeof runMode>
+
+/** Le risposte alla persona: testo di un Ingresso (null: ha rinunciato), verdetto, passo per passo. */
+export const askAnswer = z.union([
+  text(),
+  z.null(),
+  z.strictObject({ approved: z.boolean(), text: text() }),
+  z.boolean(),
+  /** Passo per passo: prosegui fino alla fine senza fermarti. */
+  z.literal('all'),
+])
+export type AskAnswer = z.infer<typeof askAnswer>
+
+const EVENT_TYPES = [
+  'module-start',
+  'module-end',
+  'step',
+  'resumed',
+  'values',
+  'usage',
+  'retry',
+  'skipped',
+  'tool-start',
+  'tool',
+  'delta',
+  'output',
+  'error',
+  'done',
+  'stopped',
+  // Riservati ai pacchetti R e H (docs/tappa-3.md, 4.3 e 3.13).
+  'fallback',
+  'recovered',
+] as const
+/** Un evento del motore: lo produce il codice di Arnia, quindi se ne controlla solo il tipo. */
+const runEvent = z.looseObject({ type: z.enum(EVENT_TYPES) })
+
+/** Una richiesta di strumento così come la dà il motore (ToolRequest), senza runId. */
+const toolRequest = z.strictObject({
+  name: code,
+  args: z.record(z.string(), z.unknown()),
+  folder: text(4000),
+  server: code.optional(),
+  path: z.array(code).min(1).max(6).optional(),
+  inner: z.boolean().optional(),
+  site: text(2000).optional(),
+})
+
+const reviewRequest = z.strictObject({
+  message: text(),
+  text: text(1_000_000),
+  allowEdit: z.boolean(),
+  notify: z.boolean(),
+  via: text(2000).optional(),
+})
+
+export const runAsk = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('input'), payload: z.strictObject({ moduleId: code, question: text() }) }),
+  z.strictObject({ kind: z.literal('review'), payload: z.strictObject({ moduleId: code, request: reviewRequest }) }),
+  z.strictObject({ kind: z.literal('step'), payload: z.strictObject({ moduleId: code, received: z.array(text(1_000_000)) }) }),
+])
+export type RunAsk = z.infer<typeof runAsk>
+
+const historyFilter = z.strictObject({
+  automationId: code.optional(),
+  status: code.optional(),
+  from: z.number().optional(),
+  to: z.number().optional(),
+  text: text(200).optional(),
+})
+
+// Dal principale al motore.
+const fromMain = z.discriminatedUnion('type', [
+  z.strictObject({
+    v,
+    type: z.literal('hello'),
+    id,
+    userData: text(4000),
+    lang,
+    settings: z.record(z.string(), z.unknown()),
+    profiles: z.array(profile),
+    mcpServers: z.array(mcpServer),
+  }),
+  z.strictObject({
+    v,
+    type: z.literal('config.update'),
+    lang: lang.optional(),
+    settings: z.record(z.string(), z.unknown()).optional(),
+    profiles: z.array(profile).optional(),
+    mcpServers: z.array(mcpServer).optional(),
+  }),
+  z.strictObject({
+    v,
+    type: z.literal('run.start'),
+    id,
+    runId: code,
+    /** Già ripulito dal principale; il motore lo carica di nuovo con loadProject. */
+    project: z.unknown(),
+    kind: z.enum(RUN_KINDS),
+    mode: runMode,
+    answers: answers.optional(),
+    message: text().optional(),
+    conversationId: code.optional(),
+    lang: lang.optional(),
+  }),
+  z.strictObject({ v, type: z.literal('run.answer'), runId: code, askId: code, answer: askAnswer }),
+  z.strictObject({ v, type: z.literal('run.stop'), runId: code }),
+  z.strictObject({ v, type: z.literal('runs.stopAll'), id }),
+  z.strictObject({ v, type: z.literal('automations.pause'), paused: z.boolean() }),
+  z.strictObject({ v, type: z.literal('automation.save'), id, definition: z.unknown(), snapshot: z.unknown(), ledger: code }),
+  z.strictObject({ v, type: z.literal('automation.remove'), id, automationId: code }),
+  z.strictObject({ v, type: z.literal('automation.setEnabled'), id, automationId: code, enabled: z.boolean() }),
+  z.strictObject({ v, type: z.literal('automation.runNow'), id, automationId: code }),
+  z.strictObject({ v, type: z.literal('automations.list'), id }),
+  z.strictObject({ v, type: z.literal('history.query'), id, filter: historyFilter, cursor: code.optional(), limit: z.number().int().min(1).max(100).optional() }),
+  z.strictObject({ v, type: z.literal('history.run'), id, runId: code }),
+  z.strictObject({ v, type: z.literal('pending.list'), id }),
+  z.strictObject({ v, type: z.literal('pending.answer'), id, pendingId: code, answer: askAnswer }),
+  /** Lo manda solo il codice del principale, dopo una finestra di sistema. Nessun canale dell'interfaccia porta qui. */
+  z.strictObject({ v, type: z.literal('confirm.answer'), pendingId: code, allowed: z.boolean() }),
+  z.strictObject({ v, type: z.literal('mcp.discover'), id, server: code, fresh: z.boolean() }),
+  z.strictObject({ v, type: z.literal('mail.test'), id, accountId: code }),
+  z.strictObject({ v, type: z.literal('system'), event: z.enum(['resume', 'suspend', 'timezone', 'shutdown']) }),
+  z.strictObject({ v, type: z.literal('shutdown'), id, reason: text(200) }),
+  z.strictObject({ v, type: z.literal('ping'), id }),
+  z.strictObject({ v, type: z.literal('reply'), re: id, body: z.unknown() }),
+])
+export type FromMain = z.infer<typeof fromMain>
+
+// Dal motore al principale.
+const fromEngine = z.discriminatedUnion('type', [
+  z.strictObject({ v, type: z.literal('run.event'), runId: code, seq: z.number().int().nonnegative(), event: runEvent }),
+  z.strictObject({ v, type: z.literal('run.ended'), runId: code, outcome: z.enum(['done', 'stopped', 'error']), summary: text(2000) }),
+  z.strictObject({ v, type: z.literal('gate.begin'), id, runId: code, project: z.unknown(), automationId: code, web: z.strictObject({ readLocal: z.boolean() }).optional() }),
+  z.strictObject({ v, type: z.literal('gate.authorize'), id, runId: code, requestId: code, request: toolRequest }),
+  z.strictObject({ v, type: z.literal('gate.end'), runId: code }),
+  /**
+   * Fondazione: il principale autorizza ed esegue lo strumento in un solo passo (cancello, server MCP e
+   * segreti restano lì). gate.authorize è pronto per quando l'esecuzione degli strumenti passerà al motore.
+   */
+  z.strictObject({ v, type: z.literal('tool.run'), id, runId: code, requestId: code, request: toolRequest }),
+  z.strictObject({ v, type: z.literal('tool.abort'), requestId: code }),
+  /** Gli strumenti consentiti dei server scelti da un Agente, per un'esecuzione registrata. */
+  z.strictObject({ v, type: z.literal('mcp.tools'), id, runId: code, servers: z.array(code).max(50) }),
+  z.strictObject({ v, type: z.literal('secret.get'), id, kind: z.enum(['profile', 'mcp', 'imap']), of: code, runId: code.optional() }),
+  z.strictObject({
+    v,
+    type: z.literal('notify'),
+    kind: z.enum(['success', 'error', 'approval', 'engine']),
+    automationId: code.optional(),
+    runId: code.optional(),
+    title: text(200),
+    body: text(500),
+  }),
+  z.strictObject({ v, type: z.literal('pending.changed'), count: z.number().int().nonnegative() }),
+  z.strictObject({ v, type: z.literal('automations.changed') }),
+  z.strictObject({ v, type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), text: text(4000) }),
+  z.strictObject({ v, type: z.literal('reply'), re: id, body: z.unknown() }),
+])
+
+// run.ask ha tre forme: si convalida a parte, perché discriminatedUnion vuole un solo oggetto per tipo.
+const runAskMessage = z.strictObject({ v, type: z.literal('run.ask'), runId: code, askId: code, kind: z.string(), payload: z.unknown(), automationId: code.optional() })
+
+export type FromEngine = Exclude<z.infer<typeof fromEngine>, { type: 'run.ask' }> | ({ v: 1; type: 'run.ask'; runId: string; askId: string; automationId?: string } & RunAsk)
+
+export type Parsed<T> = { ok: true; message: T } | { ok: false; error: string }
+
+const fail = (error: z.ZodError): { ok: false; error: string } => ({ ok: false, error: error.issues[0]?.message ?? 'invalid' })
+
+export function parseFromMain(raw: unknown): Parsed<FromMain> {
+  const r = fromMain.safeParse(raw)
+  return r.success ? { ok: true, message: r.data } : fail(r.error)
+}
+
+export function parseFromEngine(raw: unknown): Parsed<FromEngine> {
+  if (typeof raw === 'object' && raw !== null && (raw as { type?: unknown }).type === 'run.ask') {
+    const r = runAskMessage.safeParse(raw)
+    if (!r.success) return fail(r.error)
+    const ask = runAsk.safeParse({ kind: r.data.kind, payload: r.data.payload })
+    if (!ask.success) return fail(ask.error)
+    const { v: _v, type: _t, kind: _k, payload: _p, ...rest } = r.data
+    return { ok: true, message: { ...rest, ...ask.data, v: 1, type: 'run.ask' } }
+  }
+  const r = fromEngine.safeParse(raw)
+  return r.success ? { ok: true, message: r.data as FromEngine } : fail(r.error)
+}
+
+const serverTool = z.strictObject({ server: code, serverName: text(200), name: code, description: text(4000), parameters: z.record(z.string(), z.unknown()) })
+
+/** La forma della risposta a ogni richiesta. */
+const replies = {
+  hello: z.strictObject({ schema: z.union([z.number().int(), z.literal('newer'), z.literal('broken')]), recovering: z.boolean() }),
+  'run.start': z.union([z.strictObject({ ok: z.literal(true), kept: z.array(code) }), z.strictObject({ ok: z.literal(false), code })]),
+  'runs.stopAll': z.strictObject({ stopped: z.number().int().nonnegative() }),
+  'history.run': z.union([
+    z.strictObject({ ok: z.literal(true), run: z.record(z.string(), z.unknown()), events: z.array(z.record(z.string(), z.unknown())) }),
+    z.strictObject({ ok: z.literal(false), code }),
+  ]),
+  shutdown: z.strictObject({ ok: z.boolean() }),
+  ping: z.strictObject({ pong: z.literal(true) }),
+  'gate.begin': z.union([z.strictObject({ ok: z.literal(true) }), z.strictObject({ ok: z.literal(false), code })]),
+  'tool.run': z.union([z.strictObject({ ok: z.literal(true), text: text(10_000_000) }), z.strictObject({ ok: z.literal(false), code, message: text() })]),
+  'mcp.tools': z.union([
+    z.strictObject({ ok: z.literal(true), tools: z.array(serverTool) }),
+    z.strictObject({ ok: z.literal(false), code, message: text(), server: text(200) }),
+  ]),
+  'secret.get': z.union([z.strictObject({ ok: z.literal(true), value: text(100_000) }), z.strictObject({ ok: z.literal(false) })]),
+  /** Le richieste che un pacchetto successivo riempirà rispondono così finché non ci sono. */
+  generic: z.union([z.strictObject({ ok: z.literal(false), code }), z.record(z.string(), z.unknown())]),
+} as const
+
+export type ReplyType = keyof typeof replies
+export type Reply<T extends ReplyType> = z.infer<(typeof replies)[T]>
+
+export function parseReply<T extends ReplyType>(type: T, body: unknown): Parsed<Reply<T>> {
+  const r = replies[type].safeParse(body)
+  return r.success ? { ok: true, message: r.data as Reply<T> } : fail(r.error)
+}
+
+// Dall'interfaccia al principale: le esecuzioni. L'interfaccia non sceglie mai il codice dell'esecuzione,
+// né un'automazione: dice quale progetto eseguire e risponde alle domande di contenuto.
+const uiStart = z.strictObject({
+  project: z.unknown(),
+  /** Il file da cui il progetto è stato aperto: un progetto ricevuto chiede conferma. */
+  path: z.string().max(4000).nullable(),
+  kind: z.enum(RUN_KINDS),
+  mode: runMode,
+  answers: answers.optional(),
+  message: text().optional(),
+  conversationId: code.optional(),
+  lang: lang.optional(),
+})
+export type UiStartRequest = z.infer<typeof uiStart>
+
+const uiAnswer = z.strictObject({ runId: code, askId: code, answer: askAnswer })
+export type UiAnswer = z.infer<typeof uiAnswer>
+
+export function parseUiStart(raw: unknown): Parsed<UiStartRequest> {
+  const r = uiStart.safeParse(raw)
+  return r.success ? { ok: true, message: r.data } : fail(r.error)
+}
+
+export function parseUiAnswer(raw: unknown): Parsed<UiAnswer> {
+  const r = uiAnswer.safeParse(raw)
+  return r.success ? { ok: true, message: r.data } : fail(r.error)
+}
+
+/** Ciò che l'interfaccia riceve: un evento, una domanda, la fine. */
+export type UiRunEvent = { runId: string; event: RunEvent }
+export type UiRunAsk = { runId: string; askId: string } & RunAsk
+/** `code`: perché è finita senza un evento finale (per esempio 'engine-stopped'). */
+export type UiRunEnded = { runId: string; outcome: 'done' | 'stopped' | 'error'; code?: string }
