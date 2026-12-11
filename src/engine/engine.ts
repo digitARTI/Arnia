@@ -83,6 +83,22 @@ const TICK = 30_000
 /** Quanto prima di un orario il motore chiede di restare sveglio (App Nap sul Mac, 2.9). */
 const BUSY_AHEAD = 3 * 60_000
 
+/** Quanto testo di un file arriva al modello (come `read_file` nel principale, src/main/tools.ts). */
+export const MAX_FILE_TEXT = 30_000
+
+/**
+ * Il `testo` di un file già nell'involucro, tagliato a `MAX_FILE_TEXT` caratteri con una riga che lo dice al modello.
+ * Null se non serve tagliare (o se non è un involucro intero: allora non si tocca).
+ */
+export function trimFileText(value: string, lang: 'it' | 'en'): { text: string; total: number } | null {
+  const match = /^(<file(?:\s[^>\n]*)?>)\n([\s\S]*)\n<\/file>$/.exec(value)
+  if (!match || match[2].length <= MAX_FILE_TEXT) return null
+  const inner = match[2]
+  const rest = inner.length - MAX_FILE_TEXT
+  const note = lang === 'it' ? `[Testo tagliato: altri ${rest} caratteri non mostrati.]` : `[Text cut: ${rest} more characters not shown.]`
+  return { text: `${match[1]}\n${inner.slice(0, MAX_FILE_TEXT)}\n${note}\n</file>`, total: inner.length }
+}
+
 /** Un testo che l'innesco ha già chiuso nell'involucro, con niente fuori e nessun altro tag dentro. */
 function alreadyWrapped(value: string, source: UntrustedSource): boolean {
   const match = new RegExp(`^<${source}(?:\\s[^>\\n]*)?>\\n([\\s\\S]*)\\n</${source}>$`).exec(value)
@@ -669,6 +685,17 @@ export class Engine {
         .filter(([, field]) => trigger.fields?.[field] !== undefined)
         .map(([moduleId, field]) => [moduleId, valueOf(field, trigger.fields![field])]),
     )
+    // Il testo di un file oltre i 30.000 caratteri si taglia prima del modello, come read_file; il Registro lo dice.
+    if (source === 'file') {
+      for (const [moduleId, field] of Object.entries(inputs)) {
+        const value = answers[moduleId]
+        if (field !== 'testo' || typeof value !== 'string') continue
+        const trimmed = trimFileText(value, this.lang)
+        if (!trimmed) continue
+        answers[moduleId] = trimmed.text
+        if (!recovered) this.emit(runId, run, { type: 'trimmed', moduleId, field, kept: MAX_FILE_TEXT, total: trimmed.total })
+      }
+    }
 
     let outcome: 'done' | 'stopped' | 'error' = 'error'
     try {

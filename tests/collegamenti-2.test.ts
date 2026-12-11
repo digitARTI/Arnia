@@ -344,3 +344,34 @@ describe('cartella: il rischio di ciclo con l’elenco delle automazioni (rifini
     r.engine.shutdown()
   })
 })
+
+describe('cartella: il testo di un file lungo si taglia prima del modello (rifiniture, voce 8)', () => {
+  it('oltre 30.000 caratteri l’Ingresso riceve il testo tagliato, ancora nell’involucro, e il Registro lo dice', async () => {
+    const { r, folder } = await rig()
+    await r.hello()
+    const watched = mkdtempSync(join(tmpdir(), 'arnia-osservata-'))
+    const id = await saveAutomation(r, agentProject(folder), {
+      name: 'Lettura',
+      trigger: { kind: 'file', config: { folder: watched, recursive: false, when: 'new', types: 'all', extensions: [], existing: 'ignore' } },
+      inputs: { domanda: 'testo' },
+    })
+    const automations = (r.engine as unknown as { automations: { dispatch(a: string, p: unknown, k: null): { ok: boolean; runId: string } } }).automations
+    const long = `<file name="lungo.txt">\n${'a'.repeat(45_000)}\n</file>`
+    const short = `<file name="corto.txt">\nbreve\n</file>`
+    const first = automations.dispatch(id, { fields: { testo: long }, untrusted: true }, null)
+    const ended = await r.ended(first.runId)
+    expect(ended.outcome).not.toBe('error')
+    const events = r.received.filter((m) => m.type === 'run.event' && m.runId === first.runId).map((m) => m.event as Record<string, unknown>)
+    expect(events).toContainEqual({ type: 'trimmed', moduleId: 'domanda', field: 'testo', kept: 30_000, total: 45_000 })
+    const value = events.find((e) => e.type === 'values' && e.moduleId === 'domanda') as { values: Record<string, string> } | undefined
+    const text = value!.values['domanda.text']
+    expect(text.startsWith('<file name="lungo.txt">\n')).toBe(true)
+    expect(text.endsWith('\n[Testo tagliato: altri 15000 caratteri non mostrati.]\n</file>')).toBe(true)
+    expect(text.length).toBeLessThan(30_200)
+    // Un testo corto non si tocca e non lascia righe.
+    const second = automations.dispatch(id, { fields: { testo: short }, untrusted: true }, null)
+    await r.ended(second.runId)
+    expect(r.received.some((m) => m.type === 'run.event' && m.runId === second.runId && (m.event as { type: string }).type === 'trimmed')).toBe(false)
+    r.engine.shutdown()
+  })
+})

@@ -56,6 +56,11 @@ export type RunEvent =
   | { type: 'fallback'; moduleId: string; profile: string; model: string; reason: 'failed' | 'cap'; failure: RunFailure; via?: string }
   /** Il modulo non è stato eseguito: sta su una strada che una Condizione o uno Smista non hanno scelto. */
   | { type: 'skipped'; moduleId: string; via?: string }
+  /**
+   * Un dato dell'innesco troppo lungo è stato tagliato prima del modello (il `testo` di un file, come `read_file`):
+   * all'Ingresso `moduleId`, dal campo `field`, arrivano `kept` caratteri dei `total`. Solo per il Registro.
+   */
+  | { type: 'trimmed'; moduleId: string; field: string; kept: number; total: number }
   /** Un agente sta per usare uno strumento. */
   /** `server`: il nome del server MCP da cui viene lo strumento, se non è uno di quelli integrati. */
   | { type: 'tool-start'; moduleId: string; name: string; server?: string; args: Record<string, unknown>; via?: string }

@@ -53,6 +53,8 @@ const EVENT_TYPES = [
   // Riservati ai pacchetti R e H (docs/tappa-3.md, 4.3 e 3.13).
   'fallback',
   'recovered',
+  // Un dato dell'innesco tagliato prima del modello (docs/tappa-3-rifiniture-motore.md, voce 8).
+  'trimmed',
 ] as const
 /** Un evento del motore: lo produce il codice di Arnia, quindi se ne controlla solo il tipo. */
 const runEvent = z.looseObject({ type: z.enum(EVENT_TYPES) })
