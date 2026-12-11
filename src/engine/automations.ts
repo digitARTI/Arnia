@@ -308,11 +308,13 @@ export class Automations {
   }
 
   /**
-   * Vero se il file con questo percorso e questa impronta l'ha scritto Arnia nelle ultime 24 ore: un'automazione su
+   * Vero se il file con questo percorso e questa impronta l'ha scritto (o spostato lì) Arnia nelle ultime 24 ore: un'automazione su
    * cartella non riparte per colpa di sé stessa. I percorsi si confrontano risolti (collegamenti, `/private/var`).
    */
   private ownWrite(path: string, sha256: string): boolean {
-    const written = this.store.writtenFiles(sha256, this.now() - OWN_WRITE_WINDOW)
+    const since = this.now() - OWN_WRITE_WINDOW
+    // Uno spostamento non cambia il contenuto: si riconosce dal percorso d'arrivo.
+    const written = [...this.store.writtenFiles(sha256, since), ...this.store.movedFiles(since)]
     if (written.length === 0) return false
     const target = realPath(path)
     return written.some((other) => other === path || realPath(other) === target)

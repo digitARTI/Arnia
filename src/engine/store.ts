@@ -669,6 +669,17 @@ export class Store {
     return rows.map((r) => r.path).filter((path): path is string => typeof path === 'string')
   }
 
+  /**
+   * I file che Arnia ha spostato (Sposta file) dopo `since`: dove sono arrivati, come li ha calcolati il diario.
+   * Per l'innesco su cartella: un file spostato in una sottocartella osservata non è un file nuovo.
+   */
+  movedFiles(since: number): string[] {
+    const rows = this.db
+      .prepare("SELECT json_extract(verify_json, '$.to') AS path FROM effects WHERE status = 'done' AND done_at >= ? AND json_extract(verify_json, '$.kind') = 'move' ORDER BY done_at DESC LIMIT 500")
+      .all(since) as { path: unknown }[]
+    return rows.map((r) => r.path).filter((path): path is string => typeof path === 'string')
+  }
+
   /** Solo le scelte che non cambiano che cosa l'automazione può fare (automation:options). */
   setAutomationOptions(
     id: string,

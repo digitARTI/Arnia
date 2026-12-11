@@ -190,6 +190,52 @@ describe('nel motore, dopo il cancello', () => {
     rig.engine.shutdown()
   })
 
+  it('l’automazione su cartella non riparte per il file che ha appena spostato in una sottocartella', async () => {
+    const rig = await rigWith(() => ({ ok: true }))
+    const sorting = {
+      ...project(root),
+      modules: [
+        { id: 'file', type: 'input', name: 'File', config: { question: 'Quale file?' } },
+        { id: 'dove', type: 'transform', name: 'Dove', config: { template: 'Fatture' } },
+        { id: 'sposta', type: 'moveFile', name: 'Sposta', config: { folder: root } },
+      ],
+      connections: [
+        { from: { module: 'file', port: 'text' }, to: { module: 'sposta', port: 'path' } },
+        { from: { module: 'file', port: 'text' }, to: { module: 'dove', port: 'first' } },
+        { from: { module: 'dove', port: 'text' }, to: { module: 'sposta', port: 'to' } },
+      ],
+    }
+    await saveAutomation(rig, sorting, {
+      trigger: { kind: 'file', config: { folder: root, recursive: true, when: 'new-or-changed', types: 'all', extensions: [], existing: 'ignore' } },
+      inputs: { file: 'percorso' },
+    })
+    const flow = async (ms: number) => {
+      // Il tempo vero per fs.watch, quello finto per le attese di stabilità dell'innesco.
+      for (let t = 0; t < ms; t += 250) {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        rig.clock.advance(250)
+        await settle(2)
+      }
+    }
+    await flow(1_000)
+    writeFileSync(join(root, 'nuova.pdf'), 'fattura nuova')
+    const begun = async (count: number) => {
+      for (let i = 0; i < 80; i++) {
+        const found = rig.received.filter((m) => m.type === 'gate.begin')
+        if (found.length >= count) return found[count - 1]
+        await flow(500)
+      }
+      return null
+    }
+    const first = await begun(1)
+    expect((await rig.ended(first!.runId as string)).outcome).toBe('done')
+    expect(existsSync(join(root, 'Fatture', 'nuova.pdf'))).toBe(true)
+    // Il file è arrivato in Fatture/: è lo spostamento di Arnia, non un file nuovo.
+    await flow(8_000)
+    expect(rig.received.filter((m) => m.type === 'gate.begin')).toHaveLength(1)
+    rig.engine.shutdown()
+  }, 30_000)
+
   it('la bozza usa l’account dell’innesco email della sua automazione', async () => {
     const box = new Box()
     const rig = await rigWith(() => ({ ok: true }), { mailSource: box })
