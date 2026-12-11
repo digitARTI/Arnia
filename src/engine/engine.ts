@@ -825,13 +825,20 @@ export class Engine {
   }
 
   /** La cronologia a pagine: `cursor` è l'ultima riga della pagina prima ("orario:codice"). */
-  private query(filter: Extract<FromMain, { type: 'history.query' }>['filter'], cursor: string | undefined, limit: number): { rows: Record<string, unknown>[]; next: string | null } {
+  private query(
+    filter: Extract<FromMain, { type: 'history.query' }>['filter'],
+    cursor: string | undefined,
+    limit: number,
+  ): { rows: Record<string, unknown>[]; next: string | null; prunedOverCap?: number } {
     const [at, ...rest] = (cursor ?? '').split(':')
     const before = cursor && Number.isFinite(Number(at)) ? { at: Number(at), id: rest.join(':') } : null
     const rows = this.store?.queryRuns(filter, before, limit + 1) ?? []
     const page = rows.slice(0, limit)
     const last = page.at(-1)
-    return { rows: page.map((r) => ({ ...r })), next: rows.length > limit && last ? `${last.queued_at}:${last.id}` : null }
+    const result = { rows: page.map((r) => ({ ...r })), next: rows.length > limit && last ? `${last.queued_at}:${last.id}` : null }
+    // La prima pagina dice anche l'ultima pulizia oltre il tetto di spazio: il pannello lo spiega con una frase.
+    const pruned = cursor ? NaN : Number(this.store?.meta('pruned-over-cap'))
+    return Number.isSafeInteger(pruned) && pruned > 0 ? { ...result, prunedOverCap: pruned } : result
   }
 
   private async chat(runId: string, call: ModelCall, onDelta: (text: string) => void, signal: AbortSignal) {

@@ -320,7 +320,8 @@ const replies = {
   'automation.setEnabled': z.strictObject({ ok: z.boolean() }),
   'automation.runNow': z.union([z.strictObject({ ok: z.literal(true), runId: code }), z.strictObject({ ok: z.literal(false), code, runId: code.optional() })]),
   'automations.list': z.strictObject({ items: z.array(z.looseObject({ id: code })).max(10_000), paused: z.boolean() }),
-  'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable() }),
+  /** `prunedOverCap`: quando la pulizia ha tolto esecuzioni perché l'archivio era oltre il tetto (solo prima pagina). */
+  'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable(), prunedOverCap: z.number().int().positive().optional() }),
   'pending.list': z.strictObject({ items: z.array(z.looseObject({ id: code, runId: code, kind: code })).max(10_000) }),
   'pending.answer': z.strictObject({ ok: z.boolean() }),
   'automation.setAskEffects': z.strictObject({ ok: z.boolean() }),

@@ -329,4 +329,15 @@ describe('cronologia', () => {
     expect(found.rows.map((x) => x.id)).toEqual(['r2'])
     expect(((await r.request({ type: 'history.query', filter: { text: '%' } })) as { rows: unknown[] }).rows).toHaveLength(1)
   })
+
+  it('la prima pagina dice quando la pulizia ha tolto esecuzioni perché l’archivio era oltre il tetto', async () => {
+    const { r } = await rig()
+    const store = (r.engine as unknown as { store: ReturnType<typeof openStore>['store'] }).store!
+    expect(await r.request({ type: 'history.query', filter: {} })).not.toHaveProperty('prunedOverCap')
+    store.setMeta('pruned-over-cap', '1765480000000')
+    expect(await r.request({ type: 'history.query', filter: {} })).toMatchObject({ prunedOverCap: 1765480000000 })
+    expect(await r.request({ type: 'history.query', filter: {}, cursor: '5:x' })).not.toHaveProperty('prunedOverCap')
+    store.setMeta('pruned-over-cap', 'rotto')
+    expect(await r.request({ type: 'history.query', filter: {} })).not.toHaveProperty('prunedOverCap')
+  })
 })

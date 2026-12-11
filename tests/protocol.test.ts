@@ -130,6 +130,8 @@ describe('risposte', () => {
     expect(parseReply('tool.run', { ok: false, code: 'refused', message: 'no' }).ok).toBe(true)
     expect(parseReply('secret.get', { ok: true, value: 'k' }).ok).toBe(true)
     expect(parseReply('secret.get', { ok: false }).ok).toBe(true)
+    expect(parseReply('history.query', { rows: [], next: null, prunedOverCap: 1 }).ok).toBe(true)
+    expect(parseReply('history.query', { rows: [], next: null, prunedOverCap: 'ieri' }).ok).toBe(false)
     expect(parseReply('mcp.tools', { ok: true, tools: [{ server: 's', serverName: 'S', name: 't', description: '', parameters: {} }] }).ok).toBe(true)
     expect(parseReply('mcp.tools', { ok: false, code: 'server-missing', message: '', server: 'S' }).ok).toBe(true)
   })

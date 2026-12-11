@@ -51,10 +51,17 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
   const [text, setText] = useState('')
   const [rows, setRows] = useState<HistoryRow[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
+  const [prunedAt, setPrunedAt] = useState<number | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const returnTo = useRef<string | null>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const latest = useRef(0)
+
+  /** "Giovedì 10 dicembre alle 3:15 Arnia ha tolto…": la data in testa, con la maiuscola. */
+  const prunedText = (at: string) => {
+    const text = t('auto.history.pruned', { when: at })
+    return text.charAt(0).toUpperCase() + text.slice(1)
+  }
 
   const countText = (n: number, more: boolean) =>
     more
@@ -72,6 +79,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
       if (ask !== latest.current) return
       setRows(page.rows)
       setNext(page.next)
+      setPrunedAt(page.prunedOverCap ?? null)
       announce(countText(page.rows.length, page.next !== null))
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,6 +292,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
         </div>
       </fieldset>
       <div data-region="content">
+        {prunedAt !== null && <p className="help history-pruned">{prunedText(when(ctx, prunedAt))}</p>}
         {rows === null ? (
           <p>{t('auto.panel.loading')}</p>
         ) : rows.length === 0 ? (
