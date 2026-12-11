@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { replayChat } from '../src/engine/replay'
+import { profilesOf } from '../src/main/handlers/runs'
 import { openStore, type Store } from '../src/engine/store'
 import { runProject, type ModelCall, type RunEvent, type RunHost } from '../src/shared/engine'
 import { validate } from '../src/shared/graph'
@@ -229,5 +230,12 @@ describe('campi e Problemi', () => {
     expect(powers.filter((x) => x.kind === 'model')).toHaveLength(2)
     expect(powerLines(project(BACKUP), 'it')).toContain('Modello: se non riesce, usa il servizio di riserva ollama, modello piccolo.')
     expect(powerLines(project(BACKUP), 'en')).toContain('Modello: if it fails, uses the backup service ollama, model piccolo.')
+  })
+
+  it('il principale dà la chiave anche del servizio di riserva, e solo di un Modello o di un Agente', () => {
+    expect([...profilesOf(project({ ...BACKUP, backupProfile: 'rete-2' }))]).toEqual(['rete', 'rete-2'])
+    const p = project()
+    p.modules.find((m) => m.id === 'domanda')!.config.backupProfile = 'estraneo'
+    expect([...profilesOf(p)]).toEqual(['rete'])
   })
 })

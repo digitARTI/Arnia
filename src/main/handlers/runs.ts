@@ -69,6 +69,10 @@ export function profilesOf(project: Project, found = new Set<string>(), depth = 
   if (depth > 6) return found
   for (const module of project.modules) {
     if (typeof module.config.profile === 'string') found.add(module.config.profile)
+    // Anche il servizio di riserva (3.13): solo per Modello e Agente, dove il motore lo usa davvero.
+    if ((module.type === 'model' || module.type === 'agent') && typeof module.config.backupProfile === 'string' && module.config.backupProfile) {
+      found.add(module.config.backupProfile)
+    }
     const inner = embedded(module.config)
     if (inner) profilesOf(inner, found, depth + 1)
   }
