@@ -91,6 +91,18 @@ export function fakeAutomations(init: Partial<FakeState> = {}): { services: Auto
       log('list')
       return { items: state.items, paused: state.paused }
     },
+    chooseFolder: async (projectId) => {
+      log('chooseFolder', projectId)
+      return answer('chooseFolder', '/Utenti/anna/Fatture')
+    },
+    webhookSecret: async (id) => {
+      log('webhookSecret', id)
+      return answer('webhookSecret', 'chiave-segreta-di-prova')
+    },
+    renewWebhookSecret: async (id) => {
+      log('renewWebhookSecret', id)
+      return answer('renewWebhookSecret', 'chiave-nuova-di-prova')
+    },
     activate: async (request) => {
       log('activate', request)
       return answer('activate', { ok: true })

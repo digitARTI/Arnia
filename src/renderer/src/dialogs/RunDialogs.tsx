@@ -7,7 +7,8 @@ import type { Project } from '../../../shared/project'
 import { ChatDialog, type ChatLine } from '../Chat'
 import { PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
 import type { Translate } from '../i18n'
-import type { InputRequest, ReviewAsk, RunSession, StepAsk } from '../run/session'
+import type { InputRequest, ReviewAsk, RunSession, StepAsk, UnknownAsk } from '../run/session'
+import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { clip } from '../util'
 import type { Announce } from './common'
 
@@ -19,11 +20,30 @@ export function runDialog(ctx: {
   stepAsk: StepAsk | null
   review: ReviewAsk | null
   inputRequest: InputRequest | null
+  unknownAsk?: UnknownAsk | null
   runRef: MutableRefObject<RunSession | null>
   nameOf: (id: string) => string
   setInputRequest: (value: InputRequest | null) => void
 }): ReactNode | undefined {
-  const { t, lang, project, stepAsk, review, inputRequest, runRef, nameOf, setInputRequest } = ctx
+  const { t, lang, project, stepAsk, review, inputRequest, unknownAsk, runRef, nameOf, setInputRequest } = ctx
+  if (unknownAsk) {
+    const answer = (choice: 'redo' | 'done' | 'stop') => {
+      const session = runRef.current
+      if (choice === 'stop') (session?.stop ?? (() => session?.controller.abort()))()
+      session?.resolveUnknown?.(choice)
+    }
+    return (
+      <UnknownEffectDialog
+        key={`unknown-${unknownAsk.turn}`}
+        t={t}
+        module={nameOf(unknownAsk.moduleId)}
+        tool={[unknownAsk.server, unknownAsk.tool].filter(Boolean).join('/')}
+        args={unknownAsk.args}
+        onClose={() => answer('stop')}
+        onAnswer={answer}
+      />
+    )
+  }
   if (stepAsk) {
     const module = project.modules.find((m) => m.id === stepAsk.moduleId)
     const told = { name: module?.name ?? stepAsk.moduleId, type: (module && definitionOf(builtinModules, module)?.label[lang]) || '' }

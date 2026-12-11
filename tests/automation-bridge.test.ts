@@ -27,13 +27,33 @@ afterEach(() => {
 })
 
 describe('ponte delle automazioni', () => {
-  it('un elenco rovinato o un canale che manca diventano un elenco vuoto', async () => {
-    expect(await withBridge({ listAutomations: () => Promise.resolve('boh') }).auto.list()).toEqual({ items: [], paused: false })
-    expect(await withBridge({ listAutomations: () => Promise.reject(new Error('No handler registered')) }).auto.list()).toEqual({ items: [], paused: false })
-    expect(await withBridge({}).auto.list()).toEqual({ items: [], paused: false })
+  it('un elenco rovinato, un motore che non risponde o un canale che manca: "non disponibile", non "nessuna automazione"', async () => {
+    const none = { items: [], paused: false, unavailable: true }
+    expect(await withBridge({ listAutomations: () => Promise.resolve('boh') }).auto.list()).toEqual(none)
+    expect(await withBridge({ listAutomations: () => Promise.resolve({ ok: false, code: 'engine-stopped' }) }).auto.list()).toEqual(none)
+    expect(await withBridge({ listAutomations: () => Promise.reject(new Error('No handler registered')) }).auto.list()).toEqual(none)
+    expect(await withBridge({}).auto.list()).toEqual(none)
+    expect(await withBridge({ listAutomations: () => Promise.resolve({ items: [], paused: false }) }).auto.list()).toEqual({ items: [], paused: false })
     const ok = await withBridge({ listAutomations: () => Promise.resolve({ items: [{ id: 'a', name: 'A' }, 'x', { name: 'senza codice' }], paused: true }) }).auto.list()
     expect(ok.paused).toBe(true)
     expect(ok.items.map((i) => i.id)).toEqual(['a'])
+  })
+
+  it('la cartella dell’innesco si sceglie per il progetto; la chiave del webhook si legge e si rinnova', async () => {
+    const { auto, calls } = withBridge({
+      chooseFolder: () => Promise.resolve('/Utenti/anna/Fatture'),
+      webhookSecret: () => Promise.resolve('chiave'),
+      renewWebhookSecret: () => Promise.resolve(null),
+    })
+    expect(await auto.chooseFolder('p1')).toBe('/Utenti/anna/Fatture')
+    expect(calls.at(-1)).toEqual({ name: 'chooseFolder', args: ['p1'] })
+    expect(await auto.webhookSecret('w')).toBe('chiave')
+    expect(await auto.renewWebhookSecret('w')).toBeNull()
+    expect(await withBridge({ chooseFolder: () => Promise.resolve({ ok: false }) }).auto.chooseFolder('p1')).toBeNull()
+    expect(await withBridge({ chooseFolder: () => Promise.resolve('') }).auto.chooseFolder('p1')).toBeNull()
+    expect(await withBridge({ chooseFolder: () => Promise.resolve(null) }).auto.chooseFolder('p1')).toBeNull()
+    expect(await withBridge({}).auto.webhookSecret('w')).toBeNull()
+    expect(await withBridge({ webhookSecret: () => Promise.resolve(42) }).auto.webhookSecret('w')).toBeNull()
   })
 
   it('le azioni senza principale rispondono "non disponibile", mai un’eccezione', async () => {
@@ -49,11 +69,8 @@ describe('ponte delle automazioni', () => {
     expect(await auto.getLogin()).toEqual({ on: false, status: 'unavailable' })
   })
 
-  it('la cronologia passa filtro, pagina e quantità; "a mano" si filtra anche qui', async () => {
-    const rows = [
-      { id: 'r1', automation_id: 'a', status: 'done', queued_at: 2 },
-      { id: 'r2', automation_id: null, status: 'done', queued_at: 1 },
-    ]
+  it('la cronologia passa filtro, pagina e quantità; "a mano" lo filtra il motore', async () => {
+    const rows = [{ id: 'r2', automation_id: null, status: 'done', queued_at: 1 }]
     const { auto, calls } = withBridge({ queryHistory: () => Promise.resolve({ rows, next: 'n' }) })
     const page = await auto.queryHistory({ manual: true, status: 'done' }, 'c', 50)
     expect(calls.at(-1)).toEqual({ name: 'queryHistory', args: [{ filter: { manual: true, status: 'done' }, cursor: 'c', limit: 50 }] })

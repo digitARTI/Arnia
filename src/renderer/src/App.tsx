@@ -67,7 +67,7 @@ import { useEditorAutomations } from './automations/useEditorAutomations'
 import { captureDialog, paletteDialog, shortcutsDialog } from './dialogs/CommandDialogs'
 import { describeDialog, limitsDialog, recentDialog, templateDialog, variablesDialog, type DescribeWith } from './dialogs/ProjectDialogs'
 import { addDialog, gotoDialog, linkDialog, renameDialog } from './dialogs/ModuleDialogs'
-import type { InputRequest, ReviewAsk, RunReport, RunSession, RunStep, StepAsk } from './run/session'
+import type { InputRequest, ReviewAsk, RunReport, RunSession, RunStep, StepAsk, UnknownAsk } from './run/session'
 import { followRun } from './run/events'
 import type { AskAnswer, UiRunAsk } from '../../shared/protocol'
 import { caseWhy, describedText, modelTestFailure, modelTestText } from './run/words'
@@ -128,6 +128,7 @@ export function App(props: {
   /** Un agente chiede di scrivere un file: l'esecuzione aspetta la risposta. */
   const [review, setReview] = useState<ReviewAsk | null>(null)
   const [stepAsk, setStepAsk] = useState<StepAsk | null>(null)
+  const [unknownAsk, setUnknownAsk] = useState<UnknownAsk | null>(null)
   // Casi di prova: la finestra aperta, l'esito dell'ultima esecuzione di ogni caso, e ciò che è stato scritto agli Ingressi l'ultima volta.
   const [caseStep, setCaseStep] = useState<CaseStep | null>(null)
   const [caseResults, setCaseResults] = useState<CaseResult[]>([])
@@ -739,6 +740,13 @@ export function App(props: {
           answer(verdict)
         }
         setReview(shown)
+      } else if (asked.kind === 'unknown-effect') {
+        session.resolveUnknown = (choice) => {
+          session.resolveUnknown = null
+          setUnknownAsk(null)
+          answer(choice)
+        }
+        setUnknownAsk({ ...asked.payload, turn: ++turn })
       } else {
         const { moduleId, received } = asked.payload
         session.resolveStep = (go) => {
@@ -783,6 +791,7 @@ export function App(props: {
     setInputRequest(null)
     setReview(null)
     setStepAsk(null)
+    setUnknownAsk(null)
     if (!ended.ok) {
       // Ripartire dal primo modulo vuol dire rifare tutto: non è un errore.
       if (ended.code === 'nothing-to-resume') return none(t('resume.none'))
@@ -902,6 +911,7 @@ export function App(props: {
     session.resolveInput?.(null)
     session.resolveReview?.(null)
     session.resolveStep?.(false)
+    session.resolveUnknown?.('stop')
   }
 
   const moveZone = (step: 1 | -1) => {
@@ -988,7 +998,7 @@ export function App(props: {
   const overrides = settings.shortcuts
   const live = useRef({ actions, saveAndClose, busy: false, overrides })
   const busy =
-    dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null
+    dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || unknownAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null
   live.current = { actions, saveAndClose, busy, overrides }
 
   // Una finestra aperta da un'altra finestra (per esempio dall'elenco dei comandi) non sa dove
@@ -1068,7 +1078,7 @@ export function App(props: {
 
   const renderDialog = (): ReactNode => {
     if (describeWith) return describeDialog({ t, describeWith, setDescribeWith, doDescribe })
-    if (caseStep && !stepAsk && !review && !inputRequest) {
+    if (caseStep && !stepAsk && !review && !inputRequest && !unknownAsk) {
       const shown = casesFlow(caseStep, {
         t,
         common,
@@ -1085,7 +1095,7 @@ export function App(props: {
       if (shown !== undefined) return shown
     }
     // Poi le domande di un'esecuzione in corso.
-    const asked = runDialog({ t, lang, project, stepAsk, review, inputRequest, runRef, nameOf, setInputRequest })
+    const asked = runDialog({ t, lang, project, stepAsk, review, inputRequest, unknownAsk, runRef, nameOf, setInputRequest })
     if (asked !== undefined) return asked
     if (serviceStep) {
       return servicesFlow(serviceStep, { t, lang, common, profiles, setServiceStep, saveService, removeService, testService })
@@ -1255,7 +1265,7 @@ export function App(props: {
                   selectedId={selected?.id}
                   troubled={new Set(problems.map((p) => p.moduleId))}
                   onSelect={(id) => setFocusRequest({ moduleId: id })}
-                  run={{ ...runView, waiting: !!(inputRequest || review || stepAsk) }}
+                  run={{ ...runView, waiting: !!(inputRequest || review || stepAsk || unknownAsk) }}
                   motion={motion}
                   caption={diagramDescription(project, t)}
                 />

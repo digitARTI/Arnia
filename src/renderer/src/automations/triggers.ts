@@ -20,7 +20,7 @@ export interface TriggerType {
 
 export const TRIGGER_TYPES: readonly TriggerType[] = [
   { kind: 'schedule', Fields: ScheduleFields, texts: 'auto.schedule', fields: ['quando', 'giorno', 'recuperata'] },
-  { kind: 'file', Fields: FileFields, texts: 'auto.file', fields: [] },
-  { kind: 'webhook', Fields: WebhookFields, texts: 'auto.webhook', fields: [] },
-  { kind: 'email', Fields: EmailFields, texts: 'auto.email', fields: [] },
+  { kind: 'file', Fields: FileFields, texts: 'auto.file', fields: ['percorso', 'nome', 'cartella', 'evento', 'recuperata', 'testo'] },
+  { kind: 'webhook', Fields: WebhookFields, texts: 'auto.webhook', fields: ['corpo', 'tipo'] },
+  { kind: 'email', Fields: EmailFields, texts: 'auto.email', fields: ['mittente', 'oggetto', 'testo', 'allegati', 'id', 'data'] },
 ]

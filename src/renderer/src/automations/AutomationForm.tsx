@@ -45,6 +45,8 @@ export function AutomationForm(props: {
   notifyDefaults: NotifyChoices
   /** Nessuna automazione è ancora attiva: dopo il salvataggio si propone l'avvio all'accesso (6.3). */
   firstActive: boolean
+  /** La porta dei webhook, dalle Impostazioni: serve all'indirizzo mostrato. */
+  webhookPort?: number
   /** Rilegge il progetto dal suo file, o lo fa scegliere: per "Aggiorna alla versione attuale". */
   readProject(path: string | null): Promise<{ project: Project; path: string } | null>
   announce(text: string): void
@@ -289,6 +291,16 @@ export function AutomationForm(props: {
             t={t}
             lang={lang}
             {...(kind === 'schedule' ? { now: props.now, timeZone: props.timeZone } : {})}
+            {...(kind === 'file' ? { chooseFolder: () => automations.chooseFolder(project?.id ?? item?.projectId ?? '') } : {})}
+            {...(kind === 'webhook'
+              ? {
+                  ...(props.webhookPort !== undefined ? { port: props.webhookPort } : {}),
+                  // La chiave esiste solo per un'automazione webhook già consentita dalla finestra di sistema.
+                  ...(item?.triggerKind === 'webhook'
+                    ? { loadSecret: () => automations.webhookSecret(item.id), newSecret: () => automations.renewWebhookSecret(item.id) }
+                    : {}),
+                }
+              : {})}
           />
         </div>
         {empty && <p className="help">{t('auto.form.trigger.soon')}</p>}

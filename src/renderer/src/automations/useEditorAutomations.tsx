@@ -75,6 +75,7 @@ export function useEditorAutomations(ctx: {
         automations={automations}
         mode={{ kind: 'new', project: ctx.project, sourcePath: ctx.path }}
         notifyDefaults={ctx.settings.notify}
+        webhookPort={ctx.settings.webhookPort}
         firstActive={form.firstActive}
         readProject={async () => (ctx.path ? { project: ctx.project, path: ctx.path } : null)}
         announce={(text) => announce(text)}

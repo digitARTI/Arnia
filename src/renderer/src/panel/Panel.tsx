@@ -10,6 +10,7 @@ import type { Settings } from '../../../shared/settings'
 import { AutomationForm, type FormMode } from '../automations/AutomationForm'
 import type { AutomationItem, AutomationList, AutomationServices, ConfirmItem, PanelTarget, PendingItem } from '../automations/api'
 import { stateText, stoppedText, whyText } from '../automations/words'
+import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { Dialog, DialogTexts, PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
 import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
@@ -404,6 +405,7 @@ export function Panel(props: {
           automations={ctx.automations}
           mode={dialog.mode}
           notifyDefaults={settings.notify}
+          webhookPort={settings.webhookPort}
           firstActive={(list?.items ?? []).every((i) => !i.enabled)}
           readProject={readProject}
           announce={(text) => announce(text)}
@@ -554,38 +556,3 @@ export function Panel(props: {
   )
 }
 
-/** Un effetto di cui Arnia non sa l'esito (4.3): la persona sceglie. Il fuoco parte da "Ferma", la scelta che non rifà niente. */
-function UnknownEffectDialog(props: {
-  t: PanelContext['t']
-  module: string
-  tool: string
-  args: unknown
-  onAnswer(choice: 'redo' | 'done' | 'stop'): void
-  onClose(): void
-}): ReactNode {
-  const { t } = props
-  const textId = useId()
-  const args = props.args === undefined || props.args === null ? '' : JSON.stringify(props.args, null, 2)
-  return (
-    <Dialog title={t('auto.unknown.title')} onClose={props.onClose}>
-      <p id={textId}>{t('auto.unknown.text', { module: props.module, tool: props.tool })}</p>
-      {args && (
-        <>
-          <h3>{t('auto.unknown.args')}</h3>
-          <pre className="unknown-args">{args.length > 2000 ? `${args.slice(0, 1999)}…` : args}</pre>
-        </>
-      )}
-      <div className="dialog-actions">
-        <button type="button" aria-describedby={textId} onClick={() => props.onAnswer('redo')}>
-          {t('auto.unknown.redo')}
-        </button>
-        <button type="button" aria-describedby={textId} onClick={() => props.onAnswer('done')}>
-          {t('auto.unknown.done')}
-        </button>
-        <button type="button" data-autofocus aria-describedby={textId} onClick={() => props.onAnswer('stop')}>
-          {t('auto.unknown.stop')}
-        </button>
-      </div>
-    </Dialog>
-  )
-}

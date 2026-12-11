@@ -3,6 +3,7 @@
 // degli effetti, poi un motore nuovo sullo stesso archivio. Mai un effetto doppio; un effetto di cui non
 // si sa l'esito diventa una domanda, mai un nuovo tentativo da solo.
 import { openStore } from '../src/engine/store'
+import { parseFromEngine, PROTOCOL_VERSION } from '../src/shared/protocol'
 import {
   agentProject,
   archiveFile,
@@ -265,10 +266,14 @@ describe('casi della ripresa', () => {
     const second = new Rig(archive, clock, writeThenAnswer(), writer(folder, counts))
     await second.hello()
     await second.request({ type: 'run.start', runId: 'm2', project, kind: 'manual', mode: { step: false, resume: true } })
-    // Arriva come Approvazione: approva = rifalla, rifiuta = ferma.
+    // Arriva con la sua domanda: Rifalla, Considerala fatta, Ferma. Una risposta di un'altra forma non vale.
     const unknown = await second.until((m) => m.type === 'run.ask' && m.runId === 'm2')
-    expect(unknown).toMatchObject({ kind: 'review', payload: { moduleId: 'agente' } })
-    second.send({ type: 'run.answer', runId: 'm2', askId: unknown.askId, answer: { approved: false, text: '' } })
+    expect(unknown).toMatchObject({ kind: 'unknown-effect', payload: { moduleId: 'agente', tool: 'write_file', server: null } })
+    expect(parseFromEngine({ v: PROTOCOL_VERSION, ...unknown }).ok).toBe(true)
+    second.send({ type: 'run.answer', runId: 'm2', askId: unknown.askId, answer: { approved: true, text: '' } })
+    await settle()
+    expect(second.received.some((m) => m.type === 'run.ended' && m.runId === 'm2')).toBe(false)
+    second.send({ type: 'run.answer', runId: 'm2', askId: unknown.askId, answer: 'stop' })
     expect(await second.ended('m2')).toMatchObject({ outcome: 'stopped' })
     expect(counts.get('uscita.txt')).toBeUndefined()
   })

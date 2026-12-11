@@ -43,6 +43,8 @@ export interface AutomationItem {
 export interface AutomationList {
   items: AutomationItem[]
   paused: boolean
+  /** Il motore non ha risposto (o il canale manca): il pannello dice "non rispondono", non "nessuna automazione". */
+  unavailable?: true
 }
 
 export type RunStatus = 'queued' | 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'interrupted' | 'skipped' | 'refused'
@@ -172,4 +174,10 @@ export interface AutomationServices {
   getLogin(): Promise<{ on: boolean; status: LoginStatus }>
   setLogin(on: boolean): Promise<Result>
   cleanup(): Promise<CleanupResult>
+  /** La cartella di un innesco "Su cartella": la finestra di sistema, che la autorizza per il progetto (C). */
+  chooseFolder(projectId: string): Promise<string | null>
+  /** La chiave di un webhook già consentito, solo quando la persona la vuole vedere o copiare (W). */
+  webhookSecret(id: string): Promise<string | null>
+  /** Una chiave nuova: la vecchia smette subito di valere. */
+  renewWebhookSecret(id: string): Promise<string | null>
 }

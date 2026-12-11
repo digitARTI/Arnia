@@ -57,6 +57,8 @@ export function AutomationsTab(props: {
       <div data-region="content">
         {list === null ? (
           <p>{t('auto.panel.loading')}</p>
+        ) : list.unavailable ? (
+          <p className="panel-empty">{t('auto.panel.unavailable')}</p>
         ) : items.length === 0 ? (
           <p className="panel-empty">{t('auto.panel.empty')}</p>
         ) : (

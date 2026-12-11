@@ -755,11 +755,8 @@ export class Engine {
   /** Un effetto sconosciuto: si chiede alla persona (4.3, punto 6). Mai un nuovo tentativo da solo. */
   private async askUnknown(runId: string, run: LiveRun, effect: EffectRow, signal: AbortSignal, options: { automationId: string | null; expiresAt?: () => number | null }): Promise<UnknownEffectAnswer | null> {
     const question = unknownQuestion(effect)
-    // Finché l'interfaccia non ha una finestra sua, alla finestra arriva come Approvazione: approva = rifalla, rifiuta = ferma.
-    const shown: RunAsk = {
-      kind: 'review',
-      payload: { moduleId: question.moduleId, request: { message: this.texts().unknownTitle, text: this.texts().unknown(question.moduleId, question.tool), allowEdit: false, notify: true } },
-    }
+    // La finestra del progetto ha la sua domanda: Rifalla, Considerala fatta, Ferma.
+    const shown: RunAsk = { kind: 'unknown-effect', payload: question }
     const existing = this.store!.pendingAt(runId, effect.site, 'unknown-effect')
     const outcome = await this.pending!.ask(
       runId,
@@ -777,10 +774,7 @@ export class Engine {
     const row = this.store?.pendingOf(askId)
     // Un'automazione non ha finestra: le sue domande si rispondono solo dalla coda (pending.answer, dopo il principale).
     if (!row || row.run_id !== runId || row.automation_id !== null || row.kind === 'confirm') return
-    let value: unknown = answer
-    // La domanda su un effetto sconosciuto arriva alla finestra come Approvazione (vedi askUnknown).
-    if (row.kind === 'unknown-effect') value = answer && typeof answer === 'object' && answer.approved ? 'redo' : 'stop'
-    if (!this.pending?.answer(askId, value, 'window')) this.log('warn', `risposta non valida per ${askId}`)
+    if (!this.pending?.answer(askId, answer, 'window')) this.log('warn', `risposta non valida per ${askId}`)
   }
 
   /** Una risposta dalla coda delle approvazioni (pannello): input, review, step, unknown-effect. */

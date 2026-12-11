@@ -80,6 +80,11 @@ export const runAsk = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('input'), payload: z.strictObject({ moduleId: code, question: text() }) }),
   z.strictObject({ kind: z.literal('review'), payload: z.strictObject({ moduleId: code, request: reviewRequest }) }),
   z.strictObject({ kind: z.literal('step'), payload: z.strictObject({ moduleId: code, received: z.array(text(1_000_000)) }) }),
+  /**
+   * Un effetto di cui non si sa l'esito, alla ripresa (4.3, punto 6): la risposta è 'redo' (rifalla), 'done'
+   * (considerala fatta) o 'stop'. `args` sono gli argomenti registrati nel diario, solo da mostrare.
+   */
+  z.strictObject({ kind: z.literal('unknown-effect'), payload: z.strictObject({ moduleId: code, tool: text(200), server: code.nullable(), args: z.unknown() }) }),
 ])
 export type RunAsk = z.infer<typeof runAsk>
 

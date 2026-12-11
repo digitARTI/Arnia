@@ -74,6 +74,15 @@ describe('parole del pannello', () => {
     expect(whyText(null, te)).toBe('unknown reason ()')
   })
 
+  it('le cause degli inneschi su cartella, webhook ed email hanno le loro parole, in tutte e due le lingue', () => {
+    const codes = ['file-permission', 'file-missing', 'file-watch', 'file-invalid', 'file-fire', 'folder-not-allowed', 'webhook-port-busy', 'webhook-invalid', 'webhook-no-secret', 'webhook-duplicate', 'no-keychain', 'email-auth', 'email-tls', 'email-microsoft', 'email-folder', 'email-no-account', 'email-network', 'email-invalid', 'email-fire', 'email-reset']
+    for (const code of codes) {
+      expect(whyText(code, ti)).not.toContain('motivo sconosciuto')
+      expect(whyText(code, te)).not.toContain('unknown reason')
+    }
+    expect(whyText('webhook-port-busy', ti)).toBe('la porta dei webhook è occupata da un altro programma')
+  })
+
   it('l’innesco a orario in parole; gli altri con il nome del tipo', () => {
     expect(triggerText(item(), 'it', ti)).toBe('Ogni giorno feriale alle 8:30')
     expect(triggerText(item({ triggerKind: 'file', trigger: { folder: '/x' } }), 'it', ti)).toBe('Su file o cartella')

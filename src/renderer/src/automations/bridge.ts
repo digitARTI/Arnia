@@ -24,6 +24,8 @@ export type AutomationBridge = Partial<Record<string, Fn>>
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const hasId = (value: unknown): value is { id: string } => isObject(value) && typeof value.id === 'string' && value.id.length > 0
 const UNAVAILABLE = { ok: false as const, code: 'unavailable' }
+const NO_LIST: AutomationList = { items: [], paused: false, unavailable: true }
+const text = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null)
 
 async function call(bridge: AutomationBridge, name: string, ...args: unknown[]): Promise<unknown> {
   const fn = bridge[name]
@@ -64,7 +66,13 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
   }
   return {
     list: () =>
-      safe<AutomationList>(bridge, { items: [], paused: false }, (v) => ({ items: listOf<AutomationItem>(v, 'items'), paused: isObject(v) && v.paused === true }), 'listAutomations'),
+      safe<AutomationList>(
+        bridge,
+        NO_LIST,
+        // { ok: false, code } è il motore che non risponde: non è un elenco vuoto.
+        (v) => (isObject(v) && Array.isArray(v.items) ? { items: listOf<AutomationItem>(v, 'items'), paused: v.paused === true } : NO_LIST),
+        'listAutomations',
+      ),
     // Il principale vuole l'innesco con i suoi campi accanto a kind: { kind: 'schedule', repeat, times }.
     activate: ({ trigger, ...request }) =>
       safe(bridge, UNAVAILABLE, result, 'activateAutomation', { ...request, trigger: { ...(isObject(trigger.config) ? trigger.config : {}), kind: trigger.kind } }),
@@ -80,12 +88,8 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
       safe<HistoryPage>(
         bridge,
         { rows: [], next: null },
-        (v) => {
-          let rows = listOf<HistoryRow>(v, 'rows')
-          // Finché il motore non sa filtrare le esecuzioni a mano, si filtrano qui (la pagina può risultare più corta).
-          if (filter.manual) rows = rows.filter((r) => !r.automation_id)
-          return { rows, next: isObject(v) && typeof v.next === 'string' ? v.next : null }
-        },
+        // Il motore filtra anche le esecuzioni a mano (filter.manual).
+        (v) => ({ rows: listOf<HistoryRow>(v, 'rows'), next: isObject(v) && typeof v.next === 'string' ? v.next : null }),
         'queryHistory',
         { filter, ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) },
       ),
@@ -126,6 +130,9 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
         'getLoginItem',
       ),
     setLogin: (on) => safe(bridge, UNAVAILABLE, result, 'setLoginItem', on),
+    chooseFolder: (projectId) => safe(bridge, null, text, 'chooseFolder', projectId),
+    webhookSecret: (id) => safe(bridge, null, text, 'webhookSecret', id),
+    renewWebhookSecret: (id) => safe(bridge, null, text, 'renewWebhookSecret', id),
     cleanup: () =>
       safe<CleanupResult>(bridge, UNAVAILABLE, (v) => (isObject(v) && v.ok === true ? (v as CleanupResult) : { ok: false, code: isObject(v) && typeof v.code === 'string' ? v.code : 'failed' }), 'cleanupAutomations'),
   }

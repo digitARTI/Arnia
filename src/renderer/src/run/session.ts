@@ -15,6 +15,8 @@ export interface RunSession {
   resolveReview?: ((verdict: ReviewVerdict | null) => void) | null
   /** true: prosegui; 'all': prosegui fino alla fine senza fermarti; false: fermati. */
   resolveStep?: ((go: boolean | 'all') => void) | null
+  /** Un effetto di cui non si sa l'esito, alla ripresa: rifalla, considerala fatta o ferma. */
+  resolveUnknown?: ((choice: 'redo' | 'done' | 'stop') => void) | null
 }
 
 /** Un passo mostrato nel Registro. */
@@ -30,6 +32,7 @@ export type InputRequest = { moduleId: string; question: string }
 /** Un modulo Approvazione umana chiede di controllare un testo: l'esecuzione aspetta la risposta. */
 export type ReviewAsk = ReviewRequest & { name: string; turn: number }
 export type StepAsk = { moduleId: string; received: string[]; turn: number }
+export type UnknownAsk = { moduleId: string; tool: string; server: string | null; args: unknown; turn: number }
 
 /** Com'è finita un'esecuzione, e che cosa ha prodotto: serve ai casi di prova. */
 export type RunReport = { outcome: 'done' | 'stopped' | 'error' | 'none'; outputs: string[]; reason?: string }
