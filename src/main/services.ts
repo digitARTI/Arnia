@@ -67,7 +67,7 @@ export interface Services {
   /** Spegne un'automazione come la persona dal pannello: nel registro del principale e nel motore. */
   disableAutomation(id: string): Promise<boolean>
   /** Solo fuori dal pacchetto: i gestori, per le prove end-to-end (index.ts li espone). */
-  prove?: { automations: AutomationHandlers; tools: ToolHandlers }
+  prove?: { automations: AutomationHandlers; tools: ToolHandlers; allowFolder(project: string, folder: string): void }
 }
 
 let registered: Services | null = null
@@ -396,7 +396,7 @@ export function registerServices(): Services {
       menuHooks = hooks
       setMenu()
     },
-    ...(app.isPackaged ? {} : { prove: { automations, tools } }),
+    ...(app.isPackaged ? {} : { prove: { automations, tools, allowFolder: (project: string, folder: string) => grants.addFolder(project, folder) } }),
   }
   return registered
 }

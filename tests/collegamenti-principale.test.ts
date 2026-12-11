@@ -19,6 +19,8 @@ import { CredentialStore } from '../src/main/credentials'
 import { WebhookKeys } from '../src/main/webhook-keys'
 import { McpStore } from '../src/main/mcp'
 import { parseFromEngine, PROTOCOL_VERSION } from '../src/shared/protocol'
+import { activateProva, CARTELLA, ORARIO } from '../src/main/prova-settimana'
+import { readFileSync } from 'node:fs'
 import { agentProject, FakeClock, settle, writeThenAnswer } from './fixtures/motore-r'
 
 const crypto = { available: () => true, encrypt: (t: string) => t, decrypt: (t: string) => t }
@@ -473,5 +475,58 @@ describe('righe di sistema per la Cronologia (rifiniture, voce 15)', () => {
       engine: { request: async () => Promise.reject({ code: 'engine-stopped' }), send: () => {} },
     })
     expect(await stopped['history:system'](undefined)).toEqual({ ok: false, code: 'engine-stopped' })
+  })
+})
+
+describe('voce 14: ARNIA_PROVA_SETTIMANA attiva le due automazioni della prova senza il pannello', () => {
+  it('da stato.json, con la finestra di sistema e la cartella autorizzata; la seconda volta non rifà niente', async () => {
+    const a = app()
+    await a.calls.request('hello', { userData: dir, lang: 'it', settings: {}, profiles: [{ id: 'ollama', baseUrl: 'http://127.0.0.1:1', local: true }], mcpServers: [] })
+    const base = mkdtempSync(join(dir, 'prova-'))
+    const cartella = mkdtempSync(join(dir, 'in-arrivo-'))
+    const progetto = (id: string, nome: string) => ({
+      format: 'arnia.project',
+      version: 1,
+      id,
+      name: nome,
+      description: '',
+      modules: [
+        { id: 'ingresso', type: 'input', name: 'Ingresso', config: { question: '?' } },
+        { id: 'risposta', type: 'output', name: 'Risposta', config: { format: 'plain' } },
+      ],
+      connections: [{ from: { module: 'ingresso', port: 'text' }, to: { module: 'risposta', port: 'text' } }],
+      permissions: { folders: [], tools: [], maxSteps: 20, maxCostUsd: null, maxMinutes: 10 },
+    })
+    const nomi = { orario: 'Prova settimana, orario', cartella: 'Prova settimana, cartella' }
+    writeFileSync(join(base, 'stato.json'), JSON.stringify({ versione: 1, cartella, nomi }))
+    writeFileSync(join(base, 'prova-orario.arnia.json'), JSON.stringify(progetto('prova-settimana-orario', nomi.orario)))
+    writeFileSync(join(base, 'prova-cartella.arnia.json'), JSON.stringify(progetto('prova-settimana-cartella', nomi.cartella)))
+    const deps = {
+      readFile: (path: string) => readFileSync(path, 'utf8'),
+      existing: async () => ((await a.calls.request('automations.list', {})) as { items: { id: string }[] }).items.map((i) => i.id),
+      activate: (request: unknown) => a.automations['automation:activate'](request),
+      allowFolder: (project: string, folder: string) => a.grants.addFolder(project, folder),
+      now: () => a.clock.now(),
+      timeZone: () => 'Europe/Rome',
+      log: () => {},
+    }
+    expect(await activateProva(base, deps)).toEqual({ [ORARIO]: 'attivata', [CARTELLA]: 'attivata' })
+    // Le finestre di sistema, una per automazione, come dal pannello.
+    expect(a.asked.map((q) => q.kind === 'automation' && q.name)).toEqual([nomi.orario, nomi.cartella])
+    expect(a.grants.hasFolder('prova-settimana-cartella', cartella)).toBe(true)
+    const list = (await a.calls.request('automations.list', {})) as { items: { id: string; enabled: boolean; triggerKind: string; nextDue: number | null; triggerText: string | null }[] }
+    const orario = list.items.find((i) => i.id === ORARIO)!
+    expect(orario).toMatchObject({ enabled: true, triggerKind: 'schedule', triggerText: expect.stringMatching(/ogni ora/i) })
+    // La prima occorrenza è all'ora piena dopo adesso.
+    expect(orario.nextDue! % 3_600_000).toBe(0)
+    expect(orario.nextDue! - a.clock.now()).toBeGreaterThan(0)
+    expect(orario.nextDue! - a.clock.now()).toBeLessThanOrEqual(3_600_000)
+    expect(list.items.find((i) => i.id === CARTELLA)).toMatchObject({ enabled: true, triggerKind: 'file' })
+    // Al riavvio non si rifà niente.
+    expect(await activateProva(base, deps)).toEqual({ [ORARIO]: 'già attiva', [CARTELLA]: 'già attiva' })
+    expect(a.asked).toHaveLength(2)
+    // Senza stato.json non succede niente.
+    expect(await activateProva(join(dir, 'nessuna'), deps)).toEqual({ errore: 'stato' })
+    a.engine.shutdown()
   })
 })

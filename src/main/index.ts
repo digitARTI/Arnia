@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contentSecurityPolicy } from './csp'
 import { devEnv, devServerUrl } from './dev'
+import { activateProva } from './prova-settimana'
 import { setEngineNotices } from './handlers/runs'
 import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
 import { createLogin, startedInBackground } from './login'
@@ -290,11 +291,29 @@ function start(): void {
     // Menu Aiuto → "Togli automazioni e avvio all'accesso…": le stesse due conferme delle Impostazioni.
     services.setMenuHooks({ cleanup: () => void cleanupAll() })
 
+    // Solo in sviluppo: le due automazioni della prova di una settimana senza il pannello (tools/prova-settimana).
+    const provaSettimana = async () => {
+      const base = devEnv('ARNIA_PROVA_SETTIMANA')
+      const prove = services.prove
+      if (!base || !prove) return
+      await activateProva(base, {
+        readFile: (path) => readFileSync(path, 'utf8'),
+        existing: async () => automationIdsOf(await engine.request('automations.list', {}, 10_000)),
+        activate: (request) => prove.automations['automation:activate'](request),
+        allowFolder: prove.allowFolder,
+        now: Date.now,
+        timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+        log: (line) => console.log(line),
+      })
+      await refresh()
+    }
+
     // Partita all'accesso: niente finestra, solo l'icona. Il motore controlla l'archivio e dice le automazioni.
     if (!background) openWindow()
     void engine
       .ready()
       .then(refresh)
+      .then(() => provaSettimana())
       .finally(() => {
         if (background) lifecycle.backgroundChecked()
       })

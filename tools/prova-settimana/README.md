@@ -7,6 +7,7 @@ Lo strumento prepara la prova, deposita file nella cartella osservata, misura la
 1. `node tools/prova-settimana/prova.ts prepara`. Crea `~/Arnia/Prova settimana` con la cartella `In arrivo`, due progetti e `stato.json`. Se Ollama risponde, i progetti usano il suo primo modello; altrimenti usano un modello finto che lo strumento avvia al posto di Ollama. Nessuno dei due costa niente.
 2. `node tools/prova-settimana/prova.ts avvia`, in un terminale da lasciare aperto. Da qui si contano i sette giorni.
 3. In Arnia crea le due automazioni seguendo le istruzioni stampate da `prepara`: "Prova settimana, orario" (ogni 1 ora, con recupero) e "Prova settimana, cartella" (su `In arrivo`, anche nelle sottocartelle, parte quando arriva o cambia un file).
+   In sviluppo (Arnia avviata da questa cartella, non l'app installata) c'è una scorciatoia per la prova breve: avvia Arnia con `ARNIA_PROVA_SETTIMANA=<cartella della prova>` e le due automazioni si attivano da sole da `stato.json`, con le stesse finestre di sistema del pannello (oppure con `ARNIA_CONFERME=si`). La cartella osservata viene autorizzata per il progetto. Ai riavvii successivi non succede niente. Nella prova vera, invece, le automazioni si creano nel pannello, con lo screen reader.
 4. Dopo un riavvio del computer rilancia `avvia`: il periodo in cui lo strumento era fermo viene annotato.
 
 ## Fermarlo
