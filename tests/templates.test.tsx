@@ -60,7 +60,18 @@ function fake(models: string[]) {
 describe('template', () => {
   it.each(['it', 'en'] as const)('sono progetti validi a cui manca solo ciò che dipende dal computer (%s)', (lang) => {
     const list = templates(lang)
-    expect(list.map((x) => x.id)).toEqual(['assistente', 'riassunto', 'traduzione', 'documenti', 'pagine-web', 'cartella', 'bozza'])
+    expect(list.map((x) => x.id)).toEqual([
+      'assistente',
+      'riassunto',
+      'traduzione',
+      'documenti',
+      'pagine-web',
+      'cartella',
+      'bozza',
+      'riepilogo-giornaliero',
+      'smistamento-cartella',
+      'risposta-email',
+    ])
     const missing = (id: string) =>
       validate(list.find((x) => x.id === id)!.project, builtinModules).map((p) => `${p.code}:${p.moduleId}.${p.fieldId}`)
     for (const template of list) {
@@ -75,6 +86,16 @@ describe('template', () => {
     expect(missing('documenti')).toEqual(['missing-field:documenti.folder', 'missing-field:modello.model'])
     expect(missing('pagine-web')).toEqual(['missing-field:agente.model'])
     expect(missing('cartella')).toEqual(['missing-field:agente.model', 'missing-field:agente.folder'])
+    // I template di automazione: mancano il modello e la cartella, che la persona sceglie sul suo computer.
+    expect(missing('riepilogo-giornaliero')).toEqual(['missing-field:documenti.folder', 'missing-field:modello.model', 'missing-field:salva.folder'])
+    expect(missing('smistamento-cartella')).toEqual(['missing-field:modello.model', 'missing-field:sposta.folder'])
+    expect(missing('risposta-email')).toEqual(['missing-field:modello.model'])
+    // Solo loro portano un innesco, e ogni Ingresso del progetto riceve un campo dell'innesco.
+    expect(list.filter((x) => x.automation).map((x) => x.id)).toEqual(['riepilogo-giornaliero', 'smistamento-cartella', 'risposta-email'])
+    for (const template of list.filter((x) => x.automation)) {
+      const inputs = template.project.modules.filter((m) => m.type === 'input').map((m) => m.id)
+      expect(Object.keys(template.automation!.inputs).sort()).toEqual(inputs.sort())
+    }
   })
 
   it('i template dichiarano ciò che possono fare, e non possono fare altro', () => {
@@ -87,6 +108,9 @@ describe('template', () => {
     expect(powers('pagine-web')).toEqual(['web'])
     expect(powers('cartella')).toEqual(['read', 'write:chiede'])
     expect(powers('bozza')).toEqual(['review'])
+    expect(powers('riepilogo-giornaliero')).toEqual(['read', 'review', 'write:chiede'])
+    expect(powers('smistamento-cartella')).toEqual(['move'])
+    expect(powers('risposta-email')).toEqual(['review', 'draft'])
   })
 
   it('con un template che vuole una cartella dice che cosa resta da fare, senza invitare a eseguire', async () => {
@@ -104,7 +128,7 @@ describe('template', () => {
   it('il modello scelto va a tutti i moduli che ne hanno bisogno, anche a un Agente', async () => {
     const user = userEvent.setup()
     render(<App lang="it" services={fake(['mistral'])} />)
-    await user.keyboard(`${TEMPLATE}{End}{Enter}`)
+    await user.keyboard(`${TEMPLATE}{End}{ArrowUp}{ArrowUp}{ArrowUp}{Enter}`)
     await waitFor(() =>
       expect(status()).toBe('Creato Bozza da approvare dal template, con 6 moduli. Modello scelto: mistral. Premi F5 per eseguirlo.'),
     )
@@ -130,6 +154,9 @@ describe('template', () => {
       'Risponde da pagine web, con le fonti. Legge le pagine web che indichi e risponde elencando le fonti. Gli indirizzi che apre escono dal computer. Non ha un motore di ricerca: gli indirizzi li dai tu.',
       'Assistente che lavora in una cartella. Legge e scrive file di testo in una cartella che scegli tu, e solo lì. Prima di ogni scrittura ti chiede il permesso.',
       'Bozza da approvare. Scrive una bozza e si ferma per fartela approvare o correggere prima di consegnarla. Non tocca file e non usa la rete oltre al modello.',
+      'Riepilogo giornaliero. Automazione a orario: nei giorni feriali alle 8:30 legge i file di testo di una cartella, scrive un riepilogo e te lo fa approvare. Poi lo salva in quella cartella, chiedendo il permesso. Non usa la rete oltre al modello.',
+      'Smistamento di una cartella. Automazione su cartella: quando arriva un file nuovo, un modello legge il testo e lo sposta in Fatture, Documenti o Da guardare, dentro la stessa cartella. Chiede il permesso prima di ogni spostamento e non sostituisce mai un file.',
+      'Risposta a email in bozza. Automazione su nuova email: un modello scrive una risposta, tu la approvi o la correggi, e Arnia la salva tra le bozze della stessa casella, chiedendo il permesso. Non manda mai niente: la mandi tu.',
     ])
     await user.keyboard('{ArrowDown}{Enter}')
     await waitFor(() =>
@@ -146,6 +173,17 @@ describe('template', () => {
     expect(within(question).getByLabelText('Incolla il testo da riassumere.')).toBeTruthy()
     await user.keyboard('Un testo{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto'))
+  })
+
+  it('un template di automazione dice come attivarla', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" services={fake(['mistral'])} />)
+    await user.keyboard(`${TEMPLATE}{End}{Enter}`)
+    await waitFor(() =>
+      expect(status()).toBe(
+        'Creato Risposta a email in bozza dal template, con 9 moduli. Modello scelto: mistral. Premi F5 per eseguirlo. È un’automazione: per attivarla scegli Nuova automazione da questo progetto, nel menu Automazioni. Il suo innesco è già pronto.',
+      ),
+    )
   })
 
   it('se nessun modello è disponibile lo dice e lo segnala tra i problemi', async () => {

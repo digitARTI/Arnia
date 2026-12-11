@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
+import type { AutomationPreset } from '../../../shared/templates'
 import { describe as describeRule, parseRule } from '../../../shared/schedule'
 import type { NotifyChoices } from '../../../shared/settings'
 import { Dialog } from '../Dialog'
@@ -15,7 +16,8 @@ import { TRIGGER_TYPES } from './triggers'
 import type { TriggerKind } from './types'
 import { whyText } from './words'
 
-export type FormMode = { kind: 'new'; project: Project; sourcePath: string | null } | { kind: 'edit'; item: AutomationItem }
+/** `preset`: da un template di automazione (3.15), l'innesco e gli Ingressi da cui partire. */
+export type FormMode = { kind: 'new'; project: Project; sourcePath: string | null; preset?: AutomationPreset } | { kind: 'edit'; item: AutomationItem }
 
 const CONCURRENCY: readonly Concurrency[] = ['queue', 'skip', 'parallel']
 const NOTIFY = ['success', 'error', 'approval'] as const
@@ -56,13 +58,16 @@ export function AutomationForm(props: {
   const { t, lang, mode, automations } = props
   const item = mode.kind === 'edit' ? mode.item : null
   const project = mode.kind === 'new' ? mode.project : null
+  const preset = mode.kind === 'new' ? mode.preset : undefined
   const id = useId()
   const [name, setName] = useState(item?.name ?? project?.name ?? '')
-  const [kind, setKind] = useState<TriggerKind>(item?.triggerKind ?? 'schedule')
+  const [kind, setKind] = useState<TriggerKind>(item?.triggerKind ?? preset?.kind ?? 'schedule')
   /** La configurazione di ogni tipo, così tornare a un tipo già scelto non perde i campi. */
-  const [configs, setConfigs] = useState<Partial<Record<TriggerKind, unknown>>>(() => (item ? { [item.triggerKind]: item.trigger } : {}))
+  const [configs, setConfigs] = useState<Partial<Record<TriggerKind, unknown>>>(() =>
+    item ? { [item.triggerKind]: item.trigger } : preset?.config ? { [preset.kind]: preset.config } : {},
+  )
   const [missed, setMissed] = useState<Missed>(item?.missed ?? 'catch-up')
-  const [inputs, setInputs] = useState<Record<string, string>>(item?.inputs ?? {})
+  const [inputs, setInputs] = useState<Record<string, string>>(item?.inputs ?? { ...(preset?.inputs ?? {}) })
   const [concurrency, setConcurrency] = useState<Concurrency>(item?.concurrency ?? 'queue')
   const [dayCap, setDayCap] = useState(capText(item?.dayCapUsd))
   const [monthCap, setMonthCap] = useState(capText(item?.monthCapUsd))

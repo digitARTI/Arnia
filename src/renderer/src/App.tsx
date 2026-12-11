@@ -604,7 +604,7 @@ export function App(props: {
     announce(
       `${t('tpl.created', { name: template.name, modules: String(next.modules.length) })} ${
         !model ? t('tpl.noModel') : todo === 0 ? t('tpl.model', { model }) : t(todo === 1 ? 'tpl.todo.one' : 'tpl.todo.other', { model, n: String(todo) })
-      }`,
+      }${template.automation ? ` ${t('tpl.automation')}` : ''}`,
     )
   }
 

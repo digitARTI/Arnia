@@ -7,6 +7,7 @@ import { AutomationForm, parseCap, type FormMode } from '../src/renderer/src/aut
 import { translator } from '../src/renderer/src/i18n'
 import { emptyProject } from '../src/renderer/src/util'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import { templates } from '../src/shared/templates'
 import { automation, fakeAutomations, NOW, type FakeState } from './fixtures/automazioni-finte'
 import { fuoco, perSelettore } from './fixtures/pagina'
 
@@ -41,6 +42,26 @@ function setup(mode: FormMode = { kind: 'new', project: project(), sourcePath: '
 }
 
 const callsOf = (state: FakeState, name: string) => state.calls.filter((c) => c.name === name)
+
+describe('modulo di un’automazione da un template (3.15)', () => {
+  it('parte con l’innesco e gli Ingressi del template, e chiede prima di ogni azione', async () => {
+    const template = templates('it').find((x) => x.id === 'riepilogo-giornaliero')!
+    setup({ kind: 'new', project: template.project, sourcePath: null, preset: template.automation })
+    const save = screen.getByRole('button', { name: 'Salva e attiva' })
+    const summary = perSelettore(`#${CSS.escape(save.getAttribute('aria-describedby')!)}`)?.textContent
+    expect(summary).toContain('ogni giorno feriale alle 8:30')
+    expect(summary).toContain('Chiede prima di ogni azione con effetti esterni.')
+    expect((screen.getByRole('combobox', { name: 'Giorno' }) as HTMLSelectElement).value).toBe('giorno')
+  })
+
+  it('il template su cartella parte dall’innesco su cartella, con la cartella da scegliere', () => {
+    const template = templates('it').find((x) => x.id === 'smistamento-cartella')!
+    setup({ kind: 'new', project: template.project, sourcePath: null, preset: template.automation })
+    expect((screen.getByRole('radio', { name: 'Su file o cartella' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('combobox', { name: 'File' }) as HTMLSelectElement).value).toBe('percorso')
+    expect((screen.getByRole('combobox', { name: 'Contenuto' }) as HTMLSelectElement).value).toBe('testo')
+  })
+})
 
 describe('modulo di un’automazione', () => {
   it('si apre sul nome, con il nome del progetto proposto', () => {

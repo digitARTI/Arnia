@@ -5,10 +5,17 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
+import { templates } from '../../../shared/templates'
 import type { Translate } from '../i18n'
 import type { AutomationServices } from './api'
 import { AutomationForm } from './AutomationForm'
 import { stoppedText } from './words'
+
+/** Un progetto nato da un template di automazione (3.15) porta con sé l'innesco e gli Ingressi da proporre. */
+function presetOf(project: Project, lang: Lang) {
+  const preset = templates(lang).find((x) => x.id === project.id)?.automation
+  return preset ? { preset } : {}
+}
 
 export type EditorAutomationCommand = 'automations' | 'history' | 'approvals' | 'newAutomation' | 'pauseAutomations' | 'stopAll'
 
@@ -73,7 +80,7 @@ export function useEditorAutomations(ctx: {
         now={Date.now}
         timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
         automations={automations}
-        mode={{ kind: 'new', project: ctx.project, sourcePath: ctx.path }}
+        mode={{ kind: 'new', project: ctx.project, sourcePath: ctx.path, ...presetOf(ctx.project, ctx.lang) }}
         notifyDefaults={ctx.settings.notify}
         webhookPort={ctx.settings.webhookPort}
         firstActive={form.firstActive}

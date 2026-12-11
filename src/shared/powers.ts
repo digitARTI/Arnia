@@ -16,6 +16,10 @@ export type Power = {
   | { kind: 'read'; folder: string }
   /** `asks`: prima di ogni scrittura chiede il permesso. */
   | { kind: 'write'; folder: string; asks: boolean }
+  /** Sposta file in sottocartelle (Sposta file, 3.15). */
+  | { kind: 'move'; folder: string; asks: boolean }
+  /** Salva bozze email nella casella dell'innesco, senza mandarle (Salva bozza email, 3.15). */
+  | { kind: 'draft'; asks: boolean }
   | { kind: 'web' }
   /** `server`: il codice del server MCP. */
   | { kind: 'server'; server: string }
@@ -45,6 +49,11 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
       const servers = Array.isArray(c.servers) ? c.servers.filter((s): s is string => typeof s === 'string') : []
       for (const server of servers) found.push({ ...base, kind: 'server', server })
     }
+    // I moduli che agiscono da soli (3.15): ognuno con il suo unico strumento, e il permesso come per l'Agente.
+    const asks = (name: string) => needsApproval({ name, inner: base.inner, config: c })
+    if (m.type === 'saveFile') found.push({ ...base, kind: 'write', folder: str(c.folder), asks: asks('write_file') })
+    if (m.type === 'moveFile') found.push({ ...base, kind: 'move', folder: str(c.folder), asks: asks('move_file') })
+    if (m.type === 'emailDraft') found.push({ ...base, kind: 'draft', asks: asks('save_draft') })
     if (m.type === 'knowledge') found.push({ ...base, kind: 'read', folder: str(c.folder) })
     if (m.type === 'approval') found.push({ ...base, kind: 'review' })
     if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
@@ -62,6 +71,8 @@ const LINES = {
     read: '{module}: legge i file della cartella {folder}.',
     writeAsks: '{module}: scrive file nella cartella {folder}, chiedendo ogni volta.',
     writeFree: '{module}: scrive file nella cartella {folder} senza chiedere.',
+    move: '{module}: sposta file in sottocartelle della cartella {folder}, chiedendo ogni volta.',
+    draft: '{module}: salva bozze email nella casella dell’innesco, chiedendo ogni volta. Non le manda.',
     web: '{module}: legge pagine web.',
     server: '{module}: usa gli strumenti del server MCP {server}.',
     review: '{module}: si ferma per farti approvare.',
@@ -74,6 +85,8 @@ const LINES = {
     read: '{module}: reads the files of the folder {folder}.',
     writeAsks: '{module}: writes files in the folder {folder}, asking every time.',
     writeFree: '{module}: writes files in the folder {folder} without asking.',
+    move: '{module}: moves files into subfolders of the folder {folder}, asking every time.',
+    draft: '{module}: saves email drafts in the trigger’s mailbox, asking every time. It does not send them.',
     web: '{module}: reads web pages.',
     server: '{module}: uses the tools of the MCP server {server}.',
     review: '{module}: stops for your approval.',
@@ -94,6 +107,8 @@ export function powerLines(project: Project, lang: 'it' | 'en'): string[] {
     if (p.kind === 'model') return fill(p.backup ? t.backup : t.model, { module: p.module, profile: p.profile || t.unset, model: p.model || t.unset })
     if (p.kind === 'read') return fill(t.read, { module: p.module, folder })
     if (p.kind === 'write') return fill(p.asks ? t.writeAsks : t.writeFree, { module: p.module, folder })
+    if (p.kind === 'move') return fill(t.move, { module: p.module, folder })
+    if (p.kind === 'draft') return fill(t.draft, { module: p.module })
     if (p.kind === 'web') return fill(t.web, { module: p.module })
     if (p.kind === 'server') return fill(t.server, { module: p.module, server: p.server })
     return fill(t.review, { module: p.module })

@@ -60,10 +60,23 @@ const NAMES = {
   output: { it: 'Risposta', en: 'Answer' },
 } satisfies Record<string, Localized>
 
+/**
+ * Per un template di automazione (3.15): l'innesco con cui parte "Nuova automazione" e quale campo va a ogni
+ * Ingresso. La persona sceglie ancora la cartella o l'account e conferma con la finestra di sistema.
+ */
+export interface AutomationPreset {
+  kind: 'schedule' | 'file' | 'email'
+  /** La configurazione iniziale dei campi dell'innesco; null lascia quella di partenza del tipo. */
+  config: Record<string, unknown> | null
+  inputs: Record<string, string>
+}
+
 export interface Template {
   id: string
   name: string
   description: string
+  /** Solo per i template di automazione. */
+  automation?: AutomationPreset
   /** I moduli Modello e Agente del progetto, a cui va assegnato un modello. */
   modelModules: string[]
   project: Project
@@ -81,6 +94,7 @@ const RICH: {
   name: Localized
   description: Localized
   modelModules: string[]
+  automation?: AutomationPreset
   build: (lang: Lang) => Pick<Project, 'modules' | 'connections'>
 }[] = [
   {
@@ -246,6 +260,170 @@ const RICH: {
       ],
     }),
   },
+  // I template di automazione (3.15). Ognuno fa una cosa sola, con il suo modulo; il modello non usa strumenti.
+  // Prima di ogni effetto chiede il permesso: "Chiedi prima di ogni azione" resta acceso come in ogni automazione.
+  {
+    id: 'riepilogo-giornaliero',
+    name: { it: 'Riepilogo giornaliero', en: 'Daily summary' },
+    description: {
+      it: 'Automazione a orario: nei giorni feriali alle 8:30 legge i file di testo di una cartella, scrive un riepilogo e te lo fa approvare. Poi lo salva in quella cartella, chiedendo il permesso. Non usa la rete oltre al modello.',
+      en: 'Scheduled automation: on weekdays at 8:30 it reads the text files of a folder, writes a summary and has you approve it. Then it saves it in that folder, asking permission. It uses no network apart from the model.',
+    },
+    modelModules: ['modello'],
+    automation: { kind: 'schedule', config: { repeat: 'weekdays', times: ['08:30'] }, inputs: { giorno: 'giorno' } },
+    build: (lang) => ({
+      modules: [
+        { id: 'giorno', type: 'input', name: { it: 'Giorno', en: 'Day' }[lang], config: { question: { it: 'Di che giorno?', en: 'Which day?' }[lang] } },
+        {
+          id: 'richiesta',
+          type: 'transform',
+          name: { it: 'Richiesta', en: 'Request' }[lang],
+          config: { template: { it: 'Scrivi il riepilogo del {{primo}}.', en: 'Write the summary for {{first}}.' }[lang] },
+        },
+        {
+          id: 'istruzioni',
+          type: 'instructions',
+          name: NAMES.instructions[lang],
+          config: {
+            text: {
+              it: 'Fai un riepilogo breve dei documenti qui sotto, in non più di dieci punti. Usa solo ciò che è scritto nei documenti. Scrivi solo il riepilogo.',
+              en: 'Write a short summary of the documents below, in no more than ten points. Use only what is written in the documents. Write only the summary.',
+            }[lang],
+          },
+        },
+        { id: 'documenti', type: 'knowledge', name: { it: 'Documenti', en: 'Documents' }[lang], config: { folder: '', mode: 'all', maxChars: 12000 } },
+        { id: 'modello', type: 'model', name: { it: 'Scrive il riepilogo', en: 'Writes the summary' }[lang], config: { profile: 'ollama', model: '', temperature: 0.2 } },
+        {
+          id: 'controllo',
+          type: 'approval',
+          name: { it: 'Controllo', en: 'Check' }[lang],
+          config: { message: { it: 'Va bene questo riepilogo?', en: 'Is this summary all right?' }[lang], allowEdit: true, notify: true },
+        },
+        { id: 'nome', type: 'transform', name: { it: 'Nome del file', en: 'File name' }[lang], config: { template: { it: 'riepilogo-{{primo}}.md', en: 'summary-{{first}}.md' }[lang] } },
+        { id: 'salva', type: 'saveFile', name: { it: 'Salva il riepilogo', en: 'Saves the summary' }[lang], config: { folder: '', fileName: { it: 'riepilogo.md', en: 'summary.md' }[lang] } },
+        { id: 'scartato', type: 'output', name: { it: 'Riepilogo scartato', en: 'Discarded summary' }[lang], config: { format: 'plain' } },
+      ],
+      connections: [
+        link('giorno.text', 'richiesta.first'),
+        link('richiesta.text', 'documenti.query'),
+        link('richiesta.text', 'modello.prompt'),
+        link('istruzioni.text', 'modello.instructions'),
+        link('documenti.text', 'modello.instructions'),
+        link('modello.text', 'controllo.text'),
+        link('controllo.approved', 'salva.text'),
+        link('giorno.text', 'nome.first'),
+        link('nome.text', 'salva.name'),
+        link('controllo.rejected', 'scartato.text'),
+      ],
+    }),
+  },
+  {
+    id: 'smistamento-cartella',
+    name: { it: 'Smistamento di una cartella', en: 'Sorting a folder' },
+    description: {
+      it: 'Automazione su cartella: quando arriva un file nuovo, un modello legge il testo e lo sposta in Fatture, Documenti o Da guardare, dentro la stessa cartella. Chiede il permesso prima di ogni spostamento e non sostituisce mai un file.',
+      en: 'Folder automation: when a new file arrives, a model reads its text and moves it to Invoices, Documents or To check, inside the same folder. It asks permission before each move and never replaces a file.',
+    },
+    modelModules: ['modello'],
+    automation: {
+      kind: 'file',
+      config: { folder: '', recursive: false, when: 'new', types: 'all', extensions: [], existing: 'ignore' },
+      inputs: { file: 'percorso', contenuto: 'testo' },
+    },
+    build: (lang) => {
+      const folderName = (id: string, it: string, en: string) => ({ id, type: 'transform', name: { it, en }[lang], config: { template: { it, en }[lang] } })
+      return {
+        modules: [
+          { id: 'file', type: 'input', name: { it: 'File', en: 'File' }[lang], config: { question: { it: 'Quale file?', en: 'Which file?' }[lang] } },
+          { id: 'contenuto', type: 'input', name: { it: 'Contenuto', en: 'Content' }[lang], config: { question: { it: 'Che cosa c’è scritto?', en: 'What does it say?' }[lang] } },
+          {
+            id: 'istruzioni',
+            type: 'instructions',
+            name: NAMES.instructions[lang],
+            config: {
+              text: {
+                it: 'Leggi il testo di un file e rispondi con una sola parola: fattura, documento oppure altro. Non scrivere altro.',
+                en: 'Read the text of a file and answer with one word only: invoice, document or other. Write nothing else.',
+              }[lang],
+            },
+          },
+          { id: 'modello', type: 'model', name: { it: 'Riconosce il file', en: 'Recognises the file' }[lang], config: { profile: 'ollama', model: '', temperature: 0 } },
+          {
+            id: 'smista',
+            type: 'router',
+            name: { it: 'Smista', en: 'Route' }[lang],
+            config: { first: { it: 'fattur', en: 'invoice' }[lang], second: { it: 'document', en: 'document' }[lang] },
+          },
+          folderName('fatture', 'Fatture', 'Invoices'),
+          folderName('documenti', 'Documenti', 'Documents'),
+          folderName('altro', 'Da guardare', 'To check'),
+          { id: 'dove', type: 'merge', name: { it: 'Dove', en: 'Where' }[lang], config: { separator: 'space' } },
+          { id: 'sposta', type: 'moveFile', name: { it: 'Sposta il file', en: 'Moves the file' }[lang], config: { folder: '' } },
+        ],
+        connections: [
+          link('contenuto.text', 'modello.prompt'),
+          link('istruzioni.text', 'modello.instructions'),
+          link('modello.text', 'smista.text'),
+          link('smista.first', 'fatture.first'),
+          link('smista.second', 'documenti.first'),
+          link('smista.other', 'altro.first'),
+          link('fatture.text', 'dove.texts'),
+          link('documenti.text', 'dove.texts'),
+          link('altro.text', 'dove.texts'),
+          link('file.text', 'sposta.path'),
+          link('dove.text', 'sposta.to'),
+        ],
+      }
+    },
+  },
+  {
+    id: 'risposta-email',
+    name: { it: 'Risposta a email in bozza', en: 'Email reply as a draft' },
+    description: {
+      it: 'Automazione su nuova email: un modello scrive una risposta, tu la approvi o la correggi, e Arnia la salva tra le bozze della stessa casella, chiedendo il permesso. Non manda mai niente: la mandi tu.',
+      en: 'New email automation: a model writes a reply, you approve or correct it, and Arnia saves it among the drafts of the same mailbox, asking permission. It never sends anything: you send it.',
+    },
+    modelModules: ['modello'],
+    automation: { kind: 'email', config: null, inputs: { messaggio: 'testo', indirizzo: 'rispondi_a', oggetto: 'oggetto', id: 'id' } },
+    build: (lang) => ({
+      modules: [
+        { id: 'messaggio', type: 'input', name: { it: 'Messaggio', en: 'Message' }[lang], config: { question: { it: 'Che cosa dice l’email?', en: 'What does the email say?' }[lang] } },
+        { id: 'indirizzo', type: 'input', name: { it: 'Indirizzo', en: 'Address' }[lang], config: { question: { it: 'A chi rispondere?', en: 'Who to reply to?' }[lang] } },
+        { id: 'oggetto', type: 'input', name: { it: 'Oggetto', en: 'Subject' }[lang], config: { question: { it: 'Con che oggetto?', en: 'With what subject?' }[lang] } },
+        { id: 'id', type: 'input', name: { it: 'Codice del messaggio', en: 'Message ID' }[lang], config: { question: { it: 'Il codice del messaggio, se c’è.', en: 'The message ID, if there is one.' }[lang] } },
+        {
+          id: 'istruzioni',
+          type: 'instructions',
+          name: NAMES.instructions[lang],
+          config: {
+            text: {
+              it: 'Scrivi una risposta breve e cortese all’email qui sotto. Non promettere nulla che l’email non chieda. Scrivi solo il testo della risposta, senza oggetto e senza commenti.',
+              en: 'Write a short, polite reply to the email below. Do not promise anything the email does not ask for. Write only the text of the reply, with no subject and no comments.',
+            }[lang],
+          },
+        },
+        { id: 'modello', type: 'model', name: { it: 'Scrive la risposta', en: 'Writes the reply' }[lang], config: { profile: 'ollama', model: '', temperature: 0.4 } },
+        {
+          id: 'controllo',
+          type: 'approval',
+          name: { it: 'Controllo', en: 'Check' }[lang],
+          config: { message: { it: 'Va bene questa risposta?', en: 'Is this reply all right?' }[lang], allowEdit: true, notify: true },
+        },
+        { id: 'bozza', type: 'emailDraft', name: { it: 'Salva la bozza', en: 'Saves the draft' }[lang], config: { subjectPrefix: 'Re: ' } },
+        { id: 'scartata', type: 'output', name: { it: 'Risposta scartata', en: 'Discarded reply' }[lang], config: { format: 'plain' } },
+      ],
+      connections: [
+        link('messaggio.text', 'modello.prompt'),
+        link('istruzioni.text', 'modello.instructions'),
+        link('modello.text', 'controllo.text'),
+        link('controllo.approved', 'bozza.text'),
+        link('indirizzo.text', 'bozza.to'),
+        link('oggetto.text', 'bozza.subject'),
+        link('id.text', 'bozza.replyTo'),
+        link('controllo.rejected', 'scartata.text'),
+      ],
+    }),
+  },
 ]
 
 export function templates(lang: Lang): Template[] {
@@ -258,6 +436,7 @@ const rich = (lang: Lang): Template[] =>
     name: r.name[lang],
     description: r.description[lang],
     modelModules: r.modelModules,
+    ...(r.automation ? { automation: r.automation } : {}),
     project: { format: 'arnia.project', version: 1, id: r.id, name: r.name[lang], description: r.description[lang], ...r.build(lang), permissions },
   }))
 

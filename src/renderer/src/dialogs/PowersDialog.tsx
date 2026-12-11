@@ -56,23 +56,30 @@ export function powersDialog(ctx: {
     }
   })
   const writes = pick('write')
-  const leaves = models.some((m) => m.out) || servers.some((s) => s.out) || pick('web').length > 0
+  const moves = pick('move')
+  const drafts = pick('draft')
+  const leaves = models.some((m) => m.out) || servers.some((s) => s.out) || pick('web').length > 0 || drafts.length > 0
   const used = new Set(pick('server').map((p) => p.server)).size
   const brief = [
     t(leaves ? 'powers.brief.out' : used > 0 ? 'powers.brief.servers' : 'powers.brief.local'),
     pick('read').length > 0 ? t('powers.brief.read') : '',
     writes.length > 0 ? t(writes.every((p) => p.asks) ? 'powers.brief.write.asks' : 'powers.brief.write.free') : '',
-    pick('read').length + writes.length === 0 ? t('powers.brief.nofiles') : '',
+    moves.length > 0 ? t('powers.brief.move') : '',
+    pick('read').length + writes.length + moves.length === 0 ? t('powers.brief.nofiles') : '',
+    drafts.length > 0 ? t('powers.brief.draft') : '',
     used > 0 ? t(used === 1 ? 'powers.brief.servers.one' : 'powers.brief.servers.other', { n: String(used) }) : '',
     pick('review').length > 0 ? t('powers.brief.review') : '',
   ].filter(Boolean)
   const files = [
     ...pick('read').map((p) => t('powers.read', { module: p.module, folder: folder(p.folder) })),
     ...writes.map((p) => t(p.asks ? 'powers.write.asks' : 'powers.write.free', { module: p.module, folder: folder(p.folder) })),
+    ...moves.map((p) => t('powers.move', { module: p.module, folder: folder(p.folder) })),
   ]
-  const groups: { id: 'models' | 'files' | 'web' | 'servers' | 'review' | 'limits'; lines: string[] }[] = [
+  const groups: { id: 'models' | 'files' | 'mail' | 'web' | 'servers' | 'review' | 'limits'; lines: string[] }[] = [
     { id: 'models', lines: models.length > 0 ? models.map((m) => m.text) : [t('powers.models.none')] },
     { id: 'files', lines: files.length > 0 ? [...files, t('powers.files.note')] : [t('powers.files.none')] },
+    // La posta solo se c'è: un progetto senza bozze non ha un gruppo in più da leggere.
+    ...(drafts.length > 0 ? [{ id: 'mail' as const, lines: drafts.map((p) => t('powers.draft', { module: p.module })) }] : []),
     { id: 'web', lines: pick('web').length > 0 ? pick('web').map((p) => t('powers.web', { module: p.module })) : [t('powers.web.none')] },
     { id: 'servers', lines: servers.length > 0 ? servers.map((s) => s.text) : [t('powers.servers.none')] },
     {
