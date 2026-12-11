@@ -34,6 +34,10 @@ describe('dal principale al motore', () => {
     { v, type: 'mcp.discover', id: 15, server: 's1', fresh: true },
     { v, type: 'mail.test', id: 16, accountId: 'm' },
     { v, type: 'system', event: 'resume' },
+    { v, type: 'system', event: 'unlock' },
+    { v, type: 'system', event: 'timezone', zone: 'Asia/Tokyo' },
+    { v, type: 'system.events', id: 19 },
+    { v, type: 'system.events', id: 20, from: 0, to: 10, limit: 500 },
     { v, type: 'shutdown', id: 17, reason: 'quit' },
     { v, type: 'ping', id: 18 },
     { v, type: 'reply', re: 3, body: { ok: true } },
@@ -65,6 +69,8 @@ describe('dal principale al motore', () => {
     { v, type: 'hello', id: 1, userData: '/dati', lang: 'fr', settings: {}, profiles: [], mcpServers: [] },
     { v, type: 'hello', id: 1, userData: '/dati', lang: 'it', settings: {}, profiles: [{ id: 'x', baseUrl: 'u', local: true, apiKey: 'segreto' }], mcpServers: [] },
     { v, type: 'system', event: 'reboot' },
+    { v, type: 'system', event: 'timezone', zone: '' },
+    { v, type: 'system.events', id: 21, limit: 501 },
     { v, type: 'confirm.answer', pendingId: 'p', allowed: 'sì' },
   ]
   it.each(invalid.map((m, i) => [i, m]))('rifiuta il messaggio malformato n. %s', (_i, message) => {
@@ -147,6 +153,11 @@ describe('risposte', () => {
     expect(parseReply('automation.runNow', { ok: true }).ok).toBe(false)
     expect(parseReply('automations.list', { items: [{ id: 'a', enabled: true, running: 1 }], paused: false }).ok).toBe(true)
     expect(parseReply('automations.list', { items: 'tutte', paused: false }).ok).toBe(false)
+    // Il rischio di ciclo delle automazioni su cartella (C): le cartelle che si sovrappongono a quella osservata.
+    expect(parseReply('automations.list', { items: [{ id: 'a', cycleRisk: ['/dati/In arrivo'] }], paused: false }).ok).toBe(true)
+    expect(parseReply('automations.list', { items: [{ id: 'a', cycleRisk: true }], paused: false }).ok).toBe(false)
+    expect(parseReply('system.events', { items: [{ at: 1, event: 'suspend', detail: null }, { at: 2, event: 'timezone', detail: 'Asia/Tokyo' }] }).ok).toBe(true)
+    expect(parseReply('system.events', { items: [{ at: 1, event: 'reboot', detail: null }] }).ok).toBe(false)
     expect(parseReply('history.query', { rows: [], next: null }).ok).toBe(true)
     expect(parseReply('history.query', { rows: [], next: 5 }).ok).toBe(false)
     expect(parseReply('pending.list', { items: [{ id: 'p', runId: 'r', kind: 'review' }] }).ok).toBe(true)

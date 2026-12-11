@@ -124,6 +124,27 @@ export const historyFilter = z.strictObject({
   text: text(200).optional(),
 })
 
+/**
+ * Gli eventi del sistema che il motore annota nell'archivio (tabella `system_events`): sospensione e risveglio del
+ * computer, cambio di fuso, motore avviato e chiuso. La prova di una settimana e il pannello li leggono con
+ * `system.events`. Lo sblocco dello schermo (`unlock`) fa solo controllare gli orari, senza riga.
+ */
+export const SYSTEM_EVENTS = ['suspend', 'resume', 'timezone', 'start', 'stop'] as const
+export type SystemEventKind = (typeof SYSTEM_EVENTS)[number]
+export const systemEvent = z.strictObject({
+  at: z.number(),
+  event: z.enum(SYSTEM_EVENTS),
+  /** Per `timezone` il fuso nuovo (IANA), per `stop` il motivo; altrimenti null. */
+  detail: text(200).nullable(),
+})
+export type SystemEvent = z.infer<typeof systemEvent>
+
+/**
+ * Il rischio di ciclo di un'automazione su cartella (C): le cartelle in cui il progetto scrive o sposta file e che si
+ * sovrappongono alla cartella osservata (dentro, o che la contengono). Vuoto: nessun rischio.
+ */
+export const cycleRisk = z.array(text(4096)).max(50)
+
 // Dal principale al motore.
 const fromMain = z.discriminatedUnion('type', [
   z.strictObject({
@@ -191,7 +212,14 @@ const fromMain = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('automation.snapshot'), id, automationId: code }),
   /** "Esegui di nuovo" dalla cronologia: un'esecuzione nuova della stessa automazione, con gli stessi dati. */
   z.strictObject({ v, type: z.literal('history.rerun'), id, runId: code }),
-  z.strictObject({ v, type: z.literal('system'), event: z.enum(['resume', 'suspend', 'timezone', 'shutdown']) }),
+  /**
+   * Un evento del sistema. `zone`: solo con `timezone`, il fuso nuovo (IANA) letto dal principale; il motore lo usa
+   * anche se il suo processo ha letto un altro fuso all'avvio. `unlock`: lo schermo sbloccato, come un risveglio ma
+   * senza riga nell'archivio.
+   */
+  z.strictObject({ v, type: z.literal('system'), event: z.enum(['resume', 'suspend', 'timezone', 'shutdown', 'unlock']), zone: z.string().min(1).max(100).optional() }),
+  /** Gli eventi del sistema annotati nell'archivio, dal più recente: `from` e `to` in ms, compresi. */
+  z.strictObject({ v, type: z.literal('system.events'), id, from: z.number().optional(), to: z.number().optional(), limit: z.number().int().min(1).max(500).optional() }),
   z.strictObject({ v, type: z.literal('shutdown'), id, reason: text(200) }),
   z.strictObject({ v, type: z.literal('ping'), id }),
   z.strictObject({ v, type: z.literal('reply'), re: id, body: z.unknown() }),
@@ -319,7 +347,9 @@ const replies = {
   'automation.remove': z.strictObject({ ok: z.boolean() }),
   'automation.setEnabled': z.strictObject({ ok: z.boolean() }),
   'automation.runNow': z.union([z.strictObject({ ok: z.literal(true), runId: code }), z.strictObject({ ok: z.literal(false), code, runId: code.optional() })]),
-  'automations.list': z.strictObject({ items: z.array(z.looseObject({ id: code })).max(10_000), paused: z.boolean() }),
+  /** `cycleRisk` per le automazioni su cartella (vedi sopra); manca per gli altri inneschi. */
+  'automations.list': z.strictObject({ items: z.array(z.looseObject({ id: code, cycleRisk: cycleRisk.optional() })).max(10_000), paused: z.boolean() }),
+  'system.events': z.strictObject({ items: z.array(systemEvent).max(500) }),
   'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable() }),
   'pending.list': z.strictObject({ items: z.array(z.looseObject({ id: code, runId: code, kind: code })).max(10_000) }),
   'pending.answer': z.strictObject({ ok: z.boolean() }),
