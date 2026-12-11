@@ -42,11 +42,11 @@ function filterOf(filters: Filters, now: number): HistoryFilter {
 }
 
 /**
- * Le esecuzioni e le righe di sistema in un solo elenco, dalla più recente. Le righe di sistema più vecchie
- * dell'ultima esecuzione mostrata restano fuori: spiegano le esecuzioni intorno, e arriveranno con "Mostra altre".
+ * Le esecuzioni e le righe di sistema in un solo elenco, dalla più recente. Se ci sono altre pagine, le righe di
+ * sistema più vecchie dell'ultima esecuzione mostrata aspettano: arriveranno con "Mostra altre", al loro posto.
  */
-function merged(rows: HistoryRow[], system: SystemEvent[]): (HistoryRow | SystemEvent)[] {
-  const oldest = rows.at(-1)?.queued_at ?? Infinity
+function merged(rows: HistoryRow[], system: SystemEvent[], more: boolean): (HistoryRow | SystemEvent)[] {
+  const oldest = more ? (rows.at(-1)?.queued_at ?? Infinity) : -Infinity
   const shown = system.filter((e) => e.at >= oldest)
   return [...rows, ...shown].sort((a, b) => ('event' in b ? b.at : b.queued_at) - ('event' in a ? a.at : a.queued_at))
 }
@@ -334,7 +334,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
                 </tr>
               </thead>
               <tbody>
-                {merged(rows, system).map((entry) =>
+                {merged(rows, system, next !== null).map((entry) =>
                   'event' in entry ? (
                     <tr key={`s-${entry.at}-${entry.event}`} className="system-row">
                       <th scope="row">{when(ctx, entry.at)}</th>
@@ -344,7 +344,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
                   <tr key={entry.id} data-run={entry.id}>
                     <th scope="row">{when(ctx, entry.queued_at)}</th>
                     <td>{nameOf(entry)}</td>
-                    <td>{historyTriggerText(entry, lang, t, ctx.timeZone)}</td>
+                    <td>{historyTriggerText(entry, lang, t, ctx.timeZone, items.find((i) => i.id === entry.automation_id)?.triggerKind)}</td>
                     <td data-state={entry.status}>{outcome(entry)}</td>
                     <td>{durationText(entry, t)}</td>
                     <td>{costText(entry.cost_usd, lang, t)}</td>

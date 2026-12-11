@@ -143,3 +143,41 @@ Con NVDA su Windows e VoiceOver sul Mac, nelle due esperienze.
 5. **Pulizia oltre il tetto.** (Solo in sviluppo: impostare `pruned-over-cap` nella tabella `meta` dell'archivio, oppure riempire l'archivio oltre 500 MB e spostare l'orologio al giorno dopo.) Pannello, Cronologia: sopra la tabella c'è la frase con la data; il resto della scheda è uguale.
 6. **Ripresa nel Registro.** Come il passo della ripresa del copione R (arresto del motore durante un'automazione): nel dettaglio della Cronologia c'è la nota "Ripresa dopo un arresto…". Quando il motore segnerà `replayed`, i passi rigiocati hanno la nota "Rigiocato dal registro" e lo strumento rigiocato non dice di nuovo "file scritto".
 7. **Disinstallazione.** Seguire `docs/installazione.md`, "Disinstallare", sul Mac: dopo "Togli automazioni e avvio all'accesso…", in Impostazioni di Sistema > Generali > Elementi login Arnia non c'è più.
+
+## Seconda parte: i dati nuovi del motore
+
+Dopo l'unione con le rifiniture del motore (`main` a `7f9129c`, `docs/tappa-3-rifiniture-motore.md`), l'interfaccia mostra tre dati che il motore manda già. Prove: `tests/collegamenti-interfaccia.test.tsx`.
+
+### Rischio di ciclo (`cycleRisk` in `automations.list`)
+
+- **Ponte** (`automations/bridge.ts`): `cycleRisk` resta solo come elenco di cartelle scritte come testo; altrimenti non c'è. `AutomationItem.cycleRisk?: string[]`.
+- **Scheda Automazioni, sezione "Da controllare"**: tra la barra e la tabella, una `section` con titolo di secondo livello e un elenco, una voce per automazione: "Smista fatture scrive o sposta file nella cartella che osserva (/Utenti/anna/Fatture e /Utenti/anna/Fatture/Smistate): ogni file nuovo può farla ripartire. Arnia ignora i file che scrive lei e si ferma dopo 100 esecuzioni al giorno. Se vuoi evitarlo, scegli un'altra cartella per i risultati." Le cartelle si leggono per intero; il numero è il limite di esecuzioni al giorno di quell'automazione. La sezione è il posto dei "Problemi" del pannello: il pannello non aveva una zona Problemi, e un avviso che non è un errore sta meglio fuori dalla tabella, dove si trova con i titoli. Senza rischi la sezione non c'è.
+- **Colonna Stato**: dopo lo stato, la frase breve "Può ripartire da sola: scrive nella cartella che osserva." La riga resta "Attiva": non è un errore, e niente lo dice con il solo colore.
+- **Finestra dell'attivazione**: la fa il principale da sé (`texts.automationCycle`), come dice il resoconto del motore. L'interfaccia non aggiunge niente.
+- Inglese: "To check"; "… writes or moves files in the folder it watches (…): every new file can start it again. Arnia ignores the files it writes itself and stops after 100 runs a day. To avoid it, choose another folder for the results."; "May start itself again: it writes into the folder it watches."
+
+### Righe di sistema nella Cronologia (`history:system`)
+
+- **Preload**: `systemEvents(filter)` → `history:system`. **Ponte**: `systemEvents({ from?, to?, limit? })` dà le righe valide (istante numerico, uno dei cinque eventi, `detail` testo o null); se il motore non risponde, nessuna riga.
+- **Cronologia**: le righe stanno **tra le esecuzioni**, in ordine di tempo, nella stessa tabella: l'ora nell'intestazione di riga e, in una cella larga quanto il resto, "Computer in sospensione", "Computer di nuovo attivo", "Fuso orario cambiato in Asia/Tokyo", "Arnia avviata", "Arnia chiusa" (in inglese "Computer went to sleep", "Computer awake again", "Time zone changed to …", "Arnia started", "Arnia closed"). Si leggono con i comandi delle tabelle come le esecuzioni, ma non hanno pulsanti: non si aprono e non si rifanno. Le frecce su e giù tra i pulsanti "Dettagli" le saltano.
+- Si chiedono con il periodo scelto (fino a 500) e solo **senza filtri** per automazione, esito o testo: un filtro le nasconde. Quelle più vecchie dell'ultima esecuzione mostrata restano fuori finché "Mostra altre" non porta esecuzioni di quel periodo. Il numero annunciato resta quello delle esecuzioni.
+- Stile: corsivo e inchiostro attenuato (`--ink-muted`), così a colpo d'occhio non sembrano esecuzioni; il testo dice comunque che cosa sono.
+
+### Testo di un file tagliato (`trimmed`)
+
+- `run/events.ts` (`followRun`): una riga del Registro con il nome del modulo che riceve il testo e la nota "Il testo del file era lungo 84.210 caratteri: al modello ne sono arrivati 30.000." / "The file text was 84,210 characters long: 30,000 of them reached the model." Numeri con i separatori della lingua. Nessun annuncio: è un fatto da leggere nel Registro, non una notizia.
+- Il pannello usa `followRun`, quindi il dettaglio della Cronologia dice le stesse parole.
+
+### Ritocchi fuori da `src/renderer/**`
+
+Solo `src/preload/index.ts` (`systemEvents`). Nessun ritocco a principale, motore o protocollo.
+
+### Verifiche (Mac, Node 24.21.0)
+
+VERIFICHE-2
+
+### Passi da aggiungere al copione manuale
+
+8. **Rischio di ciclo.** Un'automazione su cartella con un progetto che salva file nella stessa cartella (modulo Salva file). Pannello, scheda Automazioni: prima della tabella c'è il titolo "Da controllare" (tasto H dello screen reader) con la frase che nomina l'automazione e la cartella per intero. Nella riga, la colonna Stato dice "Attiva. Può ripartire da sola: scrive nella cartella che osserva." Cambiare la cartella dei risultati: la sezione sparisce al prossimo aggiornamento del pannello.
+9. **Righe di sistema.** Con un'automazione a orario attiva, sospendere il computer qualche minuto e risvegliarlo. Pannello, Cronologia, periodo "Oggi": tra le esecuzioni ci sono "Computer in sospensione" e "Computer di nuovo attivo" con l'ora; la riga non ha pulsanti. Scegliere un'automazione nel filtro: le righe di sistema spariscono. Su Windows provare anche il cambio di fuso (Impostazioni > Data e ora): "Fuso orario cambiato in …".
+10. **Testo tagliato.** Mettere nella cartella osservata un file di testo di oltre 30.000 caratteri. Nel dettaglio dell'esecuzione, nella Cronologia, c'è la riga "Il testo del file era lungo … caratteri: al modello ne sono arrivati 30.000."

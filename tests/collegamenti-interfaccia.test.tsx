@@ -91,8 +91,8 @@ describe('righe di sistema nella Cronologia', () => {
     expect(await automationServices({}).systemEvents({})).toEqual([])
   })
 
-  it('stanno tra le esecuzioni, in ordine, in parole, senza pulsanti; quelle più vecchie dell’ultima esecuzione no', async () => {
-    panel({ rows: runs, answers: { systemEvents: events } }, 'history')
+  it('stanno tra le esecuzioni, in ordine, in parole, senza pulsanti; se ci sono altre pagine, quelle più vecchie aspettano', async () => {
+    panel({ rows: runs, answers: { systemEvents: events, queryHistory: { rows: runs, next: 'altre' } } }, 'history')
     const table = await screen.findByRole('table')
     await within(table).findByText('Computer di nuovo attivo')
     const body = within(table).getAllByRole('row').slice(1)
@@ -125,9 +125,10 @@ describe('righe di sistema nella Cronologia', () => {
     await noViolations()
   })
 
-  it('“Arnia chiusa” quando c’è', async () => {
-    panel({ rows: [historyRow({ queued_at: Date.parse('2026-12-08T07:30:00Z') })], answers: { systemEvents: events } }, 'history')
-    expect(await screen.findByText('Arnia chiusa')).toBeTruthy()
+  it('all’ultima pagina ci sono anche le più vecchie, come “Arnia chiusa”', async () => {
+    panel({ rows: runs, answers: { systemEvents: events } }, 'history')
+    await screen.findByText('Arnia chiusa')
+    expect(within(screen.getByRole('table')).getAllByRole('row').at(-1)!.textContent).toBe('mercoledì 9 dicembre alle 9:00Arnia chiusa')
   })
 })
 
