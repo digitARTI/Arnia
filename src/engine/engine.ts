@@ -1,33 +1,50 @@
 // Il motore: riceve i messaggi del processo principale, esegue i progetti, salva eventi e domande
 // nell'archivio, chiede al principale strumenti, segreti e permessi. Non sa nulla del trasporto
 // (src/engine/index.ts lo collega a parentPort o, nelle prove, a process.send) e non importa Electron.
+// Esecuzione affidabile (pacchetto R, docs/tappa-3.md, sezione 4): ogni chiamata a un modello si ripete dal
+// registro (replay.ts), ogni strumento passa dal diario (journal.ts), ogni domanda dalla coda (pending.ts);
+// all'avvio si riprende ciò che era a metà (recovery.ts); le automazioni passano dal distributore (automations.ts).
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { ModelCall, RunEvent, ServerTool, ToolRequest } from '../shared/engine'
 import { LlmError, streamChat, type ChatMessage } from '../shared/openai'
+import { readsLocalData } from '../shared/policy'
 import { loadProject, type Project } from '../shared/project'
 import { parseFromMain, parseReply, PROTOCOL_VERSION, type AskAnswer, type FromEngine, type FromMain, type ReplyType, type RunAsk } from '../shared/protocol'
 import type { Checkpoint } from '../shared/resume'
-import { listAutomations } from './automations'
-import { executeRun, memoryOf, resumePlan } from './runner'
-import { openStore, type Store } from './store'
+import { Automations, type NotifyKind } from './automations'
+import { journalTool } from './journal'
+import { PendingQueue, type Outcome, type PendingItem, type UnknownEffectAnswer } from './pending'
+import { checkpointOf, fileVerifier, planRecovery, resumePoint, unknownQuestion, type Verifier } from './recovery'
+import { replayChat } from './replay'
+import { pruneArchive, retentionDays } from './retention'
+import { dayKey, spendGuard } from './spend'
+import { executeRun, memoryOf, resumePlan, type RunPorts } from './runner'
+import { openStore, type EffectRow, type RunRow, type Store } from './store'
+import type { Clock } from './triggers/types'
 
 /** Un messaggio verso il principale, senza la versione (la aggiunge `send`). */
 type Outgoing = FromEngine extends infer M ? (M extends { v: 1 } ? Omit<M, 'v'> : never) : never
 
 export interface EngineDeps {
   send(message: unknown): void
+  /** L'orologio: finto nelle prove. Se manca, quello vero. */
+  clock?: Clock
   now?: () => number
   /** Il collegamento ai servizi AI: finto nelle prove. */
   streamChat?: typeof streamChat
   /** Il file dell'archivio; se manca, `<userData>/archivio.db`. ':memory:' nelle prove. */
   archive?: string
+  /** Il controllo degli effetti verificabili dopo un arresto: finto nelle prove. */
+  verify?: Verifier
 }
 
 interface LiveRun {
   controller: AbortController
   seq: number
-  asks: Map<string, { kind: RunAsk['kind']; resolve: (answer: AskAnswer) => void }>
+  automationId: string | null
+  /** Perché si è fermata, se non è stata la persona: domanda scaduta. */
+  detail?: string
 }
 
 interface Profile {
@@ -38,21 +55,58 @@ interface Profile {
 
 /** Quanto aspettare una risposta del principale a una richiesta che non è uno strumento. */
 const REQUEST_TIMEOUT = 30_000
+/** Ogni quanto il motore scrive il tempo rimasto e controlla le domande scadute e la manutenzione. */
+const TICK = 30_000
+
+const realClock: Clock = {
+  now: () => Date.now(),
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+}
+
+const TEXTS = {
+  it: {
+    approval: (name: string) => [`${name} ti chiede una risposta`, 'Apri le approvazioni in attesa.'],
+    failed: (name: string) => [`${name} non è riuscita`, 'Apri la cronologia per sapere perché.'],
+    unknownTitle: 'Arnia si è fermata a metà di un’azione',
+    unknown: (moduleId: string, tool: string) =>
+      `Arnia si è fermata mentre ${moduleId} stava usando ${tool}. Non sa se l’azione è avvenuta. Approva per rifarla, rifiuta per fermare l’esecuzione.`,
+    tooManyRecoveries: (name: string) => [`${name} si è fermata`, 'Si è fermata più volte durante la ripresa.'],
+  },
+  en: {
+    approval: (name: string) => [`${name} needs an answer`, 'Open the pending approvals.'],
+    failed: (name: string) => [`${name} did not succeed`, 'Open the history to find out why.'],
+    unknownTitle: 'Arnia stopped in the middle of an action',
+    unknown: (moduleId: string, tool: string) =>
+      `Arnia stopped while ${moduleId} was using ${tool}. It does not know whether the action happened. Approve to do it again, reject to stop the run.`,
+    tooManyRecoveries: (name: string) => [`${name} has stopped`, 'It stopped several times while recovering.'],
+  },
+}
 
 export class Engine {
   private store: Store | null = null
+  private pending: PendingQueue | null = null
+  private automations: Automations | null = null
   private profiles = new Map<string, Profile>()
+  private settings: Record<string, unknown> = {}
   private lang: 'it' | 'en' = 'it'
   private runs = new Map<string, LiveRun>()
   private conversations = new Map<string, Map<string, ChatMessage[]>>()
   private requests = new Map<number, { type: ReplyType; resolve: (body: unknown) => void; reject: (error: unknown) => void }>()
   private nextId = 1
+  private clock: Clock
   private now: () => number
   private chatWith: typeof streamChat
+  private verify: Verifier
+  private ticker: unknown = null
+  /** Il tempo rimasto di ogni esecuzione: l'ultimo detto e quando. */
+  private budgets = new Map<string, { left: number; at: number }>()
 
   constructor(private deps: EngineDeps) {
-    this.now = deps.now ?? Date.now
+    this.clock = deps.clock ?? (deps.now ? { ...realClock, now: deps.now } : realClock)
+    this.now = () => this.clock.now()
     this.chatWith = deps.streamChat ?? streamChat
+    this.verify = deps.verify ?? fileVerifier
   }
 
   private send(message: Outgoing): void {
@@ -65,6 +119,14 @@ export class Engine {
 
   private reply(re: number, body: unknown): void {
     this.send({ type: 'reply', re, body })
+  }
+
+  private notify(kind: NotifyKind, title: string, body: string, ids: { automationId?: string; runId?: string } = {}): void {
+    this.send({ type: 'notify', kind, title: title.slice(0, 200), body: body.slice(0, 500), ...ids })
+  }
+
+  private texts() {
+    return TEXTS[this.lang]
   }
 
   /** Una richiesta al principale; la risposta si convalida con lo schema di quel tipo. */
@@ -121,15 +183,32 @@ export class Engine {
         return this.reply(message.id, { stopped: this.stopAll() })
       case 'history.run':
         return this.reply(message.id, this.history(message.runId))
+      case 'history.query':
+        return this.reply(message.id, this.query(message.filter, message.cursor, message.limit ?? 50))
       case 'automations.list':
-        return this.reply(message.id, { items: listAutomations() })
+        return this.reply(message.id, { items: this.automations?.list() ?? [], paused: this.automations?.paused() ?? false })
+      case 'automations.pause':
+        return this.automations?.pause(message.paused)
+      case 'automation.save':
+        return this.reply(message.id, this.automations?.save(message.definition, message.snapshot, message.ledger) ?? { ok: false, code: 'no-archive' })
+      case 'automation.remove':
+        return this.reply(message.id, this.automations?.remove(message.automationId) ?? { ok: false })
+      case 'automation.setEnabled':
+        return this.reply(message.id, this.automations?.setEnabled(message.automationId, message.enabled) ?? { ok: false })
+      case 'automation.runNow':
+        return this.reply(message.id, this.automations?.runNow(message.automationId) ?? { ok: false, code: 'no-archive' })
+      case 'pending.list':
+        return this.reply(message.id, { items: this.pending?.list() ?? [] })
+      case 'pending.answer':
+        return this.reply(message.id, { ok: this.answerPending(message.pendingId, message.answer) })
+      case 'confirm.answer':
+        // Solo dal codice del principale, dopo una finestra di sistema (2.5).
+        return void this.pending?.answer(message.pendingId, message.allowed, 'native')
       case 'shutdown':
         this.shutdown()
         return this.reply(message.id, { ok: true })
-      case 'automations.pause':
-      case 'confirm.answer':
       case 'system':
-        // Pacchetti successivi (docs/tappa-3.md, sezione 10).
+        // Pacchetti O e Y: sospensione, cambio di fuso.
         return
       default:
         // Richieste di pacchetti successivi: si risponde che non ci sono ancora.
@@ -140,39 +219,105 @@ export class Engine {
   private configure(message: Extract<FromMain, { type: 'hello' } | { type: 'config.update' }>): void {
     if (message.lang) this.lang = message.lang
     if (message.profiles) this.profiles = new Map(message.profiles.map((p) => [p.id, p]))
+    if (message.settings) this.settings = { ...this.settings, ...message.settings }
   }
 
-  /** Apre l'archivio; le esecuzioni a mano rimaste a metà diventano "interrotte" (decisione 11.5). */
+  /** Apre l'archivio e fa la ripresa (4.3): le esecuzioni a mano diventano interrotte, le automazioni ripartono. */
   private open(userData: string): { schema: number | 'newer'; recovering: boolean } {
     if (this.store) return { schema: 1, recovering: false }
+    let schema: number | 'newer' = 1
     try {
       const opened = openStore(this.deps.archive ?? join(userData, 'archivio.db'), { now: this.now })
       if (opened.recovered) this.log('warn', `archivio: ${opened.recovered}`)
       this.store = opened.store
-      const interrupted = this.store?.interruptManual(this.now()) ?? 0
-      if (interrupted > 0) this.log('info', `archivio: ${interrupted} esecuzioni interrotte`)
-      return { schema: opened.schema, recovering: false }
+      schema = opened.schema
     } catch (error) {
-      // Senza archivio le esecuzioni a mano funzionano lo stesso, ma non si salvano.
       this.log('error', `archivio non aperto: ${String(error)}`)
-      return { schema: 1, recovering: false }
+    }
+    // Senza archivio (o con uno più recente) le esecuzioni a mano funzionano lo stesso, ma non restano salvate.
+    const durable = this.store !== null
+    if (!this.store) this.store = openStore(':memory:', { now: this.now }).store!
+    const store = this.store
+    this.pending = new PendingQueue(store, this.now, (count) => this.send({ type: 'pending.changed', count }))
+    this.automations = new Automations({
+      store,
+      clock: this.clock,
+      lang: () => this.lang,
+      settings: () => this.settings,
+      launch: (run, recovered) => void this.launch(run, recovered),
+      stopRun: (runId) => void this.stop(runId),
+      notify: (kind, title, body, ids) => this.notify(kind, title, body, ids),
+      changed: () => this.send({ type: 'automations.changed' }),
+      log: (level, text) => this.log(level, text),
+    })
+    const plan = planRecovery(store, this.verify, this.now())
+    if (plan.interrupted.length > 0) this.log('info', `archivio: ${plan.interrupted.length} esecuzioni interrotte`)
+    for (const run of plan.failed) {
+      const [title, body] = this.texts().tooManyRecoveries(run.project_name)
+      this.notify('error', title, body, { runId: run.id, ...(run.automation_id ? { automationId: run.automation_id } : {}) })
+    }
+    const automations = this.automations
+    // Prima la risposta a hello, poi la ripresa: il principale deve poter rispondere a gate.begin.
+    setImmediate(() => {
+      automations.resume(plan.resume)
+      automations.pump()
+      automations.startAll()
+    })
+    this.tick()
+    return { schema: durable ? schema : schema === 'newer' ? 'newer' : 1, recovering: plan.resume.length > 0 }
+  }
+
+  /** Il battito interno: tempo rimasto, domande scadute, manutenzione dell'archivio una volta al giorno. */
+  private tick(): void {
+    this.ticker = this.clock.setTimeout(() => {
+      try {
+        this.saveBudgets()
+        for (const item of this.pending?.expire() ?? []) {
+          const run = this.runs.get(item.runId)
+          if (run) run.detail = 'expired'
+        }
+        this.maintain()
+      } catch (error) {
+        this.log('error', `archivio: ${String(error)}`)
+      }
+      this.tick()
+    }, TICK)
+  }
+
+  /** Ogni 30 secondi di lavoro si scrive il tempo rimasto (4.4). Le attese della persona non contano. */
+  private saveBudgets(): void {
+    const at = this.now()
+    for (const [runId, budget] of this.budgets) {
+      if (this.pending?.waitingFor(runId)) {
+        budget.at = at
+        continue
+      }
+      budget.left = Math.max(budget.left - (at - budget.at), 0)
+      budget.at = at
+      this.store?.setBudget(runId, budget.left)
     }
   }
 
+  /** Copia e pulizia una volta al giorno, quando nessuna esecuzione è in corso (3.4, 3.5). */
+  private maintain(): void {
+    const store = this.store
+    if (!store || this.runs.size > 0) return
+    const today = dayKey(this.now())
+    if (store.meta('maintenance-day') === today) return
+    store.setMeta('maintenance-day', today)
+    const pruned = pruneArchive(store, this.now(), retentionDays(this.settings.historyDays))
+    if (pruned.removed > 0) this.log('info', `archivio: ${pruned.removed} esecuzioni vecchie tolte${pruned.overCap ? ' (oltre il tetto di dimensione)' : ''}`)
+    if (pruned.overCap) store.setMeta('pruned-over-cap', String(this.now()))
+    store.backup()
+  }
+
   /** Ciò che resta dell'ultima esecuzione a mano di questo progetto: serve a riprenderla, anche dopo un riavvio. */
-  private checkpoint(projectId: string): Checkpoint | null {
+  private checkpoint(projectId: string): { checkpoint: Checkpoint; last: { id: string; snapshotHash: string } } | null {
     const last = this.store?.lastRun(projectId, 'manual')
     if (!last || !this.store) return null
     const loaded = loadProject(this.store.snapshotOf(last.snapshotHash))
     if (!loaded.ok) return null
-    const checkpoint: Checkpoint = { project: loaded.project, done: [], values: {} }
-    for (const event of this.store.eventsOf(last.id)) {
-      if (event.type !== 'values') continue
-      const moduleId = String(event.moduleId)
-      checkpoint.values[moduleId] = (event.values ?? {}) as Record<string, unknown>
-      if (!checkpoint.done.includes(moduleId)) checkpoint.done.push(moduleId)
-    }
-    return checkpoint
+    return { checkpoint: checkpointOf(this.store, last.id, loaded.project), last }
   }
 
   private startRun(message: Extract<FromMain, { type: 'run.start' }>): { ok: true; kept: string[] } | { ok: false; code: string } {
@@ -180,16 +325,22 @@ export class Engine {
     const loaded = loadProject(message.project)
     if (!loaded.ok) return { ok: false, code: 'invalid' }
     const project = loaded.project
-    const plan = resumePlan(message.kind === 'manual' ? this.checkpoint(project.id) : null, project, message.mode)
+    const before = message.kind === 'manual' ? this.checkpoint(project.id) : null
+    const plan = resumePlan(before?.checkpoint ?? null, project, message.mode)
     if (plan === 'nothing') return { ok: false, code: 'nothing-to-resume' }
 
     const runId = message.runId
-    const run: LiveRun = { controller: new AbortController(), seq: 0, asks: new Map() }
+    const run: LiveRun = { controller: new AbortController(), seq: 0, automationId: null }
     this.runs.set(runId, run)
     const at = this.now()
     try {
       const hash = this.store?.saveSnapshot(project)
       if (hash) this.store!.insertRun({ id: runId, kind: message.kind, snapshotHash: hash, projectName: project.name, conversationId: message.conversationId, at })
+      // "Riprendi" dopo un arresto, sulla stessa copia del progetto: il diario dell'esecuzione interrotta passa a
+      // questa, così il modulo che era a metà non ripete effetti né richieste (decisione 11.5).
+      if (hash && plan && before && before.last.snapshotHash === hash && this.store!.runOf(before.last.id)?.status === 'interrupted') {
+        this.store!.adoptJournal(before.last.id, runId)
+      }
       // I valori dei moduli tenuti restano nel punto di ripresa di questa esecuzione.
       for (const id of plan?.done ?? []) {
         const values = Object.fromEntries(Object.entries(plan!.values).filter(([key]) => key.startsWith(`${id}.`)))
@@ -206,6 +357,33 @@ export class Engine {
     // Prima la risposta a run.start, poi gli eventi: si comincia al giro successivo.
     setImmediate(() => void this.execute(runId, run, project, message, plan, memory))
     return { ok: true, kept: plan?.done ?? [] }
+  }
+
+  /** Le porte di un'esecuzione, con ripetizione, diario e coda delle domande. */
+  private ports(runId: string, run: LiveRun, options: { automationId: string | null; expiresAt?: () => number | null; guard?: ReturnType<typeof spendGuard> }): RunPorts {
+    const store = this.store!
+    const base: RunPorts = {
+      emit: (event) => this.emit(runId, run, event),
+      local: (id) => this.profiles.get(id)?.local === true,
+      chat: (call, onDelta, s) => this.chat(runId, call, onDelta, s),
+      tool: (request, s) => this.tool(runId, run, request, s),
+      serverTools: (servers, s) => this.serverTools(runId, servers, s),
+      ask: (ask, site, s) => this.ask(runId, run, ask, site, s, options),
+    }
+    return {
+      ...base,
+      chat: replayChat({ store, runId, automationId: options.automationId, now: this.now, local: base.local, guard: options.guard }, base.chat),
+      tool: journalTool(
+        {
+          store,
+          runId,
+          now: this.now,
+          askUnknown: (effect, s) => this.askUnknown(runId, run, effect, s, options),
+          stop: () => run.controller.abort(),
+        },
+        base.tool,
+      ),
+    }
   }
 
   private async execute(
@@ -229,15 +407,9 @@ export class Engine {
           lang: message.lang ?? this.lang,
           resume: plan ?? undefined,
           memory,
+          now: this.now,
         },
-        {
-          emit: (event) => this.emit(runId, run, event),
-          local: (id) => this.profiles.get(id)?.local === true,
-          chat: (call, onDelta, s) => this.chat(runId, call, onDelta, s),
-          tool: (request, s) => this.tool(runId, request, s),
-          serverTools: (servers, s) => this.serverTools(runId, servers, s),
-          ask: (ask, site, s) => this.ask(runId, run, ask, site, s),
-        },
+        this.ports(runId, run, { automationId: null }),
         signal,
       )
     } catch (error) {
@@ -254,6 +426,100 @@ export class Engine {
     }
   }
 
+  /** Un'esecuzione di automazione: nuova dal distributore, o ripresa dopo un arresto (4.3, passi 7-10). */
+  private async launch(row: RunRow, recovered: boolean): Promise<void> {
+    const store = this.store!
+    const runId = row.id
+    const finish = (status: 'refused' | 'error', detail: string) => {
+      if (this.store !== store) return
+      store.setRunStatus(runId, status, detail, this.now())
+      this.automations?.ended(runId)
+    }
+    const automation = row.automation_id ? store.automationOf(row.automation_id) : null
+    if (!automation) return finish('refused', 'removed')
+    const point = recovered ? resumePoint(store, row) : null
+    const loaded = point ? { ok: true as const, project: point.project } : loadProject(store.snapshotOf(row.snapshot_hash ?? ''))
+    if (!loaded.ok) return finish('error', 'invalid-snapshot')
+    const project = loaded.project
+    const trigger = (JSON.parse(row.trigger_json ?? 'null') ?? { fields: {}, untrusted: false }) as { fields?: Record<string, string>; untrusted?: boolean }
+
+    // Passo 7: il principale registra l'esecuzione nel cancello con lo stesso codice. Lo stato web si ricostruisce.
+    const readLocal = trigger.untrusted === true || store.effectsOf(runId).some((e) => e.status === 'done' && readsLocalData({ name: e.tool, server: e.server ?? undefined }))
+    let gate: { ok: boolean; code?: string }
+    try {
+      gate = (await this.request('gate.begin', { runId, project, automationId: automation.id, ...(recovered || readLocal ? { web: { readLocal } } : {}) })) as { ok: boolean; code?: string }
+    } catch (error) {
+      gate = { ok: false, code: (error as { code?: string }).code ?? 'gate' }
+    }
+    if (!gate.ok) return finish('refused', gate.code ?? 'refused')
+    if (this.store !== store) return
+
+    const run: LiveRun = { controller: new AbortController(), seq: store.maxSeq(runId) + 1, automationId: automation.id }
+    this.runs.set(runId, run)
+    const budget = row.budget_left_ms ?? project.permissions.maxMinutes * 60_000
+    store.runStarted(runId, budget, this.now())
+    this.budgets.set(runId, { left: budget, at: this.now() })
+    const options = {
+      automationId: automation.id,
+      expiresAt: () => this.now() + automation.pending_hours * 3_600_000,
+      guard: spendGuard(store, automation, this.now),
+    }
+    // Passo 10: il Registro dice che la ripresa ricostruisce i passi senza ripetere azioni.
+    if (recovered) {
+      this.emit(runId, run, { type: 'recovered', kept: point?.resume?.done ?? [] } as unknown as RunEvent)
+      // Passo 6: una domanda per ogni effetto sconosciuto, subito in coda.
+      for (const effect of store.effectsOf(runId).filter((e) => e.status === 'unknown')) {
+        store.askOnce({ id: `${runId}:${effect.site}`, runId, site: effect.site, kind: 'unknown-effect', question: unknownQuestion(effect), at: this.now(), automationId: automation.id, expiresAt: options.expiresAt() })
+        const [title] = this.texts().approval(automation.name)
+        this.notify('approval', title, this.texts().unknownTitle, { automationId: automation.id, runId })
+      }
+    }
+    const inputs = JSON.parse(automation.inputs_json) as Record<string, string>
+    const answers = Object.fromEntries(Object.entries(inputs).filter(([, field]) => trigger.fields?.[field] !== undefined).map(([moduleId, field]) => [moduleId, trigger.fields![field]]))
+
+    let outcome: 'done' | 'stopped' | 'error' = 'error'
+    try {
+      outcome = await executeRun(
+        {
+          project,
+          kind: 'automation',
+          mode: { step: false, resume: false },
+          answers,
+          lang: this.lang,
+          resume: point?.resume ?? undefined,
+          now: this.now,
+          budgetMs: budget,
+          onBudget: (left) => {
+            this.budgets.set(runId, { left, at: this.now() })
+            store.setBudget(runId, left)
+          },
+        },
+        this.ports(runId, run, options),
+        run.controller.signal,
+      )
+    } catch (error) {
+      this.log('error', `esecuzione ${runId}: ${String(error)}`)
+      this.emit(runId, run, { type: 'error', code: 'module', cause: { message: String(error) } })
+    } finally {
+      this.runs.delete(runId)
+      this.budgets.delete(runId)
+      // Dopo la chiusura del motore l'esecuzione resta "interrotta": riprenderà al prossimo avvio.
+      if (this.store !== store) return
+      try {
+        store.setRunStatus(runId, outcome, run.detail ?? null, this.now())
+        if (outcome === 'error') {
+          const [title, body] = this.texts().failed(automation.name)
+          this.notify('error', title, body, { automationId: automation.id, runId })
+        }
+      } catch (error) {
+        this.log('error', `archivio: ${String(error)}`)
+      }
+      this.send({ type: 'gate.end', runId })
+      this.send({ type: 'run.ended', runId, outcome, summary: run.detail ?? '' })
+      this.automations?.ended(runId)
+    }
+  }
+
   private emit(runId: string, run: LiveRun, event: RunEvent): void {
     const seq = run.seq++
     // Gli spezzoni di testo non si salvano: il testo intero arriva con il passo.
@@ -267,45 +533,75 @@ export class Engine {
     this.send({ type: 'run.event', runId, seq, event })
   }
 
-  private ask(runId: string, run: LiveRun, ask: RunAsk, site: string, signal: AbortSignal): Promise<AskAnswer> {
-    const stopped: AskAnswer = ask.kind === 'step' ? false : null
-    if (signal.aborted) return Promise.resolve(stopped)
-    const askId = randomUUID()
-    try {
-      this.store?.openPending({ id: askId, runId, site, kind: ask.kind, question: ask.payload, at: this.now() })
-    } catch (error) {
-      this.log('error', `archivio: ${String(error)}`)
+  /** Consegna una domanda: alla finestra per le esecuzioni a mano, alla coda con una notifica per le automazioni. */
+  private deliver(runId: string, item: PendingItem, ask: RunAsk | null, automationId: string | null): void {
+    if (automationId) {
+      const name = this.store?.automationOf(automationId)?.name ?? ''
+      const [title, body] = this.texts().approval(name)
+      this.notify('approval', title, body, { automationId, runId })
+      return
     }
-    return new Promise((resolve) => {
-      const done = (answer: AskAnswer) => {
-        signal.removeEventListener('abort', abort)
-        run.asks.delete(askId)
-        resolve(answer)
-      }
-      const abort = () => done(stopped)
-      signal.addEventListener('abort', abort)
-      run.asks.set(askId, { kind: ask.kind, resolve: done })
-      this.send({ type: 'run.ask', runId, askId, ...ask })
-    })
+    if (ask) this.send({ type: 'run.ask', runId, askId: item.id, ...ask })
   }
 
-  /** Una risposta della persona: vale solo per una domanda aperta di quel tipo. */
-  private answer(runId: string, askId: string, answer: AskAnswer): void {
-    const open = this.runs.get(runId)?.asks.get(askId)
-    if (!open) return
-    const fits =
-      open.kind === 'input'
-        ? typeof answer === 'string' || answer === null
-        : open.kind === 'review'
-          ? answer === null || (typeof answer === 'object' && answer !== null)
-          : typeof answer === 'boolean' || answer === 'all'
-    if (!fits) return this.log('warn', `risposta non valida per ${askId}`)
-    try {
-      this.store?.answerPending(askId, answer, 'window', this.now())
-    } catch (error) {
-      this.log('error', `archivio: ${String(error)}`)
+  private async ask(runId: string, run: LiveRun, ask: RunAsk, site: string, signal: AbortSignal, options: { automationId: string | null; expiresAt?: () => number | null }): Promise<AskAnswer> {
+    const stopped: AskAnswer = ask.kind === 'step' ? false : null
+    const outcome = await this.pending!.ask(
+      runId,
+      site,
+      ask.kind,
+      ask.payload,
+      { automationId: options.automationId, expiresAt: options.expiresAt?.() ?? null, deliver: (item) => this.deliver(runId, item, ask, options.automationId) },
+      signal,
+    )
+    return this.settle(run, outcome, stopped) as AskAnswer
+  }
+
+  /** Una domanda scaduta ferma l'esecuzione come se la persona l'avesse fermata (4.5). */
+  private settle(run: LiveRun, outcome: Outcome, stopped: unknown): unknown {
+    if (outcome.status === 'answered') return outcome.answer
+    if (outcome.status === 'expired') {
+      run.detail = 'expired'
+      run.controller.abort()
     }
-    open.resolve(answer)
+    return stopped
+  }
+
+  /** Un effetto sconosciuto: si chiede alla persona (4.3, punto 6). Mai un nuovo tentativo da solo. */
+  private async askUnknown(runId: string, run: LiveRun, effect: EffectRow, signal: AbortSignal, options: { automationId: string | null; expiresAt?: () => number | null }): Promise<UnknownEffectAnswer | null> {
+    const question = unknownQuestion(effect)
+    // Finché l'interfaccia non ha una finestra sua, alla finestra arriva come Approvazione: approva = rifalla, rifiuta = ferma.
+    const shown: RunAsk = {
+      kind: 'review',
+      payload: { moduleId: question.moduleId, request: { message: this.texts().unknownTitle, text: this.texts().unknown(question.moduleId, question.tool), allowEdit: false, notify: true } },
+    }
+    const existing = this.store!.pendingAt(runId, effect.site, 'unknown-effect')
+    const outcome = await this.pending!.ask(
+      runId,
+      effect.site,
+      'unknown-effect',
+      question,
+      { automationId: options.automationId, expiresAt: options.expiresAt?.() ?? null, deliver: (item) => (existing && options.automationId ? undefined : this.deliver(runId, item, shown, options.automationId)) },
+      signal,
+    )
+    return this.settle(run, outcome, null) as UnknownEffectAnswer | null
+  }
+
+  /** Una risposta della persona dalla finestra: vale solo per una domanda aperta di quell'esecuzione. */
+  private answer(runId: string, askId: string, answer: AskAnswer): void {
+    const row = this.store?.pendingOf(askId)
+    if (!row || row.run_id !== runId) return
+    let value: unknown = answer
+    // La domanda su un effetto sconosciuto arriva alla finestra come Approvazione (vedi askUnknown).
+    if (row.kind === 'unknown-effect') value = answer && typeof answer === 'object' && answer.approved ? 'redo' : 'stop'
+    if (!this.pending?.answer(askId, value, 'window')) this.log('warn', `risposta non valida per ${askId}`)
+  }
+
+  /** Una risposta dalla coda delle approvazioni (pannello): input, review, step, unknown-effect. */
+  private answerPending(pendingId: string, answer: AskAnswer): boolean {
+    const row = this.store?.pendingOf(pendingId)
+    if (!row || row.kind === 'confirm') return false
+    return this.pending?.answer(pendingId, answer, 'window') ?? false
   }
 
   private stop(runId: string): boolean {
@@ -313,16 +609,22 @@ export class Engine {
     if (!run) return false
     run.controller.abort()
     try {
-      this.store?.cancelPending(runId, this.now())
+      this.pending?.cancelRun(runId)
     } catch {
       // L'archivio non risponde: l'esecuzione si ferma comunque.
     }
     return true
   }
 
+  /** "Ferma tutto" (decisione 11.7): ogni esecuzione, anche a mano; le file si svuotano; automazioni in pausa. */
   private stopAll(): number {
     let stopped = 0
     for (const runId of [...this.runs.keys()]) if (this.stop(runId)) stopped++
+    try {
+      stopped += this.automations?.stopEverything() ?? 0
+    } catch (error) {
+      this.log('error', `archivio: ${String(error)}`)
+    }
     return stopped
   }
 
@@ -330,6 +632,16 @@ export class Engine {
     const run = this.store?.runOf(runId)
     if (!run) return { ok: false, code: 'unknown-run' }
     return { ok: true, run: { ...run }, events: this.store!.eventsOf(runId) }
+  }
+
+  /** La cronologia a pagine: `cursor` è l'ultima riga della pagina prima ("orario:codice"). */
+  private query(filter: Extract<FromMain, { type: 'history.query' }>['filter'], cursor: string | undefined, limit: number): { rows: Record<string, unknown>[]; next: string | null } {
+    const [at, ...rest] = (cursor ?? '').split(':')
+    const before = cursor && Number.isFinite(Number(at)) ? { at: Number(at), id: rest.join(':') } : null
+    const rows = this.store?.queryRuns(filter, before, limit + 1) ?? []
+    const page = rows.slice(0, limit)
+    const last = page.at(-1)
+    return { rows: page.map((r) => ({ ...r })), next: rows.length > limit && last ? `${last.queued_at}:${last.id}` : null }
   }
 
   private async chat(runId: string, call: ModelCall, onDelta: (text: string) => void, signal: AbortSignal) {
@@ -362,18 +674,41 @@ export class Engine {
     }
   }
 
-  private async tool(runId: string, request: ToolRequest, signal: AbortSignal): Promise<string> {
-    const requestId = randomUUID()
-    const abort = () => this.send({ type: 'tool.abort', requestId })
-    signal.addEventListener('abort', abort)
-    try {
-      // Una conferma della persona può durare quanto vuole: nessun limite di tempo.
-      const reply = (await this.request('tool.run', { runId, requestId, request }, 0)) as { ok: true; text: string } | { ok: false; code: string; message: string }
-      if (!reply.ok) throw { code: reply.code, message: reply.message }
-      return reply.text
-    } finally {
-      signal.removeEventListener('abort', abort)
+  private async tool(runId: string, run: LiveRun, request: ToolRequest, signal: AbortSignal): Promise<string> {
+    const once = async (): Promise<{ ok: true; text: string } | { ok: false; code: string; message: string }> => {
+      const requestId = randomUUID()
+      const abort = () => this.send({ type: 'tool.abort', requestId })
+      signal.addEventListener('abort', abort)
+      try {
+        // Una conferma della persona può durare quanto vuole: nessun limite di tempo.
+        return (await this.request('tool.run', { runId, requestId, request }, 0)) as { ok: true; text: string } | { ok: false; code: string; message: string }
+      } finally {
+        signal.removeEventListener('abort', abort)
+      }
     }
+    let reply = await once()
+    // Un'automazione non fa comparire finestre: il principale chiede una conferma, che va nella coda (2.4, pacchetto S).
+    if (!reply.ok && reply.code === 'needs-confirm' && run.automationId && request.site) {
+      const automation = this.store!.automationOf(run.automationId)
+      const outcome = await this.pending!.ask(
+        runId,
+        request.site,
+        'confirm',
+        { request: { name: request.name, server: request.server ?? null, args: request.args }, question: reply.message },
+        {
+          automationId: run.automationId,
+          expiresAt: this.now() + (automation?.pending_hours ?? 72) * 3_600_000,
+          deliver: (item) => this.deliver(runId, item, null, run.automationId),
+        },
+        signal,
+      )
+      const allowed = this.settle(run, outcome, false)
+      if (signal.aborted) throw { code: 'stopped', message: 'Stopped.' }
+      if (allowed !== true) throw { code: 'refused', message: 'The person refused.' }
+      reply = await once()
+    }
+    if (!reply.ok) throw { code: reply.code, message: reply.message }
+    return reply.text
   }
 
   private async serverTools(runId: string, servers: string[], _signal: AbortSignal): Promise<ServerTool[]> {
@@ -382,8 +717,11 @@ export class Engine {
     return reply.tools
   }
 
-  /** Chiusura: le esecuzioni in corso si fermano, l'archivio si chiude pulito. */
+  /** Chiusura: le esecuzioni in corso si fermano, l'archivio si chiude pulito. Le automazioni riprenderanno. */
   shutdown(): void {
+    if (this.ticker !== null) this.clock.clearTimeout(this.ticker)
+    this.ticker = null
+    void this.automations?.stopAll()
     for (const [runId, run] of this.runs) {
       run.controller.abort()
       try {
@@ -398,6 +736,13 @@ export class Engine {
     } catch (error) {
       console.error('[arnia] archivio non chiuso', error)
     }
+    this.store = null
+  }
+
+  /** Solo per le prove: come un arresto, senza scrivere nulla (il processo sparisce). */
+  abandon(): void {
+    if (this.ticker !== null) this.clock.clearTimeout(this.ticker)
+    this.ticker = null
     this.store = null
   }
 }

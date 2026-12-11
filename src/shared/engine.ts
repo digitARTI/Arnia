@@ -99,7 +99,7 @@ export function retryable(failure: RunFailure): boolean {
   const status = typeof cause?.status === 'number' ? cause.status : undefined
   if (status !== undefined) return status === 408 || status === 429 || status >= 500
   const code = typeof cause?.code === 'string' ? cause.code : ''
-  return !['folder-not-approved', 'unknown-profile', 'server-missing', 'not-found', 'http'].includes(code)
+  return !['folder-not-approved', 'unknown-profile', 'server-missing', 'not-found', 'http', 'replay-diverged'].includes(code)
 }
 
 export interface ModelCall {
@@ -112,6 +112,33 @@ export interface ModelCall {
   json?: boolean
   /** Identificativo deterministico della chiamata: vedi `site` in ToolRequest. */
   site?: string
+  /** Il prezzo scritto nel modulo, in dollari per milione di token: serve al motore per contare la spesa. */
+  priceIn?: number
+  priceOut?: number
+}
+
+/** Quanto costa una richiesta: 0 per un servizio sul computer, null se manca il prezzo. */
+export function callCost(call: Pick<ModelCall, 'messages' | 'priceIn' | 'priceOut'>, result: ChatResult, free: boolean): { inputTokens: number; outputTokens: number; cost: number | null } {
+  const inputTokens = result.usage?.inputTokens ?? Math.ceil(call.messages.reduce((n, m) => n + m.content.length, 0) / 4)
+  const outputTokens = result.usage?.outputTokens ?? Math.ceil(result.text.length / 4)
+  const { priceIn, priceOut } = call
+  const cost = free ? 0 : priceIn === undefined && priceOut === undefined ? null : (inputTokens * (priceIn ?? 0) + outputTokens * (priceOut ?? 0)) / 1_000_000
+  return { inputTokens, outputTokens, cost }
+}
+
+/** Una ripresa che non corrisponde a ciò che era registrato: nessuna strada alternativa la sistema. */
+const diverged = (failure: RunFailure): boolean => (failure.cause as { code?: unknown } | null | undefined)?.code === 'replay-diverged'
+
+/**
+ * Errori dell'ospite che fermano il modulo senza tentativi né strada "Se fallisce": il limite di spesa del
+ * giorno o del mese di un'automazione, e una ripresa che non corrisponde a ciò che era registrato.
+ */
+function hardFailure(cause: unknown, moduleId: string): RunFailure | null {
+  const c = (cause ?? {}) as { code?: unknown; cause?: unknown }
+  if (c.code === 'max-cost') return { type: 'error', code: 'max-cost', moduleId, cause: c.cause }
+  // L'interfaccia la mostra come errore del modulo, con il suo messaggio.
+  if (c.code === 'replay-diverged') return { type: 'error', code: 'module', moduleId, cause: { code: 'replay-diverged', message: String((cause as { message?: unknown }).message ?? '') } }
+  return null
 }
 
 export interface ToolRequest {
@@ -338,16 +365,16 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     if (capped && !free && priceIn === undefined && priceOut === undefined) {
       throw new Failure({ type: 'error', code: 'max-cost', moduleId: module.id, cause: 'no-price' })
     }
-    const result = await host.chat({ ...call, site: siteOf(module.id) }, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
+    const priced = { ...call, site: siteOf(module.id), priceIn, priceOut }
+    let result: ChatResult
+    try {
+      result = await host.chat(priced, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
+    } catch (cause) {
+      const hard = hardFailure(cause, module.id)
+      throw hard ? new Failure(hard) : cause
+    }
     if (controller.signal.aborted) return result
-    const inputTokens = result.usage?.inputTokens ?? Math.ceil(call.messages.reduce((n, m) => n + m.content.length, 0) / 4)
-    const outputTokens = result.usage?.outputTokens ?? Math.ceil(result.text.length / 4)
-    const cost =
-      free
-        ? 0
-        : priceIn === undefined && priceOut === undefined
-          ? null
-          : (inputTokens * (priceIn ?? 0) + outputTokens * (priceOut ?? 0)) / 1_000_000
+    const { inputTokens, outputTokens, cost } = callCost(priced, result, free)
     spend(module.id, { calls: 1, inputTokens, outputTokens, cost, measured: result.usage !== undefined })
     return result
   }
@@ -741,7 +768,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         break
       } catch (cause) {
         if (controller.signal.aborted) return ended()
-        const failure: RunFailure = cause instanceof Failure ? cause.event : { type: 'error', code: 'module', moduleId: module.id, cause }
+        const failure: RunFailure = cause instanceof Failure ? cause.event : (hardFailure(cause, module.id) ?? { type: 'error', code: 'module', moduleId: module.id, cause })
         if (tries < policy.retries && retryable(failure)) {
           tries += 1
           host.emit({ type: 'retry', moduleId: module.id, attempt: tries + 1, of: policy.retries + 1, failure })
@@ -760,7 +787,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         }
         const told = tries > 0 ? { ...failure, attempts: tries + 1 } : failure
         // Il limite di spesa ferma sempre: non c'è strada alternativa che tenga.
-        if (policy.fallback && failure.code !== 'max-cost') {
+        if (policy.fallback && failure.code !== 'max-cost' && !diverged(failure)) {
           // Sulla strada "Se fallisce" va ciò che il modulo aveva ricevuto, così un altro modulo può occuparsene.
           const port = { model: 'prompt', agent: 'prompt', knowledge: 'query', loop: 'text' }[module.type]
           const first = project.connections.find((x) => x.to.module === module.id)?.to.port

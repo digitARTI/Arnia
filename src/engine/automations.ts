@@ -1,16 +1,409 @@
-// Le automazioni nel motore. Fondazione: solo l'elenco e il distributore vuoto; il pacchetto R
-// (affidabilità) riempie il distributore (pausa, limiti, concorrenza) e ogni pacchetto di innesco
-// riempie il suo file in triggers/ (il registro è triggers/index.ts).
-import type { AutomationDef, TriggerPayload } from './triggers/types'
+// Le automazioni nel motore (docs/tappa-3.md, 4.6): definizioni, pausa, inneschi accesi e spenti, e il
+// distributore che riceve ogni `fire` di un innesco e decide se l'esecuzione parte, aspetta in fila,
+// si salta o si rifiuta (valvola delle esecuzioni al giorno, limiti di spesa, concorrenza).
+// Ogni pacchetto di innesco riempie il suo file in triggers/ (il registro è triggers/index.ts).
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { loadProject } from '../shared/project'
+import { canStart, globalLimit, onArrival } from './concurrency'
+import { capReached, firstNotice, startOfDay } from './spend'
+import type { AutomationRow, RunRow, Store } from './store'
+import { TRIGGER_FACTORIES } from './triggers'
+import type { AutomationDef, Clock, Trigger, TriggerKind, TriggerPayload } from './triggers/types'
 
 export { TRIGGER_FACTORIES } from './triggers'
 
-/** Le automazioni conosciute dal motore. Fondazione: nessuna. */
-export function listAutomations(): AutomationDef[] {
-  return []
+const id = z.string().min(1).max(200)
+const cap = z.number().nonnegative().max(100_000).nullable()
+
+/** La definizione di un'automazione come la manda il principale con `automation.save`. */
+export const automationDefinition = z.strictObject({
+  /** Manca per un'automazione nuova: il codice lo sceglie il motore. */
+  id: id.optional(),
+  name: z.string().min(1).max(200),
+  /** Il file da cui "Aggiorna alla versione attuale del progetto", se c'è. */
+  sourcePath: z.string().max(4000).nullable().optional(),
+  trigger: z.strictObject({ kind: z.enum(['schedule', 'file', 'webhook', 'email']), config: z.unknown() }),
+  /** Quale campo dell'innesco va a quale Ingresso: codice del modulo → nome del campo. */
+  inputs: z.record(id, z.string().max(200)).default({}),
+  missed: z.enum(['catch-up', 'skip']).default('catch-up'),
+  concurrency: z.enum(['queue', 'skip', 'parallel']).default('queue'),
+  maxParallel: z.number().int().min(1).max(3).default(1),
+  askEffects: z.boolean().default(true),
+  notify: z.record(z.string().max(50), z.boolean()).default({}),
+  dayCapUsd: cap.default(null),
+  monthCapUsd: cap.default(null),
+  maxRunsDay: z.number().int().min(1).max(10_000).default(100),
+  pendingHours: z.number().int().min(1).max(24 * 365).default(72),
+  enabled: z.boolean().default(false),
+})
+export type AutomationDefinition = z.infer<typeof automationDefinition>
+
+/** Ciò che il pannello riceve per ogni automazione (`automations.list`). */
+export interface AutomationItem {
+  id: string
+  name: string
+  projectId: string
+  projectName: string
+  triggerKind: TriggerKind
+  trigger: unknown
+  inputs: Record<string, string>
+  missed: 'catch-up' | 'skip'
+  concurrency: 'queue' | 'skip' | 'parallel'
+  maxParallel: number
+  askEffects: boolean
+  dayCapUsd: number | null
+  monthCapUsd: number | null
+  maxRunsDay: number
+  pendingHours: number
+  enabled: boolean
+  state: 'ok' | 'error'
+  stateDetail: string | null
+  nextDue: number | null
+  lastFired: number | null
+  running: number
+  queued: number
 }
 
-/** Il distributore: riceve ogni `fire` di un innesco. Fondazione: non fa partire nulla. */
-export function dispatch(_automation: AutomationDef, _payload: TriggerPayload, _dedupKey: string | null): { ok: false; code: 'not-implemented' } {
-  return { ok: false, code: 'not-implemented' }
+export type DispatchResult = { ok: true; runId: string } | { ok: false; code: string; runId?: string }
+
+export type NotifyKind = 'success' | 'error' | 'approval' | 'engine'
+
+export interface AutomationsDeps {
+  store: Store
+  clock: Clock
+  lang: () => 'it' | 'en'
+  /** Il limite globale dalle impostazioni ("Esecuzioni automatiche insieme al massimo"). */
+  settings: () => Record<string, unknown>
+  /** Fa partire davvero un'esecuzione (passi 7-10 della ripresa se `recovered`). */
+  launch(run: RunRow, recovered: boolean): void
+  /** Ferma un'esecuzione in corso. */
+  stopRun(runId: string): void
+  notify(kind: NotifyKind, title: string, body: string, ids: { automationId?: string; runId?: string }): void
+  changed(): void
+  log(level: 'info' | 'warn' | 'error', text: string): void
+}
+
+const TEXTS = {
+  it: {
+    tooManyRuns: (name: string, n: number) => [`${name} si è fermata`, `Ha superato ${n} esecuzioni in un giorno. Controlla l'automazione e riattivala dal pannello.`],
+    dayCap: (name: string) => [`${name}: limite di spesa del giorno raggiunto`, 'Le prossime esecuzioni di oggi non partiranno.'],
+    monthCap: (name: string) => [`${name}: limite di spesa del mese raggiunto`, 'Le prossime esecuzioni di questo mese non partiranno.'],
+    triggerFailed: (name: string, detail: string) => [`${name} si è fermata`, detail],
+  },
+  en: {
+    tooManyRuns: (name: string, n: number) => [`${name} has stopped`, `It went over ${n} runs in one day. Check the automation and turn it back on from the panel.`],
+    dayCap: (name: string) => [`${name}: daily spending limit reached`, "Today's next runs will not start."],
+    monthCap: (name: string) => [`${name}: monthly spending limit reached`, "This month's next runs will not start."],
+    triggerFailed: (name: string, detail: string) => [`${name} has stopped`, detail],
+  },
+}
+
+export function defOf(row: AutomationRow): AutomationDef {
+  return {
+    id: row.id,
+    name: row.name,
+    projectId: row.project_id,
+    snapshotHash: row.snapshot_hash,
+    triggerKind: row.trigger_kind,
+    trigger: JSON.parse(row.trigger_json) as unknown,
+    missed: row.missed,
+    concurrency: row.concurrency,
+    maxParallel: row.max_parallel,
+    enabled: row.enabled === 1,
+  }
+}
+
+const PAUSED = 'paused'
+
+export class Automations {
+  /** Esecuzioni di automazioni in corso: codice dell'esecuzione → automazione. */
+  private running = new Map<string, string>()
+  private triggers = new Map<string, Trigger>()
+
+  constructor(private deps: AutomationsDeps) {}
+
+  private get store(): Store {
+    return this.deps.store
+  }
+
+  private now(): number {
+    return this.deps.clock.now()
+  }
+
+  private texts() {
+    return TEXTS[this.deps.lang()]
+  }
+
+  paused(): boolean {
+    return this.store.meta(PAUSED) === '1'
+  }
+
+  // Definizioni.
+
+  save(raw: unknown, snapshot: unknown, ledger: string): { ok: true; id: string } | { ok: false; errors: string[] } {
+    const parsed = automationDefinition.safeParse(raw)
+    if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).slice(0, 20) }
+    const loaded = loadProject(snapshot)
+    if (!loaded.ok) return { ok: false, errors: ['snapshot: invalid'] }
+    const d = parsed.data
+    const at = this.now()
+    const automationId = d.id ?? randomUUID()
+    const before = d.id ? this.store.automationOf(d.id) : null
+    const hash = this.store.saveSnapshot(loaded.project)
+    this.store.saveAutomation({
+      id: automationId,
+      name: d.name,
+      project_id: loaded.project.id,
+      snapshot_hash: hash,
+      source_path: d.sourcePath ?? null,
+      trigger_kind: d.trigger.kind,
+      trigger_json: JSON.stringify(d.trigger.config ?? null),
+      inputs_json: JSON.stringify(d.inputs),
+      missed: d.missed,
+      concurrency: d.concurrency,
+      max_parallel: d.maxParallel,
+      ask_effects: d.askEffects ? 1 : 0,
+      notify_json: JSON.stringify(d.notify),
+      day_cap_usd: d.dayCapUsd,
+      month_cap_usd: d.monthCapUsd,
+      max_runs_day: d.maxRunsDay,
+      pending_hours: d.pendingHours,
+      enabled: d.enabled ? 1 : 0,
+      state: 'ok',
+      state_detail: null,
+      next_due: null,
+      last_fired: before?.last_fired ?? null,
+      ledger,
+      created_at: before?.created_at ?? at,
+      updated_at: at,
+    })
+    // L'innesco riparte con la definizione nuova.
+    void this.stopTrigger(automationId).then(() => this.startTrigger(automationId))
+    this.deps.changed()
+    return { ok: true, id: automationId }
+  }
+
+  remove(automationId: string): { ok: boolean } {
+    for (const [runId, owner] of this.running) if (owner === automationId) this.deps.stopRun(runId)
+    for (const run of this.store.runsWith(automationId, ['queued'])) this.store.setRunStatus(run.id, 'stopped', 'removed', this.now())
+    void this.stopTrigger(automationId)
+    const ok = this.store.removeAutomation(automationId)
+    if (ok) this.deps.changed()
+    return { ok }
+  }
+
+  setEnabled(automationId: string, enabled: boolean): { ok: boolean } {
+    const ok = this.store.setAutomationEnabled(automationId, enabled, this.now())
+    if (!ok) return { ok }
+    if (enabled) this.startTrigger(automationId)
+    else void this.stopTrigger(automationId)
+    this.deps.changed()
+    return { ok }
+  }
+
+  list(): AutomationItem[] {
+    return this.store.automations().map((row) => {
+      const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
+      return {
+        id: row.id,
+        name: row.name,
+        projectId: row.project_id,
+        projectName: typeof project?.name === 'string' ? project.name : '',
+        triggerKind: row.trigger_kind,
+        trigger: JSON.parse(row.trigger_json) as unknown,
+        inputs: JSON.parse(row.inputs_json) as Record<string, string>,
+        missed: row.missed,
+        concurrency: row.concurrency,
+        maxParallel: row.max_parallel,
+        askEffects: row.ask_effects === 1,
+        dayCapUsd: row.day_cap_usd,
+        monthCapUsd: row.month_cap_usd,
+        maxRunsDay: row.max_runs_day,
+        pendingHours: row.pending_hours,
+        enabled: row.enabled === 1,
+        state: row.state,
+        stateDetail: row.state_detail,
+        nextDue: row.next_due,
+        lastFired: row.last_fired,
+        running: [...this.running.values()].filter((owner) => owner === row.id).length,
+        queued: this.store.runsWith(row.id, ['queued']).length,
+      }
+    })
+  }
+
+  // Inneschi.
+
+  /** All'avvio del motore e dopo una pausa: accende gli inneschi delle automazioni attive. */
+  startAll(): void {
+    if (this.paused()) return
+    for (const row of this.store.automations()) this.startTrigger(row.id)
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.triggers.keys()].map((automationId) => this.stopTrigger(automationId)))
+  }
+
+  private startTrigger(automationId: string): void {
+    const row = this.store.automationOf(automationId)
+    if (!row || row.enabled !== 1 || row.state !== 'ok' || this.paused() || this.triggers.has(automationId)) return
+    const make = TRIGGER_FACTORIES[row.trigger_kind]
+    if (!make) return
+    const trigger = make()
+    this.triggers.set(automationId, trigger)
+    const automation = defOf(row)
+    trigger
+      .start({
+        automation,
+        clock: this.deps.clock,
+        state: { get: () => this.store.triggerState(automationId), set: (value) => this.store.setTriggerState(automationId, value) },
+        seen: (key) => this.store.seen(automationId, key, this.now()),
+        fire: (payload, dedupKey) => void this.dispatch(automationId, payload, dedupKey),
+        fail: (code, detail) => this.fail(automationId, code, detail),
+      })
+      .catch((error: unknown) => this.fail(automationId, 'trigger-failed', String(error)))
+  }
+
+  private async stopTrigger(automationId: string): Promise<void> {
+    const trigger = this.triggers.get(automationId)
+    if (!trigger) return
+    this.triggers.delete(automationId)
+    try {
+      await trigger.stop()
+    } catch (error) {
+      this.deps.log('warn', `innesco ${automationId}: ${String(error)}`)
+    }
+  }
+
+  /** L'automazione va in errore, con notifica: resta ferma finché la persona non la riattiva. */
+  fail(automationId: string, code: string, detail: string): void {
+    const row = this.store.automationOf(automationId)
+    if (!row) return
+    this.store.setAutomationState(automationId, 'error', code, this.now())
+    void this.stopTrigger(automationId)
+    const [title, body] = this.texts().triggerFailed(row.name, detail)
+    this.deps.notify('error', title, body, { automationId })
+    this.deps.changed()
+  }
+
+  // Pausa e Ferma tutto.
+
+  pause(paused: boolean): void {
+    this.store.setMeta(PAUSED, paused ? '1' : null)
+    if (paused) void this.stopAll()
+    else {
+      this.startAll()
+      this.pump()
+    }
+    this.deps.changed()
+  }
+
+  /** "Ferma tutto": le file si svuotano e le automazioni vanno in pausa. Restituisce quante esecuzioni in fila sono state tolte. */
+  stopEverything(): number {
+    const queued = this.store.queuedRuns()
+    for (const run of queued) this.store.setRunStatus(run.id, 'stopped', 'stop-all', this.now())
+    this.pause(true)
+    return queued.length
+  }
+
+  // Il distributore.
+
+  /** "Esegui ora": anche con l'automazione spenta o in pausa, ma con limiti e concorrenza. */
+  runNow(automationId: string): DispatchResult {
+    return this.dispatch(automationId, { fields: {}, untrusted: false }, null, true)
+  }
+
+  /** Riceve ogni `fire` di un innesco. */
+  dispatch(automationId: string, payload: TriggerPayload, dedupKey: string | null, byHand = false): DispatchResult {
+    const row = this.store.automationOf(automationId)
+    if (!row) return { ok: false, code: 'unknown-automation' }
+    if (!byHand && this.paused()) return { ok: false, code: 'paused' }
+    if (!byHand && (row.enabled !== 1 || row.state !== 'ok')) return { ok: false, code: 'disabled' }
+    const at = this.now()
+    const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
+    const base = { automationId, snapshotHash: row.snapshot_hash, projectName: typeof project?.name === 'string' ? project.name : '', trigger: payload, at }
+
+    // Valvola di sicurezza: troppe esecuzioni in un giorno vogliono dire un ciclo (per esempio una cartella che si scrive da sola).
+    if (this.store.runsSince(automationId, startOfDay(at)) >= row.max_runs_day) {
+      this.store.setAutomationState(automationId, 'error', 'too-many-runs', at)
+      void this.stopTrigger(automationId)
+      const [title, body] = this.texts().tooManyRuns(row.name, row.max_runs_day)
+      this.deps.notify('error', title, body, { automationId })
+      this.deps.changed()
+      return { ok: false, code: 'too-many-runs' }
+    }
+
+    // Limite di spesa già raggiunto nel periodo: l'esecuzione si registra rifiutata, senza partire.
+    const reached = capReached(this.store, row, at)
+    if (reached) {
+      const runId = randomUUID()
+      this.store.insertAutomationRun({ ...base, id: runId, dedupKey: null, status: 'refused', detail: reached })
+      if (firstNotice(this.store, automationId, reached, at)) {
+        const [title, body] = reached === 'day-cap' ? this.texts().dayCap(row.name) : this.texts().monthCap(row.name)
+        this.deps.notify('error', title, body, { automationId, runId })
+      }
+      this.deps.changed()
+      return { ok: false, code: reached, runId }
+    }
+
+    const running = [...this.running.values()].filter((owner) => owner === automationId).length
+    const queued = this.store.runsWith(automationId, ['queued']).length
+    const decision = onArrival(row.concurrency, row.max_parallel, running, queued)
+    if (decision !== 'queue') {
+      const runId = randomUUID()
+      this.store.insertAutomationRun({ ...base, id: runId, dedupKey: null, status: 'skipped', detail: decision === 'skip' ? 'busy' : 'queue-full' })
+      this.deps.changed()
+      return { ok: false, code: decision === 'skip' ? 'busy' : 'queue-full', runId }
+    }
+
+    const runId = randomUUID()
+    if (!this.store.insertAutomationRun({ ...base, id: runId, dedupKey, status: 'queued' })) return { ok: false, code: 'duplicate' }
+    this.store.markFired(automationId, at)
+    this.deps.changed()
+    this.pump()
+    return { ok: true, runId }
+  }
+
+  /** Fa partire le esecuzioni in fila che possono partire, dalla più vecchia. */
+  pump(): void {
+    if (this.paused()) return
+    const global = globalLimit(this.deps.settings().maxAutomationRuns)
+    for (const run of this.store.queuedRuns()) {
+      if (this.running.size >= global) return
+      const automationId = run.automation_id
+      const row = automationId ? this.store.automationOf(automationId) : null
+      if (!row || !automationId) {
+        this.store.setRunStatus(run.id, 'refused', 'removed', this.now())
+        continue
+      }
+      const mine = [...this.running.values()].filter((owner) => owner === automationId).length
+      if (!canStart(row.concurrency, row.max_parallel, mine, this.running.size, global)) continue
+      this.running.set(run.id, automationId)
+      this.deps.launch(run, false)
+    }
+  }
+
+  /** Ripresa dopo un arresto (passi 7-10): le esecuzioni che lavoravano ripartono prima delle altre. */
+  resume(runs: RunRow[]): void {
+    for (const run of runs) {
+      if (!run.automation_id) continue
+      this.running.set(run.id, run.automation_id)
+      this.deps.launch(run, true)
+    }
+  }
+
+  /** Un'esecuzione di automazione è finita: si libera il posto. */
+  ended(runId: string): void {
+    if (!this.running.delete(runId)) return
+    this.deps.changed()
+    this.pump()
+  }
+
+  isAutomationRun(runId: string): boolean {
+    return this.running.has(runId)
+  }
+
+  runningCount(): number {
+    return this.running.size
+  }
 }

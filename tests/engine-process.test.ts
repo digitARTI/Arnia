@@ -128,7 +128,9 @@ describe('il processo del motore', () => {
       expect(history.events.map((e) => e.type)).not.toContain('delta')
       // Una richiesta non valida riceve bad-message; una di un pacchetto successivo, not-implemented.
       expect(await main.request({ type: 'run.start', runId: '' })).toEqual({ ok: false, code: 'bad-message' })
-      expect(await main.request({ type: 'pending.list' })).toEqual({ ok: false, code: 'not-implemented' })
+      expect(await main.request({ type: 'mail.test', accountId: 'a' })).toEqual({ ok: false, code: 'not-implemented' })
+      // La coda delle domande: quella di r1 ha avuto risposta, nessuna resta aperta.
+      expect(await main.request({ type: 'pending.list' })).toEqual({ items: [] })
     } finally {
       await main.kill()
     }

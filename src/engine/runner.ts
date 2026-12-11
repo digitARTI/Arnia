@@ -27,7 +27,7 @@ export interface RunPorts {
 
 export interface RunSpec {
   project: Project
-  kind: 'manual' | 'chat' | 'case'
+  kind: 'manual' | 'chat' | 'case' | 'automation'
   mode: RunMode
   /** Un turno di conversazione: il messaggio va all'Ingresso. */
   message?: string
@@ -80,7 +80,8 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
     chat: (call, onDelta, s) => ports.chat(call, onDelta, s),
     askInput: async (moduleId, question, site) => {
       if (spec.message !== undefined) return spec.message
-      if (spec.answers) return spec.answers[moduleId] ?? ''
+      // In un'automazione un Ingresso senza dato dell'innesco chiede alla persona, dalla coda.
+      if (spec.answers && (spec.kind !== 'automation' || Object.hasOwn(spec.answers, moduleId))) return spec.answers[moduleId] ?? ''
       const answer = await inTurn(() => ports.ask({ kind: 'input', payload: { moduleId, question } }, site ?? `${moduleId}#input`, signal))
       return typeof answer === 'string' ? answer : null
     },
@@ -113,9 +114,10 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
       try {
         return await ports.tool(request, s)
       } catch (error) {
-        const failure = (error ?? {}) as { code?: string; message?: string }
+        const failure = (error ?? {}) as { code?: string; message?: string; fatal?: boolean }
         // Una cartella non autorizzata non è un errore che il modello possa aggirare: l'esecuzione si ferma.
-        if (failure.code === 'folder-not-approved' || PROGRAM_ERRORS.includes(failure.code ?? '')) throw { ...failure, fatal: true }
+        // Così anche una ripresa che non corrisponde al diario (pacchetto R).
+        if (failure.fatal === true || failure.code === 'folder-not-approved' || PROGRAM_ERRORS.includes(failure.code ?? '')) throw { ...failure, fatal: true }
         if (failure.code === 'refused') {
           const write = request.name === 'write_file' && !request.server
           throw new Error(

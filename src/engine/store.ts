@@ -25,6 +25,10 @@ export interface RunRow {
   ended_at: number | null
   budget_left_ms: number | null
   recoveries: number
+  trigger_json: string | null
+  dedup_key: string | null
+  calls: number
+  cost_usd: number | null
 }
 
 export interface StoredEvent {
@@ -42,6 +46,81 @@ export interface PendingRow {
   question_json: string
   status: 'open' | 'answered' | 'cancelled' | 'expired'
   answer_json: string | null
+  automation_id: string | null
+  created_at: number
+  expires_at: number | null
+}
+
+export interface LlmRow {
+  run_id: string
+  site: string
+  request_hash: string
+  status: 'ok' | 'failed'
+  result_json: string | null
+  error_json: string | null
+  cost_usd: number | null
+}
+
+export interface LlmRecord {
+  runId: string
+  site: string
+  requestHash: string
+  status: 'ok' | 'failed'
+  result?: unknown
+  error?: unknown
+  profile: string
+  model: string
+  inputTokens?: number
+  outputTokens?: number
+  cost?: number | null
+  local: boolean
+  at: number
+}
+
+export type EffectStatus = 'intent' | 'done' | 'failed' | 'unknown' | 'skipped'
+
+export interface EffectRow {
+  run_id: string
+  site: string
+  tool: string
+  server: string | null
+  side_effect: number
+  args_hash: string | null
+  args_json: string | null
+  status: EffectStatus
+  result: string | null
+  verify_json: string | null
+  intent_at: number | null
+  done_at: number | null
+  decided_by: string | null
+}
+
+export interface AutomationRow {
+  id: string
+  name: string
+  project_id: string
+  snapshot_hash: string
+  source_path: string | null
+  trigger_kind: 'schedule' | 'file' | 'webhook' | 'email'
+  trigger_json: string
+  inputs_json: string
+  missed: 'catch-up' | 'skip'
+  concurrency: 'queue' | 'skip' | 'parallel'
+  max_parallel: number
+  ask_effects: number
+  notify_json: string
+  day_cap_usd: number | null
+  month_cap_usd: number | null
+  max_runs_day: number
+  pending_hours: number
+  enabled: number
+  state: 'ok' | 'error'
+  state_detail: string | null
+  next_due: number | null
+  last_fired: number | null
+  ledger: string | null
+  created_at: number
+  updated_at: number
 }
 
 export interface OpenOptions {
@@ -237,6 +316,391 @@ export class Store {
 
   pendingOf(id: string): PendingRow | null {
     return (this.db.prepare('SELECT * FROM pending WHERE id = ?').get(id) as PendingRow | undefined) ?? null
+  }
+
+  // ---------------------------------------------------------------------------------------------------
+  // Pacchetto R (affidabilità, docs/tappa-3.md, sezione 4). Solo funzioni del dominio: la logica sta in
+  // replay.ts, journal.ts, pending.ts, recovery.ts, spend.ts, concurrency.ts e automations.ts.
+  // ---------------------------------------------------------------------------------------------------
+
+  /** Esegue `work` in una transazione: tutto o niente. */
+  transaction<T>(work: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = work()
+      this.db.exec('COMMIT')
+      return result
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  // Chiamate ai modelli (4.1).
+
+  llmCall(runId: string, site: string): LlmRow | null {
+    return (this.db.prepare('SELECT * FROM llm_calls WHERE run_id = ? AND site = ?').get(runId, site) as LlmRow | undefined) ?? null
+  }
+
+  recordLlm(call: LlmRecord): void {
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO llm_calls (run_id, site, request_hash, status, result_json, error_json, profile, model, input_tokens, output_tokens, cost_usd, local, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        call.runId,
+        call.site,
+        call.requestHash,
+        call.status,
+        call.result === undefined ? null : JSON.stringify(call.result),
+        call.error === undefined ? null : JSON.stringify(call.error),
+        call.profile,
+        call.model,
+        call.inputTokens ?? null,
+        call.outputTokens ?? null,
+        call.cost ?? null,
+        call.local ? 1 : 0,
+        call.at,
+      )
+  }
+
+  // Spesa (4.6): per giorno locale e per automazione ('' per le esecuzioni a mano).
+
+  addSpend(day: string, automationId: string, cost: number | null): void {
+    this.db
+      .prepare(
+        'INSERT INTO spend (day, automation_id, calls, cost_usd, unpriced) VALUES (?, ?, 1, ?, ?) ON CONFLICT (day, automation_id) DO UPDATE SET calls = calls + 1, cost_usd = cost_usd + excluded.cost_usd, unpriced = unpriced + excluded.unpriced',
+      )
+      .run(day, automationId, cost ?? 0, cost === null ? 1 : 0)
+  }
+
+  /** La spesa tra due giorni compresi (AAAA-MM-GG), per un'automazione. */
+  spendBetween(automationId: string, from: string, to: string): { calls: number; cost: number; unpriced: number } {
+    const row = this.db
+      .prepare('SELECT coalesce(sum(calls), 0) AS calls, coalesce(sum(cost_usd), 0) AS cost, coalesce(sum(unpriced), 0) AS unpriced FROM spend WHERE automation_id = ? AND day BETWEEN ? AND ?')
+      .get(automationId, from, to) as { calls: number; cost: number; unpriced: number }
+    return { calls: Number(row.calls), cost: Number(row.cost), unpriced: Number(row.unpriced) }
+  }
+
+  addRunCost(runId: string, cost: number | null): void {
+    this.db.prepare('UPDATE runs SET calls = calls + 1, cost_usd = coalesce(cost_usd, 0) + ? WHERE id = ?').run(cost ?? 0, runId)
+  }
+
+  // Diario degli effetti (4.2).
+
+  effectOf(runId: string, site: string): EffectRow | null {
+    return (this.db.prepare('SELECT * FROM effects WHERE run_id = ? AND site = ?').get(runId, site) as EffectRow | undefined) ?? null
+  }
+
+  effectsOf(runId: string): EffectRow[] {
+    return this.db.prepare('SELECT * FROM effects WHERE run_id = ? ORDER BY intent_at, done_at, site').all(runId) as unknown as EffectRow[]
+  }
+
+  /** L'intento: su disco prima che l'effetto parta (synchronous=FULL). */
+  effectIntent(effect: { runId: string; site: string; tool: string; server: string | null; argsHash: string; args: unknown; verify: unknown; at: number }): void {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO effects (run_id, site, tool, server, side_effect, args_hash, args_json, status, verify_json, intent_at) VALUES (?, ?, ?, ?, 1, ?, ?, 'intent', ?, ?)",
+      )
+      .run(effect.runId, effect.site, effect.tool, effect.server, effect.argsHash, JSON.stringify(effect.args), effect.verify === null ? null : JSON.stringify(effect.verify), effect.at)
+  }
+
+  /** L'esito. Per le letture la riga nasce qui, senza intento. */
+  effectOutcome(effect: {
+    runId: string
+    site: string
+    tool: string
+    server: string | null
+    sideEffect: boolean
+    argsHash: string
+    status: 'done' | 'failed'
+    result: string
+    decidedBy?: string
+    at: number
+  }): void {
+    this.db
+      .prepare(
+        'INSERT INTO effects (run_id, site, tool, server, side_effect, args_hash, status, result, done_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (run_id, site) DO UPDATE SET status = excluded.status, result = excluded.result, done_at = excluded.done_at, decided_by = excluded.decided_by',
+      )
+      .run(effect.runId, effect.site, effect.tool, effect.server, effect.sideEffect ? 1 : 0, effect.argsHash, effect.status, effect.result, effect.at, effect.decidedBy ?? null)
+  }
+
+  /** Una decisione presa alla ripresa: verificato, sconosciuto, o deciso dalla persona. */
+  effectDecide(runId: string, site: string, status: 'done' | 'unknown' | 'skipped', decidedBy: string, at: number, result?: string): void {
+    this.db
+      .prepare('UPDATE effects SET status = ?, decided_by = ?, done_at = ?, result = coalesce(?, result) WHERE run_id = ? AND site = ?')
+      .run(status, decidedBy, at, result ?? null, runId, site)
+  }
+
+  deleteEffect(runId: string, site: string): void {
+    this.db.prepare('DELETE FROM effects WHERE run_id = ? AND site = ?').run(runId, site)
+  }
+
+  /** Copia diario e chiamate di un'esecuzione interrotta in quella che la riprende (decisione 11.5). */
+  adoptJournal(fromRunId: string, toRunId: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO llm_calls SELECT ?, site, request_hash, status, result_json, error_json, profile, model, input_tokens, output_tokens, cost_usd, local, at FROM llm_calls WHERE run_id = ?').run(toRunId, fromRunId)
+    this.db
+      .prepare('INSERT OR IGNORE INTO effects SELECT ?, site, tool, server, side_effect, args_hash, args_json, status, result, verify_json, intent_at, done_at, decided_by FROM effects WHERE run_id = ?')
+      .run(toRunId, fromRunId)
+  }
+
+  // Domande persistenti (4.5).
+
+  pendingAt(runId: string, site: string, kind: PendingKind): PendingRow | null {
+    return (this.db.prepare('SELECT * FROM pending WHERE run_id = ? AND site = ? AND kind = ?').get(runId, site, kind) as PendingRow | undefined) ?? null
+  }
+
+  /** Una domanda nuova, se in quel punto non ce n'è già una (che si restituisce). */
+  askOnce(ask: { id: string; runId: string; site: string; kind: PendingKind; question: unknown; at: number; automationId?: string | null; expiresAt?: number | null }): PendingRow {
+    this.db
+      .prepare(
+        "INSERT OR IGNORE INTO pending (id, run_id, automation_id, site, kind, question_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)",
+      )
+      .run(ask.id, ask.runId, ask.automationId ?? null, ask.site, ask.kind, JSON.stringify(ask.question), ask.at, ask.expiresAt ?? null)
+    return this.pendingAt(ask.runId, ask.site, ask.kind)!
+  }
+
+  /** Le domande aperte, dalla più vecchia. */
+  openPendings(): PendingRow[] {
+    return this.db.prepare("SELECT * FROM pending WHERE status = 'open' ORDER BY created_at, id").all() as unknown as PendingRow[]
+  }
+
+  /** Le domande aperte scadute diventano `expired`; restituisce quelle cambiate. */
+  expirePending(at: number): PendingRow[] {
+    const rows = this.db.prepare("SELECT * FROM pending WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= ?").all(at) as unknown as PendingRow[]
+    this.db.prepare("UPDATE pending SET status = 'expired', answered_at = ? WHERE status = 'open' AND expires_at IS NOT NULL AND expires_at <= ?").run(at, at)
+    return rows
+  }
+
+  /** Vero se la risposta è stata registrata (la domanda era aperta). */
+  answerOpen(id: string, answer: unknown, via: 'window' | 'native' | 'tray', at: number): boolean {
+    const result = this.db
+      .prepare("UPDATE pending SET status = 'answered', answer_json = ?, answered_via = ?, answered_at = ? WHERE id = ? AND status = 'open'")
+      .run(JSON.stringify(answer), via, at, id)
+    return Number(result.changes) > 0
+  }
+
+  // Esecuzioni delle automazioni (4.3, 4.6).
+
+  /** Una nuova esecuzione di un'automazione. false se la chiave dell'innesco è già stata vista. */
+  insertAutomationRun(run: {
+    id: string
+    automationId: string
+    snapshotHash: string
+    projectName: string
+    trigger: unknown
+    dedupKey: string | null
+    status: 'queued' | 'skipped' | 'refused'
+    detail?: string
+    at: number
+  }): boolean {
+    const result = this.db
+      .prepare(
+        "INSERT OR IGNORE INTO runs (id, kind, automation_id, snapshot_hash, project_name, trigger_json, dedup_key, status, detail, queued_at, ended_at) VALUES (?, 'automation', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        run.id,
+        run.automationId,
+        run.snapshotHash,
+        run.projectName,
+        JSON.stringify(run.trigger ?? null),
+        run.dedupKey,
+        run.status,
+        run.detail ?? null,
+        run.at,
+        run.status === 'queued' ? null : run.at,
+      )
+    return Number(result.changes) > 0
+  }
+
+  runStarted(id: string, budgetMs: number | null, at: number): void {
+    this.db.prepare("UPDATE runs SET status = 'running', started_at = coalesce(started_at, ?), budget_left_ms = coalesce(budget_left_ms, ?) WHERE id = ?").run(at, budgetMs, id)
+  }
+
+  setRunStatus(id: string, status: RunStatus, detail: string | null, at: number | null): void {
+    this.db.prepare('UPDATE runs SET status = ?, detail = ?, ended_at = ? WHERE id = ?').run(status, detail, at, id)
+  }
+
+  setBudget(id: string, leftMs: number): void {
+    this.db.prepare('UPDATE runs SET budget_left_ms = ? WHERE id = ?').run(Math.max(0, Math.round(leftMs)), id)
+  }
+
+  /** Una ripresa in più; restituisce il nuovo conteggio. */
+  addRecovery(id: string): number {
+    this.db.prepare('UPDATE runs SET recoveries = recoveries + 1 WHERE id = ?').run(id)
+    return this.runOf(id)?.recoveries ?? 0
+  }
+
+  /** Le esecuzioni che all'avvio non sono finite: da riprendere o da segnare. */
+  unfinishedRuns(): RunRow[] {
+    return this.db
+      .prepare("SELECT * FROM runs WHERE status IN ('running', 'waiting', 'queued') OR (kind = 'automation' AND status = 'interrupted') ORDER BY queued_at, rowid")
+      .all() as unknown as RunRow[]
+  }
+
+  runsWith(automationId: string, statuses: RunStatus[]): RunRow[] {
+    const marks = statuses.map(() => '?').join(', ')
+    return this.db.prepare(`SELECT * FROM runs WHERE automation_id = ? AND status IN (${marks}) ORDER BY queued_at, rowid`).all(automationId, ...statuses) as unknown as RunRow[]
+  }
+
+  /** Quante esecuzioni (non saltate né rifiutate) un'automazione ha avuto da un certo momento. */
+  runsSince(automationId: string, since: number): number {
+    const row = this.db
+      .prepare("SELECT count(*) AS n FROM runs WHERE automation_id = ? AND queued_at >= ? AND status NOT IN ('skipped', 'refused')")
+      .get(automationId, since) as { n: number }
+    return Number(row.n)
+  }
+
+  maxSeq(runId: string): number {
+    const row = this.db.prepare('SELECT max(seq) AS n FROM events WHERE run_id = ?').get(runId) as { n: number | null }
+    return row.n === null ? -1 : Number(row.n)
+  }
+
+  /** La cronologia, dalla più recente, a pagine. */
+  queryRuns(filter: { automationId?: string; status?: string; from?: number; to?: number; text?: string }, before: { at: number; id: string } | null, limit: number): RunRow[] {
+    const where: string[] = []
+    const args: (string | number)[] = []
+    if (filter.automationId) (where.push('automation_id = ?'), args.push(filter.automationId))
+    if (filter.status) (where.push('status = ?'), args.push(filter.status))
+    if (filter.from !== undefined) (where.push('queued_at >= ?'), args.push(filter.from))
+    if (filter.to !== undefined) (where.push('queued_at <= ?'), args.push(filter.to))
+    if (filter.text) (where.push("(project_name LIKE ? ESCAPE '\\' OR coalesce(detail, '') LIKE ? ESCAPE '\\')"), args.push(...Array(2).fill(`%${filter.text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)))
+    if (before) (where.push('(queued_at < ? OR (queued_at = ? AND id < ?))'), args.push(before.at, before.at, before.id))
+    const sql = `SELECT * FROM runs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY queued_at DESC, id DESC LIMIT ?`
+    return this.db.prepare(sql).all(...args, limit) as unknown as RunRow[]
+  }
+
+  // Automazioni.
+
+  saveAutomation(a: AutomationRow): void {
+    this.db
+      .prepare(
+        `INSERT INTO automations (id, name, project_id, snapshot_hash, source_path, trigger_kind, trigger_json, inputs_json, missed, concurrency, max_parallel, ask_effects, notify_json, day_cap_usd, month_cap_usd, max_runs_day, pending_hours, enabled, state, state_detail, ledger, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', NULL, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, project_id = excluded.project_id, snapshot_hash = excluded.snapshot_hash, source_path = excluded.source_path,
+           trigger_kind = excluded.trigger_kind, trigger_json = excluded.trigger_json, inputs_json = excluded.inputs_json, missed = excluded.missed, concurrency = excluded.concurrency,
+           max_parallel = excluded.max_parallel, ask_effects = excluded.ask_effects, notify_json = excluded.notify_json, day_cap_usd = excluded.day_cap_usd, month_cap_usd = excluded.month_cap_usd,
+           max_runs_day = excluded.max_runs_day, pending_hours = excluded.pending_hours, enabled = excluded.enabled, state = 'ok', state_detail = NULL, ledger = excluded.ledger, updated_at = excluded.updated_at`,
+      )
+      .run(
+        a.id,
+        a.name,
+        a.project_id,
+        a.snapshot_hash,
+        a.source_path,
+        a.trigger_kind,
+        a.trigger_json,
+        a.inputs_json,
+        a.missed,
+        a.concurrency,
+        a.max_parallel,
+        a.ask_effects,
+        a.notify_json,
+        a.day_cap_usd,
+        a.month_cap_usd,
+        a.max_runs_day,
+        a.pending_hours,
+        a.enabled,
+        a.ledger,
+        a.created_at,
+        a.updated_at,
+      )
+  }
+
+  automationOf(id: string): AutomationRow | null {
+    return (this.db.prepare('SELECT * FROM automations WHERE id = ?').get(id) as AutomationRow | undefined) ?? null
+  }
+
+  automations(): AutomationRow[] {
+    return this.db.prepare('SELECT * FROM automations ORDER BY name, id').all() as unknown as AutomationRow[]
+  }
+
+  removeAutomation(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM automations WHERE id = ?').run(id).changes) > 0
+  }
+
+  setAutomationEnabled(id: string, enabled: boolean, at: number): boolean {
+    // Riattivarla toglie anche l'errore: la persona ha visto e deciso.
+    const result = this.db.prepare("UPDATE automations SET enabled = ?, state = CASE WHEN ? = 1 THEN 'ok' ELSE state END, state_detail = CASE WHEN ? = 1 THEN NULL ELSE state_detail END, updated_at = ? WHERE id = ?").run(enabled ? 1 : 0, enabled ? 1 : 0, enabled ? 1 : 0, at, id)
+    return Number(result.changes) > 0
+  }
+
+  setAutomationState(id: string, state: 'ok' | 'error', detail: string | null, at: number): void {
+    this.db.prepare('UPDATE automations SET state = ?, state_detail = ?, updated_at = ? WHERE id = ?').run(state, detail, at, id)
+  }
+
+  markFired(id: string, at: number): void {
+    this.db.prepare('UPDATE automations SET last_fired = ? WHERE id = ?').run(at, id)
+  }
+
+  /** Le esecuzioni di automazioni in fila, dalla più vecchia. */
+  queuedRuns(): RunRow[] {
+    return this.db.prepare("SELECT * FROM runs WHERE kind = 'automation' AND status = 'queued' ORDER BY queued_at, rowid").all() as unknown as RunRow[]
+  }
+
+  // Stato degli inneschi.
+
+  triggerState(automationId: string): unknown {
+    const row = this.db.prepare('SELECT json FROM trigger_state WHERE automation_id = ?').get(automationId) as { json: string } | undefined
+    return row ? (JSON.parse(row.json) as unknown) : null
+  }
+
+  setTriggerState(automationId: string, value: unknown): void {
+    this.db
+      .prepare('INSERT INTO trigger_state (automation_id, json) VALUES (?, ?) ON CONFLICT (automation_id) DO UPDATE SET json = excluded.json')
+      .run(automationId, JSON.stringify(value ?? null))
+  }
+
+  /** Registra la chiave; vero se era già stata vista. */
+  seen(automationId: string, key: string, at: number): boolean {
+    return Number(this.db.prepare('INSERT OR IGNORE INTO trigger_seen (automation_id, key, at) VALUES (?, ?, ?)').run(automationId, key, at).changes) === 0
+  }
+
+  // Meta: pausa globale, avvisi già dati, ultima manutenzione.
+
+  meta(key: string): string | null {
+    return (this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string | null } | undefined)?.value ?? null
+  }
+
+  setMeta(key: string, value: string | null): void {
+    if (value === null) this.db.prepare('DELETE FROM meta WHERE key = ?').run(key)
+    else this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value)
+  }
+
+  // Conservazione (3.4).
+
+  /** La dimensione dell'archivio, in byte (senza il WAL). */
+  sizeBytes(): number {
+    const pages = (this.db.prepare('PRAGMA page_count').get() as { page_count: number }).page_count
+    const size = (this.db.prepare('PRAGMA page_size').get() as { page_size: number }).page_size
+    return Number(pages) * Number(size)
+  }
+
+  /**
+   * Cancella le esecuzioni finite più vecchie di `before` (al massimo `limit`, dalla più vecchia), con eventi,
+   * chiamate, effetti e domande. Mai quelle in attesa, interrotte, o con effetti sconosciuti.
+   */
+  pruneRuns(before: number, limit = -1): number {
+    const result = this.db
+      .prepare(
+        `DELETE FROM runs WHERE id IN (
+           SELECT id FROM runs WHERE status IN ('done', 'error', 'stopped', 'skipped', 'refused') AND coalesce(ended_at, queued_at) < ?
+             AND NOT EXISTS (SELECT 1 FROM effects WHERE effects.run_id = runs.id AND effects.status IN ('unknown', 'intent'))
+             AND NOT EXISTS (SELECT 1 FROM pending WHERE pending.run_id = runs.id AND pending.status = 'open')
+           ORDER BY coalesce(ended_at, queued_at), rowid LIMIT ?)`,
+      )
+      .run(before, limit)
+    return Number(result.changes)
+  }
+
+  /** Le copie dei progetti che nessuna esecuzione né automazione usa più, e le chiavi viste prima di `before`. */
+  pruneLeftovers(seenBefore: number): void {
+    this.db.prepare('DELETE FROM snapshots WHERE hash NOT IN (SELECT snapshot_hash FROM runs WHERE snapshot_hash IS NOT NULL) AND hash NOT IN (SELECT snapshot_hash FROM automations)').run()
+    this.db.prepare('DELETE FROM trigger_seen WHERE at < ?').run(seenBefore)
+  }
+
+  vacuum(): void {
+    this.db.exec('PRAGMA incremental_vacuum')
   }
 
   /** La copia del giorno (3.5): si tiene anche quella del giorno prima. */
