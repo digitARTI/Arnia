@@ -63,6 +63,7 @@ import { chatDialog, runDialog } from './dialogs/RunDialogs'
 import { powersDialog } from './dialogs/PowersDialog'
 import { helpDialog } from './dialogs/HelpDialog'
 import { settingsDialog } from './dialogs/SettingsDialog'
+import { useEditorAutomations } from './automations/useEditorAutomations'
 import { captureDialog, paletteDialog, shortcutsDialog } from './dialogs/CommandDialogs'
 import { describeDialog, limitsDialog, recentDialog, templateDialog, variablesDialog, type DescribeWith } from './dialogs/ProjectDialogs'
 import { addDialog, gotoDialog, linkDialog, renameDialog } from './dialogs/ModuleDialogs'
@@ -925,7 +926,20 @@ export function App(props: {
     else announce(t('announce.noSelection'), false)
   }
 
+  // Le prove dell'editor danno servizi finti senza automazioni: qui si controlla che ci siano davvero.
+  const automationServices = typeof services?.automations?.onPendingCount === 'function' ? services.automations : undefined
+  const automationCommands = useEditorAutomations({
+    automations: automationServices,
+    t,
+    lang,
+    settings,
+    project,
+    path: file.path,
+    announce,
+    approvalsKeys: shortcutText('approvals', lang, isMac, settings.shortcuts),
+  })
   const actions: Record<CommandId, () => void> = {
+    ...automationCommands.actions,
     new: () => void doNew(),
     describe: () => void openDescribe(),
     template: () => setDialog('template'),
@@ -1079,6 +1093,7 @@ export function App(props: {
     if (mcpStep) {
       return serversFlow(mcpStep, { t, common, services, projectId: project.id, mcpServers, setMcpStep, putServer, saveServer, removeServer, testServer, announce })
     }
+    if (automationCommands.form) return automationCommands.form
     if (!dialog) return null
     if (dialog === 'palette') return paletteDialog({ t, lang, common, overrides, close, actions })
     if (dialog === 'chat') return chatDialog({ t, project, chatLines, running, setChatLines, doRun, doStop, newChat, announce, close })
@@ -1096,7 +1111,17 @@ export function App(props: {
       return shortcutsDialog({ t, lang, common, overrides, close, changeSettings, announce, setCapture, setDialog })
     }
     if (dialog === 'capture' && capture) return captureDialog({ t, lang, capture, overrides, changeSettings, announce, setDialog })
-    if (dialog === 'settings') return settingsDialog({ t, settings, systemLang: props.lang, close, changeSettings, announce })
+    if (dialog === 'settings') {
+      return settingsDialog({
+        t,
+        settings,
+        systemLang: props.lang,
+        close,
+        changeSettings,
+        announce,
+        automations: automationServices ? { services: automationServices } : undefined,
+      })
+    }
     if (dialog === 'recent') return recentDialog({ t, common, recentList, close, openRecent })
     if (dialog === 'template') return templateDialog({ t, lang, common, close, doTemplate })
     if (dialog === 'add') return addDialog({ t, lang, common, close, add })
