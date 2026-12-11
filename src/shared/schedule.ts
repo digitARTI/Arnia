@@ -260,8 +260,14 @@ export function describeInstant(utc: number, timeZone: string, lang: Lang, nowUt
   const weekday = new Intl.DateTimeFormat(LOCALE[lang], { weekday: 'long', timeZone }).format(utc)
   const month = new Intl.DateTimeFormat(LOCALE[lang], { month: 'long', timeZone }).format(utc)
   const year = w.y === wallOf(nowUtc, timeZone).y ? '' : ` ${w.y}`
+  return `${weekday} ${w.d} ${month}${year} ${atInstant(utc, timeZone, lang)}`
+}
+
+/** Solo l'ora di un istante, con la preposizione: "alle 8:30", "at 8:30". */
+export function atInstant(utc: number, timeZone: string, lang: Lang): string {
+  const w = wallOf(utc, timeZone)
   const time = `${String(w.h).padStart(2, '0')}:${String(w.mi).padStart(2, '0')}`
-  return `${weekday} ${w.d} ${month}${year} ${lang === 'it' ? atTime(time, lang) : `at ${clock(time)}`}`
+  return lang === 'it' ? atTime(time, lang) : `at ${clock(time)}`
 }
 
 /** Il riepilogo sotto il modulo: la regola, la prossima esecuzione e, per le ore reali, l'avvertenza. */
