@@ -7,7 +7,30 @@ import { parseUiStart, type FromEngine } from '../../shared/protocol'
 import type { ServerTool } from '../../shared/engine'
 import type { Broker, Sender } from '../broker'
 import type { ToolGate } from '../gate'
+import type { EngineNotice } from '../notify'
 import type { ToolHandlers } from './tools'
+
+/**
+ * Ciò che il motore dice al sistema (pacchetto Y): notifiche, numero di domande in coda, automazioni cambiate,
+ * motore che non si riavvia più. Lo collega index.ts all'icona e alle notifiche; finché non c'è, non fa nulla.
+ */
+export interface EngineNotices {
+  notify(notice: EngineNotice): void
+  pendingChanged(count: number): void
+  automationsChanged(): void
+  gaveUp(): void
+}
+
+const engineNotices: EngineNotices = { notify: () => {}, pendingChanged: () => {}, automationsChanged: () => {}, gaveUp: () => {} }
+
+export function setEngineNotices(next: Partial<EngineNotices>): void {
+  Object.assign(engineNotices, next)
+}
+
+/** Il motore si è fermato troppe volte (engine-host.ts, onGiveUp): lo si dice alla persona. */
+export function engineGaveUp(): void {
+  engineNotices.gaveUp()
+}
 
 export interface RunHandlerDeps {
   tools: Pick<ToolHandlers, 'run:begin' | 'tool:run' | 'mcp:discover'>
@@ -164,11 +187,15 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return gate.end(message.runId)
         case 'log':
           return void (message.level === 'info' ? console.log : console.error)(`[arnia] motore: ${message.text}`)
-        case 'notify':
+        case 'notify': {
+          // Il corpo del motore passa, ma notify.ts mostra solo il nome dell'automazione e che cosa è successo.
+          const { kind, automationId, runId, title, body } = message
+          return engineNotices.notify({ kind, title, body, ...(automationId ? { automationId } : {}), ...(runId ? { runId } : {}) })
+        }
         case 'pending.changed':
+          return engineNotices.pendingChanged(message.count)
         case 'automations.changed':
-          // Notifiche e coda delle approvazioni: pacchetti Y e R.
-          return
+          return engineNotices.automationsChanged()
       }
     },
   }
