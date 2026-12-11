@@ -13,6 +13,7 @@
 // 7. Al massimo 30 file al minuto: gli altri aspettano in fila, e nessuno si perde.
 //
 // Il contenuto del file è un dato non fidato: arriva nell'involucro `<file>` di `wrapUntrusted` (docs/tappa-3-S.md).
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, lstatSync, watch, type FSWatcher, type Stats } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
@@ -88,6 +89,28 @@ export function ignoredName(name: string): boolean {
   return name.startsWith('.') || name.startsWith('~$') || SYSTEM.has(lower) || TEMPORARY.has(extname(lower))
 }
 
+/**
+ * Gli attributi "nascosto" e "di sistema" di Windows nell'uscita di `attrib <percorso>`: le lettere stanno prima del
+ * percorso (per esempio `A  SH        C:\\Dati\\x.txt`). Senza percorso riconoscibile (un errore), non nascosto.
+ */
+export function attribHidden(output: string, path: string): boolean {
+  for (const line of output.split(/\r?\n/)) {
+    const at = line.toLowerCase().indexOf(path.toLowerCase())
+    if (at <= 0) continue
+    // Prima del percorso solo lettere di attributi e spazi: un messaggio d'errore ("File non trovato - …") non vale.
+    const flags = line.slice(0, at).toUpperCase()
+    return /^[ARSHIOXVPULB ]+$/.test(flags) && /[HS]/.test(flags)
+  }
+  return false
+}
+/** Su Windows: vero se il file o la cartella ha l'attributo nascosto o di sistema. Altrove sempre falso. */
+export function windowsHidden(path: string): Promise<boolean> {
+  if (process.platform !== 'win32') return Promise.resolve(false)
+  return new Promise((done) => {
+    execFile('attrib', [path], { windowsHide: true, timeout: 10_000 }, (error, stdout) => done(!error && attribHidden(String(stdout), path)))
+  })
+}
+
 /** Un percorso relativo da ignorare: basta una parte nascosta (".git/config"). */
 const ignoredPath = (rel: string) => rel.split(sep).some((part, i, all) => (i === all.length - 1 ? ignoredName(part) : part.startsWith('.')))
 
@@ -118,6 +141,11 @@ export interface FileOptions {
   ownWrite?: (path: string, sha256: string) => boolean
   /** Solo per le prove: al posto di `fs.watch`. */
   watch?: typeof watch
+  /**
+   * Vero se un file o una cartella è nascosto o di sistema per Windows (attributi, non il punto iniziale). Quello vero
+   * (`windowsHidden`) chiede ad `attrib`, una volta per file candidato; finto nelle prove.
+   */
+  hidden?: (path: string) => Promise<boolean>
 }
 
 export interface FileTrigger extends Trigger {
@@ -492,11 +520,33 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
     schedule(w, SAMPLE_MS)
   }
 
-  /** Il file è fermo: impronta, scritture proprie, poi in fila. */
+  /** Nascosto o di sistema per Windows: il file, o una delle sue cartelle dentro quella osservata. */
+  const hiddenDirs = new Map<string, Promise<boolean>>()
+  const isHidden = async (folder: string, rel: string): Promise<boolean> => {
+    const check = options.hidden ?? windowsHidden
+    const parts = rel.split(sep)
+    for (let i = 1; i < parts.length; i++) {
+      const dir = join(folder, ...parts.slice(0, i))
+      if (!hiddenDirs.has(dir)) hiddenDirs.set(dir, check(dir).catch(() => false))
+      if (await hiddenDirs.get(dir)) return true
+    }
+    return check(join(folder, rel)).catch(() => false)
+  }
+
+  /** Il file è fermo: attributi di Windows, impronta, scritture proprie, poi in fila. */
   async function settled(w: Watched, sig: Sig): Promise<void> {
     const gen = generation
     const folder = config!.folder
     const path = join(folder, w.rel)
+    // Nascosto o di sistema senza il punto iniziale (Windows): si ignora come un nome nascosto, ma entra nell'elenco
+    // di base, così non si controlla di nuovo finché non cambia.
+    if (await isHidden(folder, w.rel)) {
+      if (gen !== generation || !ctx) return
+      w.busy = false
+      drop(w)
+      return remember(w.rel, sig)
+    }
+    if (gen !== generation || !ctx || !config || !state) return
     let hash: string | null = null
     try {
       if (sig[0] <= HASH_MAX) hash = await hashFile(path)
@@ -664,7 +714,11 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
       ctx = null
       await Promise.allSettled([...inflight])
     },
-    rescan: () => keep(reconcile('', 'resume')),
+    rescan: () => {
+      // Al risveglio gli attributi delle cartelle si rileggono.
+      hiddenDirs.clear()
+      return keep(reconcile('', 'resume'))
+    },
     tracking: () => [...watched.keys()],
     async settle() {
       while (inflight.size > 0) await Promise.allSettled([...inflight])

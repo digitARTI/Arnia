@@ -9,6 +9,7 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TRIGGER_FACTORIES } from '../src/engine/triggers'
 import {
+  attribHidden,
   createFileTrigger,
   factory,
   ignoredName,
@@ -16,6 +17,7 @@ import {
   type FileConfig,
   type FileNote,
   type FileTrigger,
+  windowsHidden,
 } from '../src/engine/triggers/file'
 import type { AutomationDef, Clock, TriggerContext, TriggerPayload } from '../src/engine/triggers/types'
 import { cycleRisk } from '../src/shared/cycle'
@@ -677,5 +679,36 @@ describe('innesco su cartella: le rifiniture del motore (voci 5 e 6)', () => {
     expect(h.fired).toHaveLength(0)
     expect(store.state).toEqual({ v: 2, scope: JSON.stringify({ folder: dir, recursive: true }) })
     expect([...store.entries!.keys()]).toEqual(['a.txt'])
+  })
+})
+
+describe('innesco su cartella: i file nascosti di Windows (voce 7)', () => {
+  it('legge gli attributi nell’uscita di attrib: nascosto o di sistema sì, un messaggio d’errore no', () => {
+    const path = 'C:\\Dati\\In arrivo\\nota.txt'
+    expect(attribHidden(`A    SH       ${path}\r\n`, path)).toBe(true)
+    expect(attribHidden(`A     H       ${path}\r\n`, path)).toBe(true)
+    expect(attribHidden(`     S        ${path}\r\n`, path)).toBe(true)
+    expect(attribHidden(`A            ${path}\r\n`, path)).toBe(false)
+    expect(attribHidden(`A    R        ${path.toLowerCase()}\r\n`, path)).toBe(false)
+    expect(attribHidden(`File non trovato - ${path}\r\n`, path)).toBe(false)
+    expect(attribHidden('', path)).toBe(false)
+  })
+
+  it('un file nascosto per attributo (o dentro una cartella nascosta) non parte; gli altri sì', async () => {
+    const dir = folder()
+    mkdirSync(join(dir, 'Sistema'))
+    const hidden = async (path: string) => basename(path) === 'segreto.txt' || basename(path) === 'Sistema'
+    const { h, trigger } = await started(automation(config(dir)), { hidden })
+    writeFileSync(join(dir, 'segreto.txt'), 'nascosto senza punto')
+    writeFileSync(join(dir, 'Sistema', 'dentro.txt'), 'in una cartella nascosta')
+    writeFileSync(join(dir, 'visibile.txt'), 'normale')
+    await until(() => trigger.tracking().length >= 3)
+    await pass(h, trigger, 4000)
+    expect(h.fired.map((f) => f.payload.fields.nome)).toEqual(['visibile.txt'])
+  })
+
+  it('fuori da Windows non chiede niente al sistema', async () => {
+    if (process.platform === 'win32') return
+    expect(await windowsHidden('/qualsiasi')).toBe(false)
   })
 })
