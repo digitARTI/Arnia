@@ -65,7 +65,22 @@ export function followRun(view: EventView) {
     },
   }
 
-  const handle = (event: RunEvent): void => {
+  /** Un evento rigiocato dal registro dopo una ripresa (`replayed: true`): niente è stato rifatto. */
+  const replayedNote = t('steps.replayed')
+
+  const handle = (raw: RunEvent): void => {
+    // `recovered` è un evento del motore (pacchetto R) che non sta in RunEvent: una ripresa dopo un arresto.
+    const loose = raw as unknown as { type: string; kept?: unknown; replayed?: unknown }
+    if (loose.type === 'recovered') {
+      const kept = Array.isArray(loose.kept) ? loose.kept.filter((id): id is string => typeof id === 'string') : []
+      const names = kept.map((id) => moduleOf(id)?.name ?? id).join(', ')
+      const said = t('auto.detail.recovered', { name: names || project.name })
+      setSteps((list) => [...list, { name: t('resume.title'), state: 'note', received: [], produced: '', note: said }])
+      announce(said)
+      return
+    }
+    const replayed = loose.replayed === true
+    const event = raw
     // Il disegno segue solo i moduli di questo progetto, non quelli di un progetto incluso.
     if (!(event as { via?: string }).via) {
       if (event.type === 'module-start') signal({ type: 'module', id: event.moduleId })
@@ -108,6 +123,7 @@ export function followRun(view: EventView) {
               event.edited ? t('steps.edited') : '',
               event.knowledge ? knowledgeText(event.knowledge, '', t) : '',
               event.usage && event.usage.calls > 0 ? spentText(event.usage, t, lang) : '',
+              replayed ? replayedNote : '',
             ]
               .filter(Boolean)
               .join(' ') || undefined,
@@ -140,6 +156,7 @@ export function followRun(view: EventView) {
     } else if (event.type === 'skipped') {
       setSteps((list) => [...list, { name: fullName(event), state: 'skipped', received: [], produced: '', note: t('steps.skipped') }])
     } else if (event.type === 'tool-start') {
+      if (replayed) return void setResult('')
       const name = fullName(event)
       const arg = (key: string) => (typeof event.args[key] === 'string' ? clip(event.args[key], 120) : '')
       if (event.server) announce(t('tool.mcp', { name, tool: event.name, server: event.server }))
@@ -153,7 +170,12 @@ export function followRun(view: EventView) {
       const args = Object.entries(event.args)
         .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
         .join(', ')
-      setSteps((list) => [...list, { name: t('tool.step', { name, tool }), state: event.ok ? 'done' : 'failed', received: [args], produced: event.result }])
+      setSteps((list) => [
+        ...list,
+        { name: t('tool.step', { name, tool }), state: event.ok ? 'done' : 'failed', received: [args], produced: event.result, ...(replayed ? { note: replayedNote } : {}) },
+      ])
+      // Uno strumento rigiocato non è stato rifatto: non si annuncia di nuovo.
+      if (replayed) return
       const write = event.name === 'write_file' && !event.server
       const owner = moduleOf(event.moduleId)?.name ?? event.moduleId
       if (event.ok && write) announce(t('approve.written', { name: owner, path: typeof event.args.path === 'string' ? event.args.path : '' }))

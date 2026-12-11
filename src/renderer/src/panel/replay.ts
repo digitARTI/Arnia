@@ -54,13 +54,6 @@ export function replayEvents(events: Record<string, unknown>[], project: Project
   for (const raw of events) {
     const { seq: _seq, at: _at, ...event } = raw
     if (typeof event.type !== 'string') continue
-    if (event.type === 'recovered') {
-      // Ripresa dopo un arresto (pacchetto R): i moduli tenuti non si rifanno.
-      const kept = Array.isArray(event.kept) ? event.kept.filter((id): id is string => typeof id === 'string') : []
-      const names = kept.map((id) => project.modules.find((m) => m.id === id)?.name ?? id).join(', ')
-      steps = [...steps, { name: t('resume.title'), state: 'note', received: [], produced: '', note: t('auto.detail.recovered', { name: names || project.name }) }]
-      continue
-    }
     try {
       follow.handle(event as unknown as RunEvent)
     } catch {
