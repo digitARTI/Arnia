@@ -121,3 +121,12 @@ describe('l’orario nella cronologia (voce 16)', () => {
     r.engine.shutdown()
   })
 })
+
+describe('il modulo di un punto (replayed)', () => {
+  it('il modulo del progetto, anche per i punti dei progetti inclusi e dei cicli', async () => {
+    const { moduleOfSite } = await import('../src/engine/engine')
+    expect(moduleOfSite('agente#3')).toBe('agente')
+    expect(moduleOfSite('ciclo[2]/agente#3')).toBe('ciclo')
+    expect(moduleOfSite('sotto/interno[1]/modello#1')).toBe('sotto')
+  })
+})

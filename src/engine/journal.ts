@@ -73,6 +73,8 @@ export interface JournalDeps {
    * 'done' se l'effetto risulta avvenuto. Senza, l'effetto resta da chiedere.
    */
   check?(verify: Verify, signal: AbortSignal): Promise<'done' | 'unknown'>
+  /** Dice quando un esito viene dal registro (azione non rifatta) e quando un'azione con effetti si fa davvero. */
+  onSource?(site: string, from: 'record' | 'live'): void
 }
 
 /** Il Message-ID registrato per la bozza a questo punto dell'esecuzione, se c'è. */
@@ -111,6 +113,7 @@ export function journalTool(deps: JournalDeps, tool: RunPorts['tool']): RunPorts
       if (recorded.args_hash !== null && recorded.args_hash !== hash) {
         throw { code: 'replay-diverged', message: `The action at ${site} is not the one recorded.`, fatal: true }
       }
+      if (recorded.status === 'done' || recorded.status === 'failed' || recorded.status === 'skipped') deps.onSource?.(site, 'record')
       if (recorded.status === 'done') return recorded.result ?? ''
       if (recorded.status === 'failed') throw JSON.parse(recorded.result ?? '{}') as unknown
       if (recorded.status === 'skipped') throw { code: 'skipped', message: 'This action was not done.' }
@@ -120,11 +123,13 @@ export function journalTool(deps: JournalDeps, tool: RunPorts['tool']): RunPorts
       const verify = recorded.verify_json ? (JSON.parse(recorded.verify_json) as Verify) : null
       if (verify?.kind === 'draft' && deps.check && (await deps.check(verify, signal).catch(() => 'unknown' as const)) === 'done') {
         store.effectDecide(runId, site, 'done', 'verify', deps.now(), DONE_BY_CHECK)
+        deps.onSource?.(site, 'record')
         return DONE_BY_CHECK
       }
       const answer = await deps.askUnknown({ ...recorded, status: 'unknown' }, signal)
       if (answer === 'done') {
         store.effectDecide(runId, site, 'done', 'person', deps.now(), DONE_BY_PERSON)
+        deps.onSource?.(site, 'record')
         return DONE_BY_PERSON
       }
       if (answer !== 'redo') {
@@ -135,6 +140,7 @@ export function journalTool(deps: JournalDeps, tool: RunPorts['tool']): RunPorts
       store.deleteEffect(runId, site)
     }
 
+    if (side) deps.onSource?.(site, 'live')
     const row = { runId, site, tool: request.name, server: request.server ?? null, sideEffect: side, argsHash: hash }
     if (side) store.effectIntent({ ...row, args: request.args, verify: verifyOf(request), at: deps.now() })
     let result: string

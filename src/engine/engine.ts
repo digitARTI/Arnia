@@ -130,6 +130,11 @@ function withNotice(messages: ChatMessage[], notice: string): ChatMessage[] {
   return [{ role: 'system', content: notice }, ...messages]
 }
 
+/** Il modulo del progetto a cui appartiene un punto: «ciclo[2]/agente#3» → «ciclo», «agente#3» → «agente». */
+export function moduleOfSite(site: string): string {
+  return site.split('/')[0].replace(/#.*$/, '').replace(/\[.*\]$/, '')
+}
+
 const realClock: Clock = {
   now: () => Date.now(),
   setTimeout: (callback, ms) => setTimeout(callback, ms),
@@ -643,8 +648,24 @@ export class Engine {
   ): RunPorts {
     const store = this.store!
     const notice = untrustedNotice(this.lang)
+    // Per ogni modulo del progetto: quante risposte e quanti esiti del suo passo vengono dal registro, e quante azioni
+    // con effetti si sono fatte davvero. Un passo con qualcosa dal registro e nessuna azione rifatta (una ripresa dopo
+    // un arresto) esce con `replayed: true`. Una chiamata nuova al modello non è un'azione: non toglie il segno.
+    const sources = new Map<string, { record: number; live: number }>()
+    const onSource = (site: string, from: 'record' | 'live') => {
+      const moduleId = moduleOfSite(site)
+      const count = sources.get(moduleId) ?? { record: 0, live: 0 }
+      count[from]++
+      sources.set(moduleId, count)
+    }
     const base: RunPorts = {
-      emit: (event) => this.emit(runId, run, event),
+      emit: (event) => {
+        if (event.type !== 'step') return this.emit(runId, run, event)
+        const count = sources.get(event.moduleId)
+        // Il passo di un modulo interno (via) non chiude il conto del modulo esterno che lo contiene.
+        if (!event.via) sources.delete(event.moduleId)
+        this.emit(runId, run, count && count.record > 0 && count.live === 0 ? ({ ...event, replayed: true } as RunEvent) : event)
+      },
       local: (id) => this.profiles.get(id)?.local === true,
       // Dati da fuori: il modello riceve sempre l'avviso, anche alla ripresa (fa parte della richiesta registrata).
       chat: (call, onDelta, s) => this.chat(runId, options.untrusted ? { ...call, messages: withNotice(call.messages, notice) } : call, onDelta, s),
@@ -654,7 +675,7 @@ export class Engine {
     }
     return {
       ...base,
-      chat: replayChat({ store, runId, automationId: options.automationId, now: this.now, local: base.local, guard: options.guard }, base.chat),
+      chat: replayChat({ store, runId, automationId: options.automationId, now: this.now, local: base.local, guard: options.guard, onSource }, base.chat),
       tool: journalTool(
         {
           store,
@@ -663,6 +684,7 @@ export class Engine {
           askUnknown: (effect, s) => this.askUnknown(runId, run, effect, s, options),
           stop: () => run.controller.abort(),
           check: (verify) => this.checkDraft(runId, run, verify),
+          onSource,
         },
         base.tool,
       ),

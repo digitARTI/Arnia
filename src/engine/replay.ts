@@ -20,6 +20,8 @@ export interface ReplayDeps {
   local(profile: string): boolean
   /** Il controllo dei limiti di spesa del giorno e del mese, prima di ogni chiamata in rete. */
   guard?: SpendGuard
+  /** Dice quando una risposta viene dal registro invece che dal servizio (per `replayed` dei passi). */
+  onSource?(site: string, from: 'record'): void
 }
 
 /** L'impronta della richiesta: se alla ripresa cambia, l'esecuzione ha preso un'altra strada. */
@@ -48,6 +50,7 @@ export function replayChat(deps: ReplayDeps, chat: RunPorts['chat']): RunPorts['
     const recorded = deps.store.llmCall(deps.runId, site)
     if (recorded) {
       if (recorded.request_hash !== hash) throw { code: 'replay-diverged', message: `The request at ${site} is not the one recorded.` }
+      deps.onSource?.(site, 'record')
       if (recorded.status === 'failed') throw JSON.parse(recorded.error_json ?? '{}') as unknown
       const result = JSON.parse(recorded.result_json ?? '{}') as ChatResult & { truncated?: boolean }
       if (result.truncated) throw { code: 'replay-diverged', message: `The answer at ${site} was too long to be kept.` }

@@ -278,3 +278,45 @@ describe('casi della ripresa', () => {
     expect(counts.get('uscita.txt')).toBeUndefined()
   })
 })
+
+describe('passi rigiocati dal registro (replayed)', () => {
+  /** I passi dell'Agente nell'esecuzione, come li riceve l'interfaccia. */
+  const agentSteps = (r: Rig, runId: string) =>
+    r.received.filter((m) => m.type === 'run.event' && m.runId === runId && (m.event as Message).type === 'step' && (m.event as Message).moduleId === 'agente').map((m) => m.event as Message)
+
+  it('dopo l’esito registrato: la scrittura non si rifà e il passo dell’Agente esce con replayed: true', async () => {
+    const { second, runId, counts } = await crash('after-outcome')
+    await second.hello()
+    expect(await second.ended(runId)).toMatchObject({ outcome: 'done' })
+    expect(counts.get('uscita.txt')).toBe(1)
+    expect(agentSteps(second, runId).map((e) => e.replayed)).toEqual([true])
+    // L'evento resta nell'archivio con il segno: anche la Cronologia lo mostra.
+    const detail = (await second.request({ type: 'history.run', runId })) as { events: Message[] }
+    expect(detail.events.find((e) => e.type === 'step' && e.moduleId === 'agente')).toMatchObject({ replayed: true })
+  })
+
+  it('"Considerala fatta" conta come non rifatta; "Rifalla" e una ripresa prima dell’intento no', async () => {
+    const done = await crash('after-intent')
+    await done.second.hello()
+    await done.second.until((m) => m.type === 'notify' && m.kind === 'approval')
+    await settle()
+    let list = (await done.second.request({ type: 'pending.list' })) as { items: { id: string }[] }
+    await done.second.request({ type: 'pending.answer', pendingId: list.items[0].id, answer: 'done' })
+    expect(await done.second.ended(done.runId)).toMatchObject({ outcome: 'done' })
+    expect(agentSteps(done.second, done.runId).map((e) => e.replayed)).toEqual([true])
+
+    const redo = await crash('after-intent')
+    await redo.second.hello()
+    await redo.second.until((m) => m.type === 'notify' && m.kind === 'approval')
+    await settle()
+    list = (await redo.second.request({ type: 'pending.list' })) as { items: { id: string }[] }
+    await redo.second.request({ type: 'pending.answer', pendingId: list.items[0].id, answer: 'redo' })
+    expect(await redo.second.ended(redo.runId)).toMatchObject({ outcome: 'done' })
+    expect(agentSteps(redo.second, redo.runId).map((e) => e.replayed)).toEqual([undefined])
+
+    const before = await crash('before-intent')
+    await before.second.hello()
+    expect(await before.second.ended(before.runId)).toMatchObject({ outcome: 'done' })
+    expect(agentSteps(before.second, before.runId).map((e) => e.replayed)).toEqual([undefined])
+  })
+})
