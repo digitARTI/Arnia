@@ -46,6 +46,21 @@ export interface EngineDeps {
   verify?: Verifier
   /** La sorgente di posta (innesco email e mail.test): quella vera (imapflow) se manca, una finta nelle prove. */
   mailSource?: MailSource
+  /**
+   * Applica a tutto il processo il fuso nuovo che il principale ha letto (voce 4): assegnare process.env.TZ fa
+   * rileggere il fuso a Node, anche se ne aveva letto un altro all'avvio. Nelle prove si finge.
+   */
+  applyZone?(zone: string): void
+}
+
+/** Vero se `zone` è un fuso IANA che Intl conosce. */
+function knownZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** La porta del webhook dalle impostazioni: 47321 se manca o non è valida. 0 (una porta libera) solo per le prove. */
@@ -168,6 +183,8 @@ export class Engine {
   private busy = false
   /** Il tempo rimasto di ogni esecuzione: l'ultimo detto e quando. */
   private budgets = new Map<string, { left: number; at: number }>()
+  /** Il fuso detto dal principale con `system timezone`; prima, quello del processo. */
+  private zone: string | null = null
 
   constructor(private deps: EngineDeps) {
     this.clock = deps.clock ?? (deps.now ? { ...realClock, now: deps.now } : realClock)
@@ -284,14 +301,12 @@ export class Engine {
         // Solo dal codice del principale, dopo una finestra di sistema (2.5).
         return void this.pending?.answer(message.pendingId, message.allowed, 'native')
       case 'shutdown':
-        this.shutdown()
+        this.shutdown(message.reason)
         return this.reply(message.id, { ok: true })
       case 'system':
-        // Y inoltra il risveglio di powerMonitor (e lo sblocco dello schermo): l'orario e l'email controllano subito,
-        // la cartella si rilegge (O, C, E). Alla sospensione l'email chiude il collegamento.
-        if (message.event === 'resume' || message.event === 'timezone') this.automations?.wake()
-        else if (message.event === 'suspend') this.automations?.sleep()
-        return
+        return this.system(message.event, message.zone)
+      case 'system.events':
+        return this.reply(message.id, { items: this.systemEvents(message) })
       case 'mail.test':
         return this.reply(message.id, await this.mailTest(message.accountId))
       case 'webhook.rekey':
@@ -321,6 +336,50 @@ export class Engine {
       this.settings = { ...this.settings, ...message.settings }
       // La porta del webhook cambiata nelle Impostazioni: il server si riaccende sulla nuova (W).
       if (this.store && webhookPortOf(this.settings) !== before) configureWebhook({ port: webhookPortOf(this.settings) })
+    }
+  }
+
+  /**
+   * Y inoltra sospensione e risveglio di powerMonitor, lo sblocco dello schermo e il cambio di fuso. Al risveglio
+   * l'orario e l'email controllano subito e la cartella si rilegge (O, C, E); alla sospensione l'email chiude il
+   * collegamento. Sospensione, risveglio e fuso lasciano una riga nell'archivio (voce 15); lo sblocco no.
+   */
+  private system(event: 'resume' | 'suspend' | 'timezone' | 'shutdown' | 'unlock', zone: string | undefined): void {
+    if (event === 'timezone') {
+      if (!zone || !knownZone(zone)) return
+      const before = this.currentZone()
+      this.zone = zone
+      // Anche Date e Intl del processo: le frasi e i giorni delle spese seguono il fuso nuovo.
+      ;(this.deps.applyZone ?? ((z: string) => void (process.env.TZ = z)))(zone)
+      if (zone !== before) this.record('timezone', zone)
+      this.automations?.wake()
+      return
+    }
+    if (event === 'suspend' || event === 'resume') this.record(event, null)
+    if (event === 'resume' || event === 'unlock') this.automations?.wake()
+    else if (event === 'suspend') this.automations?.sleep()
+  }
+
+  /** Il fuso in uso: quello detto dal principale, altrimenti quello del processo. */
+  private currentZone(): string {
+    return this.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  }
+
+  /** Una riga negli eventi del sistema; un archivio che non risponde non ferma niente. */
+  private record(event: 'suspend' | 'resume' | 'timezone' | 'start' | 'stop', detail: string | null): void {
+    try {
+      this.store?.addSystemEvent(event, detail, this.now())
+    } catch (error) {
+      this.log('error', `archivio: ${String(error)}`)
+    }
+  }
+
+  private systemEvents(filter: { from?: number; to?: number; limit?: number }): { at: number; event: string; detail: string | null }[] {
+    try {
+      return this.store?.systemEvents(filter) ?? []
+    } catch (error) {
+      this.log('error', `archivio: ${String(error)}`)
+      return []
     }
   }
 
@@ -389,12 +448,14 @@ export class Engine {
     const durable = this.store !== null
     if (!this.store) this.store = openStore(':memory:', { now: this.now }).store!
     const store = this.store
+    this.record('start', null)
     this.pending = new PendingQueue(store, this.now, (count) => this.send({ type: 'pending.changed', count }))
     this.automations = new Automations({
       store,
       clock: this.clock,
       lang: () => this.lang,
       settings: () => this.settings,
+      timeZone: () => this.currentZone(),
       launch: (run, recovered) => void this.launch(run, recovered),
       stopRun: (runId) => void this.stop(runId),
       notify: (kind, title, body, ids) => this.notify(kind, title, body, ids),
@@ -1002,7 +1063,8 @@ export class Engine {
   }
 
   /** Chiusura: le esecuzioni in corso si fermano, l'archivio si chiude pulito. Le automazioni riprenderanno. */
-  shutdown(): void {
+  shutdown(reason = 'quit'): void {
+    this.record('stop', reason)
     if (this.ticker !== null) this.clock.clearTimeout(this.ticker)
     this.ticker = null
     void this.automations?.close()

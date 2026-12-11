@@ -453,3 +453,26 @@ describe('il pannello con il principale vero (U)', () => {
     a.engine.shutdown()
   })
 })
+
+describe('righe di sistema per la Cronologia (rifiniture, voce 15)', () => {
+  it('history:system passa il filtro al motore e risponde con le righe; un filtro sbagliato no; motore fermo con un codice', async () => {
+    const a = app()
+    await hello(a)
+    a.calls.send('system', { event: 'suspend' })
+    await settle(2)
+    const reply = (await a.automations['history:system']({ limit: 10 })) as { ok: true; items: { event: string }[] }
+    expect(reply.ok).toBe(true)
+    expect(reply.items.map((i) => i.event)).toEqual(['suspend', 'start'])
+    expect(await a.automations['history:system']({ limit: 1000 })).toEqual({ ok: false, code: 'invalid' })
+    expect(await a.automations['history:system']({ extra: 1 })).toEqual({ ok: false, code: 'invalid' })
+    a.engine.shutdown()
+    const stopped = createAutomationHandlers({
+      gate: a.gate,
+      grants: a.grants,
+      confirm: async () => true,
+      lang: () => 'it',
+      engine: { request: async () => Promise.reject({ code: 'engine-stopped' }), send: () => {} },
+    })
+    expect(await stopped['history:system'](undefined)).toEqual({ ok: false, code: 'engine-stopped' })
+  })
+})

@@ -7,6 +7,7 @@ import { setEngineNotices } from './handlers/runs'
 import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
 import { createLogin, startedInBackground } from './login'
 import { createNotifier, systemNotice, type NoticeTarget } from './notify'
+import { systemZone, watchZone } from './timezone'
 import { createPanelWindow, panelTargetOfNotice } from './panel'
 import { registerServices } from './services'
 import { createSystemTray } from './tray'
@@ -253,10 +254,18 @@ function start(): void {
     // Spegnimento del computer: su Mac e Linux da powerMonitor, su Windows dalla finestra (session-end).
     powerMonitor.on('shutdown', () => lifecycle.systemShutdown())
     app.on('browser-window-created', (_event, win) => win.on('session-end', () => lifecycle.systemShutdown()))
+    // Il fuso orario del sistema, riletto ogni minuto e al risveglio: Node tiene quello letto all'avvio (O, voce 4).
+    const zones = watchZone({ read: () => systemZone(), changed: (zone) => engine.send('system', { event: 'timezone', zone }) })
     powerMonitor.on('suspend', () => engine.send('system', { event: 'suspend' }))
-    powerMonitor.on('resume', () => engine.send('system', { event: 'resume' }))
-    // Sbloccare lo schermo vale come un risveglio: gli orari controllano subito (O).
-    powerMonitor.on('unlock-screen', () => engine.send('system', { event: 'resume' }))
+    powerMonitor.on('resume', () => {
+      engine.send('system', { event: 'resume' })
+      zones.check()
+    })
+    // Sbloccare lo schermo: gli orari controllano subito (O), senza una riga di risveglio nell'archivio.
+    powerMonitor.on('unlock-screen', () => {
+      engine.send('system', { event: 'unlock' })
+      zones.check()
+    })
 
     // Avvio all'accesso e "Togli automazioni e avvio all'accesso": i canali per le Impostazioni.
     const cleanupAll = () =>

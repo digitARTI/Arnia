@@ -1,0 +1,60 @@
+// Il fuso orario del sistema, riletto mentre Arnia è accesa (docs/tappa-3-rifiniture-motore.md, voce 4).
+// Node legge il fuso all'avvio e lo tiene: un cambio di fuso del sistema (un viaggio) non arriva a Intl né a Date.
+// Assegnare o togliere process.env.TZ, invece, fa rileggere il fuso (Node lo documenta per l'assegnazione; togliere TZ
+// fa rileggere quello del sistema, provato con Node 24 e con il Node di Electron). Così il principale se ne accorge
+// e lo dice al motore con `system { event: 'timezone', zone }`; il motore lo applica allo stesso modo.
+// Non importa Electron.
+
+/** Il TZ dato da chi ha avviato Arnia (prove, sviluppo): allora il fuso è quello, e non si rilegge. */
+const launchedWith = process.env.TZ
+
+/** Il fuso che Intl usa adesso in questo processo. */
+export const intlZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/**
+ * Il fuso del sistema adesso: si fa rileggere togliendo TZ (prima lo si assegna, perché il solo togliere un valore
+ * che non c'è non avvisa Node). Con un TZ dato all'avvio resta quello.
+ */
+export function systemZone(env: NodeJS.ProcessEnv = process.env, fixed = launchedWith): string {
+  if (fixed !== undefined) return intlZone()
+  env.TZ = 'UTC'
+  delete env.TZ
+  return intlZone()
+}
+
+/** Vero se `zone` è un fuso IANA che Intl conosce. */
+export function validZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+    return zone.length > 0 && zone.length <= 100
+  } catch {
+    return false
+  }
+}
+
+export interface ZoneWatchDeps {
+  read(): string
+  changed(zone: string): void
+  /** Ogni quanto rileggere: un minuto basta, perché un orario in ritardo di meno di 2 minuti parte lo stesso. */
+  every?: number
+  setInterval?(callback: () => void, ms: number): { unref?(): void } | unknown
+}
+
+/** Rilegge il fuso ogni minuto e quando glielo si chiede (risveglio, sblocco); dice solo i cambiamenti. */
+export function watchZone(deps: ZoneWatchDeps): { check(): void; current(): string } {
+  let last = deps.read()
+  const check = () => {
+    let zone: string
+    try {
+      zone = deps.read()
+    } catch {
+      return
+    }
+    if (zone === last || !validZone(zone)) return
+    last = zone
+    deps.changed(zone)
+  }
+  const timer = (deps.setInterval ?? setInterval)(check, deps.every ?? 60_000) as { unref?(): void }
+  timer?.unref?.()
+  return { check, current: () => last }
+}

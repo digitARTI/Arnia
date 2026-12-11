@@ -36,3 +36,60 @@ describe('memoria delle Conversazioni (voce 9)', () => {
     second.engine.shutdown()
   })
 })
+
+describe('eventi del sistema nell’archivio (voce 15) e fuso a motore acceso (voce 4)', () => {
+  const events = async (r: Rig) => ((await r.request({ type: 'system.events' })) as { items: { at: number; event: string; detail: string | null }[] }).items
+
+  it('avvio, sospensione, risveglio e chiusura lasciano una riga; lo sblocco dello schermo no', async () => {
+    const archive = archiveFile()
+    const clock = new FakeClock()
+    const r = new Rig(archive, clock, () => ({ text: 'ok' }), writer(workFolder(), new Map()))
+    await r.hello()
+    clock.at += 1000
+    r.send({ type: 'system', event: 'suspend' })
+    clock.at += 60_000
+    r.send({ type: 'system', event: 'resume' })
+    r.send({ type: 'system', event: 'unlock' })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect((await events(r)).map((e) => e.event)).toEqual(['resume', 'suspend', 'start'])
+    await r.request({ type: 'shutdown', reason: 'quit' })
+    const again = new Rig(archive, clock, () => ({ text: 'ok' }), writer(workFolder(), new Map()))
+    await again.hello()
+    const all = await events(again)
+    expect(all.map((e) => [e.event, e.detail])).toEqual([['start', null], ['stop', 'quit'], ['resume', null], ['suspend', null], ['start', null]])
+    expect(all[2].at - all[3].at).toBe(60_000)
+    again.engine.shutdown()
+  })
+
+  it('il fuso nuovo del principale vale subito: l’orario si ricalcola, il processo lo riceve, l’archivio lo annota', async () => {
+    const applied: string[] = []
+    const clock = new FakeClock()
+    const r = new Rig(archiveFile(), clock, () => ({ text: 'ok' }), writer(workFolder(), new Map()), { applyZone: (zone) => applied.push(zone) })
+    await r.hello()
+    // Prima del cambio il motore usa il fuso del processo; si fissa Roma per partire da un fuso noto.
+    r.send({ type: 'system', event: 'timezone', zone: 'Europe/Rome' })
+    const saved = (await r.request({
+      type: 'automation.save',
+      definition: { name: 'Mattino', trigger: { kind: 'schedule', config: { repeat: 'daily', times: ['08:00'] } }, enabled: true },
+      snapshot: assistant(),
+      ledger: 'firma',
+    })) as { ok: boolean; id: string }
+    expect(saved.ok).toBe(true)
+    await new Promise((resolve) => setImmediate(resolve))
+    const due = async () => ((await r.request({ type: 'automations.list' })) as { items: { nextDue: number }[] }).items[0].nextDue
+    // Le 8 di Roma del giorno dopo (alle 9 UTC dell'11 dicembre sono già passate).
+    expect(await due()).toBe(Date.UTC(2026, 11, 12, 7, 0))
+    r.send({ type: 'system', event: 'timezone', zone: 'Asia/Tokyo' })
+    await new Promise((resolve) => setImmediate(resolve))
+    // Le 8 di Tokyo (UTC+9) dopo le 18 di Tokyo dell'11 dicembre: il 12 alle 23 UTC dell'11.
+    expect(await due()).toBe(Date.UTC(2026, 11, 11, 23, 0))
+    expect(applied).toEqual(['Europe/Rome', 'Asia/Tokyo'])
+    expect((await events(r)).filter((e) => e.event === 'timezone').map((e) => e.detail)).toContain('Asia/Tokyo')
+    expect(r.received.some((m) => m.type === 'log' && String(m.text).includes('Fuso orario cambiato da Europe/Rome a Asia/Tokyo'))).toBe(true)
+    // Un fuso che non esiste non cambia niente.
+    r.send({ type: 'system', event: 'timezone', zone: 'Marte/Base' })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(applied).toEqual(['Europe/Rome', 'Asia/Tokyo'])
+    r.engine.shutdown()
+  })
+})

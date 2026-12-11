@@ -348,6 +348,8 @@ export function registerServices(): Services {
   ipcMain.handle('runs:stop-all', () => automations['runs:stop-all']())
   ipcMain.handle('history:query', (_event, req: unknown) => automations['history:query'](req))
   ipcMain.handle('history:run', (_event, runId: unknown) => automations['history:run'](runId))
+  // Le righe di sistema della Cronologia (sospensione, risveglio, fuso): il preload le espone con l'interfaccia.
+  ipcMain.handle('history:system', (_event, req: unknown) => automations['history:system'](req))
   ipcMain.handle('pending:list', () => automations['pending:list']())
   // Il pannello delle automazioni: una seconda finestra, aperta da index.ts (la crea lì, come la prima).
   let openPanel: ((target: unknown) => void) | null = null

@@ -59,6 +59,8 @@ const activation = z.strictObject({
 /** Solo le scelte di un'automazione (automation:options): nessuna cambia che cosa può fare. */
 const optionsRequest = automationOptions.extend({ id: code })
 const effects = z.strictObject({ id: code, on: z.boolean() })
+/** Gli eventi del sistema per la Cronologia (voce 15): periodo in ms e quante righe, al massimo 500. */
+const systemQuery = z.strictObject({ from: z.number().optional(), to: z.number().optional(), limit: z.number().int().min(1).max(500).optional() })
 const historyQuery = z.strictObject({ filter: historyFilter, cursor: z.string().min(1).max(200).optional(), limit: z.number().int().min(1).max(100).optional() })
 
 const INVALID = { ok: false as const, code: 'invalid' }
@@ -160,6 +162,15 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
     'history:query': (raw: unknown) => {
       const parsed = historyQuery.safeParse(raw)
       return parsed.success ? ask('history.query', parsed.data) : Promise.resolve(INVALID)
+    },
+
+    /** Sospensioni, risvegli, cambi di fuso, avvio e chiusura del motore: righe di sistema per la Cronologia. */
+    'history:system': async (raw: unknown): Promise<{ ok: true; items: unknown[] } | { ok: false; code: string }> => {
+      const parsed = systemQuery.safeParse(raw ?? {})
+      if (!parsed.success) return INVALID
+      const reply = (await ask('system.events', parsed.data)) as { items?: unknown; ok?: unknown; code?: unknown }
+      if (Array.isArray(reply.items)) return { ok: true, items: reply.items }
+      return { ok: false, code: typeof reply.code === 'string' ? reply.code : 'engine-stopped' }
     },
 
     'history:run': (runId: unknown) => (code.safeParse(runId).success ? ask('history.run', { runId: runId as string }) : Promise.resolve(INVALID)),
