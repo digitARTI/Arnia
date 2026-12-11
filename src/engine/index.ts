@@ -1,10 +1,14 @@
 // Il processo del motore. In Arnia è un utilityProcess (process.parentPort); nelle prove un processo
 // Node avviato con child_process.fork (process.send). Solo questo file tocca il trasporto.
+import { MANUAL_CLOCK_ARG, OffsetClock } from './dev-clock'
 import { Engine } from './engine'
 
 const port = (process as { parentPort?: Electron.ParentPort }).parentPort
+// Solo in sviluppo il principale passa l'argomento: un orologio che le prove possono portare avanti (`dev.clock`).
+const manual = process.argv.includes(MANUAL_CLOCK_ARG) ? new OffsetClock() : null
 
 const engine = new Engine({
+  ...(manual ? { clock: manual, advanceClock: (to: number) => manual.advanceTo(to) } : {}),
   send: (message) => {
     if (port) port.postMessage(message)
     else process.send?.(message)

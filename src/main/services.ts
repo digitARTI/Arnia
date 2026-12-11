@@ -11,6 +11,7 @@ import { Broker, type Sender } from './broker'
 import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
+import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
 import { ToolGate } from './gate'
@@ -311,7 +312,12 @@ export function registerServices(): Services {
     automations,
   })
   const engine = new EngineHost({
-    spawn: () => utilityProcess.fork(join(__dirname, 'engine.js'), [], { serviceName: 'Arnia motore', stdio: 'inherit' }) as unknown as EngineChild,
+    spawn: () =>
+      utilityProcess.fork(join(__dirname, 'engine.js'), engineArgs(devEnv('ARNIA_OROLOGIO') === 'manuale'), {
+        serviceName: 'Arnia motore',
+        stdio: 'inherit',
+        execArgv: [...ENGINE_EXEC_ARGV],
+      }) as unknown as EngineChild,
     hello: () => ({ userData, ...config() }),
     onMessage: (message) => void runs.engineMessage(message),
     onExit: (code) => {

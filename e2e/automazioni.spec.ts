@@ -11,7 +11,7 @@ import { aggiungiServizio, avviaArnia, cartellaTemporanea, chiudiArnia, type Arn
 import { avviaFintoModello, FILE_SCRITTO, type FintoModello } from './support/finto-modello'
 
 type Gestori = Record<string, (arg?: unknown) => Promise<unknown> | unknown>
-type Aggancio = { automations: Gestori; tools: Gestori; state(): { active: number; running: number } }
+type Aggancio = { automations: Gestori; tools: Gestori; engine: { send(type: string, body: Record<string, unknown>): void }; state(): { active: number; running: number } }
 
 /** Chiama un gestore del principale dall'aggancio di sviluppo. */
 const gestore = (app: ElectronApplication, gruppo: 'automations' | 'tools', nome: string, arg?: unknown) =>
@@ -22,6 +22,10 @@ const gestore = (app: ElectronApplication, gruppo: 'automations' | 'tools', nome
     },
     { gruppo, nome, arg },
   )
+
+/** Porta l'orologio spostabile del motore (ARNIA_OROLOGIO=manuale) fino a quell'ora: niente attese vere. */
+const portaOrologio = (app: ElectronApplication, to: number) =>
+  app.evaluate((_electron, to) => (globalThis as unknown as { arniaAutomazioni: Aggancio }).arniaAutomazioni.engine.send('dev.clock', { to }), to)
 
 const voceApprovazioni = (app: ElectronApplication) =>
   app.evaluate(() => {
@@ -73,7 +77,8 @@ test.describe('un’automazione a orario, da sola', () => {
     test.setTimeout(90_000)
     modello = await avviaFintoModello()
     const cartella = cartellaTemporanea('arnia-e2e-lavoro-')
-    arnia = await avviaArnia({ env: { ARNIA_NOTIFICHE: 'registro', ARNIA_CARTELLA: cartella } })
+    // L'orologio del motore si sposta solo quando lo dice la prova: l'orario è lontano un'ora e non arriva da solo.
+    arnia = await avviaArnia({ env: { ARNIA_NOTIFICHE: 'registro', ARNIA_CARTELLA: cartella, ARNIA_OROLOGIO: 'manuale' } })
     const { app, page } = arnia
     const righe = registro(app)
     const servizio = await aggiungiServizio(page, modello.baseUrl)
@@ -82,7 +87,7 @@ test.describe('un’automazione a orario, da sola', () => {
     // La cartella si autorizza per il progetto come nell'editor (ARNIA_CARTELLA al posto della finestra di sistema).
     expect(await gestore(app, 'tools', 'folder:choose', p.id)).toBe(cartella)
     // Attivare: finestra di sistema (ARNIA_CONFERME=si), impronta della copia congelata, motore.
-    const prima = Date.now() + 8_000
+    const prima = Date.now() + 3_600_000
     const attivata = (await gestore(app, 'automations', 'automation:activate', {
       id: 'mattino',
       name: 'Riepilogo del mattino',
@@ -100,7 +105,10 @@ test.describe('un’automazione a orario, da sola', () => {
     await page.close()
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(0)
 
-    // L'ora arriva: l'esecuzione parte da sola e la scrittura chiede, in coda, senza finestre.
+    // Niente parte prima dell'ora.
+    expect(await gestore(app, 'automations', 'confirms:list')).toEqual([])
+    // L'ora arriva (l'orologio del motore portato all'orario): l'esecuzione parte da sola e la scrittura chiede, in coda.
+    await portaOrologio(app, prima)
     type Voce = { id: string; automationId: string; kind: string; target: string }
     await expect.poll(async () => (await gestore(app, 'automations', 'confirms:list')) as Voce[], { timeout: 30_000 }).toEqual([
       expect.objectContaining({ automationId: 'mattino', kind: 'write', target: FILE_SCRITTO.path }),

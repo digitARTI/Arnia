@@ -197,6 +197,8 @@ const fromMain = z.discriminatedUnion('type', [
   /** Lo manda solo il codice del principale, dopo una finestra di sistema. Nessun canale dell'interfaccia porta qui. */
   z.strictObject({ v, type: z.literal('confirm.answer'), pendingId: code, allowed: z.boolean() }),
   z.strictObject({ v, type: z.literal('mail.test'), id, accountId: code }),
+  /** Solo in sviluppo: porta avanti l'orologio spostabile del motore (ARNIA_OROLOGIO=manuale). Altrimenti si ignora. */
+  z.strictObject({ v, type: z.literal('dev.clock'), to: z.number().int().nonnegative() }),
   /**
    * La chiave di un webhook è cambiata (webhook:renew): l'impronta nuova, SHA-256 in esadecimale. La vecchia chiave
    * smette di valere subito. La chiave in chiaro resta nel principale.

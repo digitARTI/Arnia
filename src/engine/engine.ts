@@ -38,6 +38,8 @@ export interface EngineDeps {
   send(message: unknown): void
   /** L'orologio: finto nelle prove. Se manca, quello vero. */
   clock?: Clock
+  /** Solo con l'orologio spostabile di sviluppo (dev-clock.ts): porta l'ora avanti. */
+  advanceClock?(to: number): void
   now?: () => number
   /** Il collegamento ai servizi AI: finto nelle prove. */
   streamChat?: typeof streamChat
@@ -308,6 +310,12 @@ export class Engine {
         return this.reply(message.id, { ok: true })
       case 'system':
         return this.system(message.event, message.zone)
+      case 'dev.clock':
+        // Senza l'orologio spostabile (l'app installata) non succede niente.
+        if (!this.deps.advanceClock) return
+        this.deps.advanceClock(message.to)
+        this.log('info', `orologio di prova portato a ${new Date(message.to).toISOString()}`)
+        return
       case 'system.events':
         return this.reply(message.id, { items: this.systemEvents(message) })
       case 'mail.test':
