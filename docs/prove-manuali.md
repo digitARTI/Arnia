@@ -636,11 +636,22 @@ Da qui serve il pacchetto installato.
 
 ## 42. Riserva e template di automazione (pacchetti H e T)
 
-Questa sezione è un segnaposto. I passi per il servizio di riserva (voce 3.13: dopo i tentativi falliti o al limite di spesa si passa alla riserva, l'evento nel Registro, il problema "riserva in rete senza prezzo") e per i tre template di automazione (voce 3.15: Riepilogo giornaliero, Smistamento di una cartella, Risposta a email in bozza, con "Salva bozza email" nella cartella Bozze di Gmail e di iCloud) li scrive la sessione parallela in `docs/tappa-3-HT.md`. All'unione vanno copiati qui, con la stessa forma delle tabelle sopra.
+Passi per il servizio di riserva (voce 3.13, passi 42.1–42.4) e per i tre template di automazione (voce 3.15, passi 42.5–42.12), dal resoconto `docs/tappa-3-HT.md`. Ogni passo descrive insieme che cosa fare e che cosa si deve sentire.
 
-| Passo | Tasti | Atteso | Vale per |
+| Passo | Che cosa fare e che cosa si sente | Atteso | Vale per |
 | --- | --- | --- | --- |
-| 42.1 | Da `docs/tappa-3-HT.md` | | |
+| 42.1 | In un Modello apri le opzioni avanzate. Senti *Servizio di riserva* con la voce *Nessuna riserva*, *Modello di riserva* e la casella *Usa la riserva anche quando il limite di spesa è raggiunto*. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.2 | Metti come servizio principale uno che non risponde (per esempio Ollama spento) e come riserva uno che risponde. Esegui. Dopo i tentativi il Registro dice "Passa alla riserva" con il nome del servizio, e il risultato arriva. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.3 | Metti un limite di spesa al progetto e come riserva un servizio in rete. In Problemi senti che la riserva non ha un prezzo. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.4 | Con il limite di spesa raggiunto e la casella accesa, e una riserva sul computer, l'esecuzione continua sulla riserva. Con la casella spenta si ferma al limite. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.5 | Ctrl+Maiusc+N: in fondo alla galleria ci sono *Riepilogo giornaliero*, *Smistamento di una cartella* e *Risposta a email in bozza*. Ognuno si legge con nome e descrizione, e la descrizione dice che è un'automazione e che cosa può fare. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.6 | Scegli *Smistamento di una cartella*. L'annuncio dice che è un'automazione e come attivarla. In Problemi restano il modello e la cartella di *Sposta il file*: completali. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.7 | Menu Automazioni, *Nuova automazione da questo progetto*: l'innesco è già *Su file o cartella*, l'Ingresso *File* riceve `percorso` e *Contenuto* riceve `testo`, *Chiedi prima di ogni azione* è accesa. Scegli la cartella e salva: la finestra di sistema elenca anche "sposta file in sottocartelle della cartella …, chiedendo ogni volta". | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.8 | Metti un file di testo nella cartella. Arriva l'avviso di un'approvazione in attesa. Nella coda la voce dice "Sposta file: da … a …". Consenti: il file è nella sottocartella e l'automazione non riparte. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.9 | Metti nella sottocartella un file con lo stesso nome di uno che c'è già e ripeti: lo spostamento non sostituisce, e l'esecuzione finisce con un errore che lo dice. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.10 | *Risposta a email in bozza* con un account email: arriva un'email, l'Approvazione umana mostra la risposta, la correggi, poi la conferma dice "Salva bozza: a …". Nella cartella Bozze del programma di posta c'è la bozza, con "Re: " e nella stessa conversazione. Non è stata mandata. | Come descritto nel passo | Mac e Windows, tutti gli screen reader (Gmail e iCloud) |
+| 42.11 | Nella finestra dell'automazione, tra i campi da collegare agli Ingressi dell'innesco email c'è `rispondi_a`. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
+| 42.12 | *Riepilogo giornaliero*: con "Esegui ora" dal pannello, la risposta da approvare arriva in coda. Dopo il sì, la scrittura chiede ancora, e nella cartella c'è `riepilogo-AAAA-MM-GG.md`. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
 
 ## Cose che nessuna prova della tappa 3 ha coperto
 
