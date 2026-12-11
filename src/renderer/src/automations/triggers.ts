@@ -11,11 +11,16 @@ export interface TriggerType {
   Fields: TriggerFields
   /** Il prefisso delle chiavi dei suoi testi in i18n.ts (testi/<file>.ts). */
   texts: string
+  /**
+   * I campi che l'innesco passa al progetto, da collegare agli Ingressi nel modulo dell'automazione.
+   * Ogni pacchetto di innesco scrive qui i suoi quando li conosce (oggi solo l'orario, pacchetto O).
+   */
+  fields: readonly string[]
 }
 
 export const TRIGGER_TYPES: readonly TriggerType[] = [
-  { kind: 'schedule', Fields: ScheduleFields, texts: 'auto.schedule' },
-  { kind: 'file', Fields: FileFields, texts: 'auto.file' },
-  { kind: 'webhook', Fields: WebhookFields, texts: 'auto.webhook' },
-  { kind: 'email', Fields: EmailFields, texts: 'auto.email' },
+  { kind: 'schedule', Fields: ScheduleFields, texts: 'auto.schedule', fields: ['quando', 'giorno', 'recuperata'] },
+  { kind: 'file', Fields: FileFields, texts: 'auto.file', fields: [] },
+  { kind: 'webhook', Fields: WebhookFields, texts: 'auto.webhook', fields: [] },
+  { kind: 'email', Fields: EmailFields, texts: 'auto.email', fields: [] },
 ]
