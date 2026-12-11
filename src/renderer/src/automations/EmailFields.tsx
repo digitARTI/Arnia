@@ -29,12 +29,19 @@ export interface MailApi {
   listMailAccounts(): Promise<MailAccountInfo[]>
   saveMailAccount(input: SaveMailAccountInput): Promise<SaveMailAccountResult>
   testMailAccount(accountId: string): Promise<MailTestResult>
+  /** Toglie l'account e la sua password (le Impostazioni). Vero se l'ha tolto. */
+  removeMailAccount?(accountId: string): Promise<boolean>
 }
 
-function bridgeMail(): MailApi | null {
+export function bridgeMail(): MailApi | null {
   const bridge = (globalThis as { arnia?: Partial<MailApi> }).arnia
   if (!bridge?.listMailAccounts || !bridge.saveMailAccount || !bridge.testMailAccount) return null
-  return { listMailAccounts: bridge.listMailAccounts, saveMailAccount: bridge.saveMailAccount, testMailAccount: bridge.testMailAccount }
+  return {
+    listMailAccounts: bridge.listMailAccounts,
+    saveMailAccount: bridge.saveMailAccount,
+    testMailAccount: bridge.testMailAccount,
+    ...(bridge.removeMailAccount ? { removeMailAccount: bridge.removeMailAccount } : {}),
+  }
 }
 
 const NEW = 'new'

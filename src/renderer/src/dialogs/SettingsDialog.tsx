@@ -4,6 +4,7 @@ import type { Lang } from '../../../shared/modules'
 import type { Settings } from '../../../shared/settings'
 import type { AutomationServices } from '../automations/api'
 import { AutomationSettings } from '../automations/AutomationSettings'
+import { MailAccounts } from '../automations/MailAccounts'
 import { Dialog } from '../Dialog'
 import { translator, type Translate } from '../i18n'
 import type { Announce } from './common'
@@ -118,7 +119,10 @@ export function SettingsDialog(props: {
         {t('settings.speakStream.help')}
       </p>
       {props.automations && (
-        <AutomationSettings t={t} settings={settings} automations={props.automations.services} onChange={onChange} announce={props.automations.announce} />
+        <>
+          <AutomationSettings t={t} settings={settings} automations={props.automations.services} onChange={onChange} announce={props.automations.announce} />
+          <MailAccounts t={t} automations={props.automations.services} announce={props.automations.announce} />
+        </>
       )}
       <div className="dialog-actions">
         <button type="button" onClick={props.onClose}>

@@ -776,6 +776,12 @@ input.short, select.short { max-width: 7rem; }
   border-radius: 0; box-shadow: none; background: transparent;
 }
 .settings-section > button { margin-top: 1rem; }
+/* Gli account di posta: una riga per account, la frase a sinistra e "Togli" a destra; sotto, la domanda. */
+.mail-accounts { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.mail-accounts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line-soft); }
+.mail-accounts li > span { flex: 1 1 16rem; }
+.mail-confirm { margin-top: 0.75rem; padding: 0.75rem; border: 1.5px solid var(--line); border-radius: var(--radius-small); }
+.mail-confirm p { margin: 0 0 0.5rem; }
 
 :root[data-ui='essential'] .panel-body { box-shadow: none; border-width: 2px; border-color: var(--line); }
 :root[data-ui='essential'] .panel-tabs { border-bottom-width: 2px; border-color: var(--line); }
