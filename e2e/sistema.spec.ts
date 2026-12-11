@@ -123,8 +123,7 @@ test.describe('a finestra chiusa', () => {
     await chiusa
   })
 
-  // Attende il pacchetto U: l'impostazione keepRunningWhenClosed in src/shared/settings.ts (mergeSettings oggi la scarta).
-  test.fixme('con “continua a lavorare” spento, chiudere la finestra chiude Arnia anche con automazioni attive', async () => {
+  test('con “continua a lavorare” spento, chiudere la finestra chiude Arnia anche con automazioni attive', async () => {
     const dati = cartellaTemporanea()
     arnia = await avviaArnia({ dati, env: { ARNIA_AUTOMAZIONI_ATTIVE: '1', ARNIA_NOTIFICHE: 'registro' } })
     await arnia.page.evaluate(() => (window as unknown as { arnia: { setSettings(p: unknown): Promise<unknown> } }).arnia.setSettings({ keepRunningWhenClosed: false }))
