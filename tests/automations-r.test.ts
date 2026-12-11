@@ -228,18 +228,19 @@ describe('coda delle approvazioni', () => {
     const counts = new Map<string, number>()
     let confirmed = false
     const r = new Rig(archiveFile(), new FakeClock(), writeThenAnswer(), (request, reply) => {
-      if (!confirmed) return reply({ ok: false, code: 'needs-confirm', message: 'Agente vuole scrivere uscita.txt' })
+      // `message` è il codice della voce nella coda del principale (docs/tappa-3-S.md).
+      if (!confirmed) return reply({ ok: false, code: 'needs-confirm', message: 'voce-1' })
       writer(folder, counts)(request, reply)
     })
     await r.hello()
     const id = await saveAutomation(r, agentProject(folder))
     const { runId } = fire(r, id)
     await r.until((m) => m.type === 'notify' && m.kind === 'approval')
-    const list = (await r.request({ type: 'pending.list' })) as { items: { id: string; kind: string; question: { question: string } }[] }
-    expect(list.items[0]).toMatchObject({ kind: 'confirm', question: { question: 'Agente vuole scrivere uscita.txt' } })
-    expect(await r.request({ type: 'pending.answer', pendingId: list.items[0].id, answer: true })).toEqual({ ok: false })
+    // La conferma la elenca il principale (confirms:list), non pending.list; e pending.answer non vale per lei.
+    expect(((await r.request({ type: 'pending.list' })) as { items: unknown[] }).items).toEqual([])
+    expect(await r.request({ type: 'pending.answer', pendingId: 'voce-1', answer: true })).toEqual({ ok: false })
     confirmed = true
-    r.send({ type: 'confirm.answer', pendingId: list.items[0].id, allowed: true })
+    r.send({ type: 'confirm.answer', pendingId: 'voce-1', allowed: true })
     expect(await r.ended(runId!)).toMatchObject({ outcome: 'done' })
     expect(counts.get('uscita.txt')).toBe(1)
   })

@@ -55,6 +55,8 @@ interface Profile {
 
 /** Quanto aspettare una risposta del principale a una richiesta che non è uno strumento. */
 const REQUEST_TIMEOUT = 30_000
+/** Quante volte al massimo si chiede la stessa conferma in un punto prima di rinunciare (un principale che non consente mai). */
+const MAX_CONFIRM_ROUNDS = 5
 /** Ogni quanto il motore scrive il tempo rimasto e controlla le domande scadute e la manutenzione. */
 const TICK = 30_000
 
@@ -81,6 +83,18 @@ const TEXTS = {
       `Arnia stopped while ${moduleId} was using ${tool}. It does not know whether the action happened. Approve to do it again, reject to stop the run.`,
     tooManyRecoveries: (name: string) => [`${name} has stopped`, 'It stopped several times while recovering.'],
   },
+}
+
+/** Le caselle delle notifiche di un'automazione: `success` spenta se manca, le altre accese. */
+function wants(json: string, kind: NotifyKind): boolean {
+  let choices: Record<string, unknown> = {}
+  try {
+    choices = (JSON.parse(json) as Record<string, unknown> | null) ?? {}
+  } catch {
+    // Caselle illeggibili: valgono quelle predefinite.
+  }
+  if (kind === 'engine') return true
+  return kind === 'success' ? choices.success === true : choices[kind] !== false
 }
 
 export class Engine {
@@ -121,7 +135,19 @@ export class Engine {
     this.send({ type: 'reply', re, body })
   }
 
+  /**
+   * Una notifica per il sistema (pacchetto Y). Per un'automazione valgono le sue caselle ("Quando riesce" spenta se
+   * manca, "Quando non riesce" e "Quando chiede un'approvazione" accese, decisione 11.6), e il titolo è il suo nome:
+   * il principale mostra solo quello, perché una notifica si legge anche a schermo bloccato.
+   */
   private notify(kind: NotifyKind, title: string, body: string, ids: { automationId?: string; runId?: string } = {}): void {
+    if (ids.automationId) {
+      const automation = this.store?.automationOf(ids.automationId)
+      if (automation) {
+        if (!wants(automation.notify_json, kind)) return
+        title = automation.name
+      }
+    }
     this.send({ type: 'notify', kind, title: title.slice(0, 200), body: body.slice(0, 500), ...ids })
   }
 
@@ -259,7 +285,10 @@ export class Engine {
     }
     const automations = this.automations
     // Prima la risposta a hello, poi la ripresa: il principale deve poter rispondere a gate.begin.
+    const pending = this.pending
     setImmediate(() => {
+      // Il numero delle domande in coda per l'icona, subito (Y): poi a ogni cambiamento.
+      this.send({ type: 'pending.changed', count: pending.count() })
       automations.resume(plan.resume)
       automations.pump()
       automations.startAll()
@@ -515,7 +544,7 @@ export class Engine {
       if (outcome === 'error') {
         const [title, body] = this.texts().failed(automation.name)
         this.notify('error', title, body, { automationId: automation.id, runId })
-      }
+      } else if (outcome === 'done') this.notify('success', automation.name, '', { automationId: automation.id, runId })
     } catch (error) {
       this.log('error', `archivio: ${String(error)}`)
     }
@@ -594,7 +623,8 @@ export class Engine {
   /** Una risposta della persona dalla finestra: vale solo per una domanda aperta di quell'esecuzione. */
   private answer(runId: string, askId: string, answer: AskAnswer): void {
     const row = this.store?.pendingOf(askId)
-    if (!row || row.run_id !== runId) return
+    // Un'automazione non ha finestra: le sue domande si rispondono solo dalla coda (pending.answer, dopo il principale).
+    if (!row || row.run_id !== runId || row.automation_id !== null || row.kind === 'confirm') return
     let value: unknown = answer
     // La domanda su un effetto sconosciuto arriva alla finestra come Approvazione (vedi askUnknown).
     if (row.kind === 'unknown-effect') value = answer && typeof answer === 'object' && answer.approved ? 'redo' : 'stop'
@@ -691,28 +721,45 @@ export class Engine {
       }
     }
     let reply = await once()
-    // Un'automazione non fa comparire finestre: il principale chiede una conferma, che va nella coda (2.4, pacchetto S).
-    if (!reply.ok && reply.code === 'needs-confirm' && run.automationId && request.site) {
-      const automation = this.store!.automationOf(run.automationId)
-      const outcome = await this.pending!.ask(
-        runId,
-        request.site,
-        'confirm',
-        { request: { name: request.name, server: request.server ?? null, args: request.args }, question: reply.message },
-        {
-          automationId: run.automationId,
-          expiresAt: this.now() + (automation?.pending_hours ?? 72) * 3_600_000,
-          deliver: (item) => this.deliver(runId, item, null, run.automationId),
-        },
-        signal,
-      )
-      const allowed = this.settle(run, outcome, false)
+    // Senza una persona davanti il principale non apre finestre: mette la conferma in coda e dice il codice della voce
+    // (pacchetto S). La domanda diventa la riga `confirm` con quel codice; dopo il sì (confirm.answer) si ripete la
+    // richiesta identica, che il pre-consenso lascia passare una volta. Un codice nuovo per lo stesso punto (il
+    // principale è ripartito e ha perso la coda) rinnova la riga: si chiede di nuovo, mai un sì per conto della persona.
+    for (let round = 0; !reply.ok && reply.code === 'needs-confirm' && request.site && round < MAX_CONFIRM_ROUNDS; round++) {
+      const allowed = await this.confirmQueued(runId, run, request, request.site, reply.message, signal)
       if (signal.aborted) throw { code: 'stopped', message: 'Stopped.' }
-      if (allowed !== true) throw { code: 'refused', message: 'The person refused.' }
+      if (!allowed) throw { code: 'refused', message: 'The person refused.' }
       reply = await once()
     }
-    if (!reply.ok) throw { code: reply.code, message: reply.message }
+    if (!reply.ok) throw { code: reply.code === 'needs-confirm' ? 'refused' : reply.code, message: reply.message }
+    // Consentita senza domanda (un pre-consenso rimasto nel principale dopo un riavvio del motore): la conferma è chiusa.
+    if (request.site) this.closeConfirm(runId, request.site)
     return reply.text
+  }
+
+  /** Aspetta la risposta della persona a una conferma in coda: vero se ha consentito. */
+  private async confirmQueued(runId: string, run: LiveRun, request: ToolRequest, site: string, confirmId: string, signal: AbortSignal): Promise<boolean> {
+    const store = this.store!
+    const automation = run.automationId ? store.automationOf(run.automationId) : null
+    const expiresAt = this.now() + (automation?.pending_hours ?? 72) * 3_600_000
+    const question = { request: { name: request.name, server: request.server ?? null, args: request.args } }
+    const before = store.pendingAt(runId, site, 'confirm')
+    if (before && before.id !== confirmId) store.renewPending(runId, site, 'confirm', { id: confirmId, question, at: this.now(), expiresAt })
+    const outcome = await this.pending!.ask(
+      runId,
+      site,
+      'confirm',
+      question,
+      { id: confirmId, automationId: run.automationId, expiresAt, deliver: (item) => this.deliver(runId, item, null, run.automationId) },
+      signal,
+    )
+    return this.settle(run, outcome, false) === true
+  }
+
+  /** La conferma di quel punto, se è ancora aperta, si chiude: l'azione è già passata dal cancello. */
+  private closeConfirm(runId: string, site: string): void {
+    const row = this.store?.pendingAt(runId, site, 'confirm')
+    if (row?.status === 'open') this.pending?.answer(row.id, true, 'native')
   }
 
   private async serverTools(runId: string, servers: string[], _signal: AbortSignal): Promise<ServerTool[]> {

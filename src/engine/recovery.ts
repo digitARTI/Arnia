@@ -33,7 +33,11 @@ export const fileVerifier: Verifier = (verify) => {
 export function settleIntents(store: Store, runId: string, verifier: Verifier, at: number): EffectRow[] {
   for (const effect of store.effectsOf(runId)) {
     if (effect.status !== 'intent') continue
-    if (!effect.side_effect) {
+    // Un'azione che aspettava una conferma mai consentita non è partita: il principale la esegue solo dopo il sì.
+    // Si toglie l'intento, e alla ripresa si richiede (con una conferma nuova) invece di chiedere se è avvenuta.
+    const confirm = store.pendingAt(runId, effect.site, 'confirm')
+    const neverAllowed = confirm !== null && !(confirm.status === 'answered' && confirm.answer_json === 'true')
+    if (!effect.side_effect || neverAllowed) {
       store.deleteEffect(runId, effect.site)
       continue
     }

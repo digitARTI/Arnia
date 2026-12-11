@@ -52,6 +52,8 @@ const itemOf = (row: PendingRow): PendingItem => ({
 })
 
 export interface AskOptions {
+  /** Il codice della domanda nuova; se manca, uno a caso. Per una conferma è il codice della voce del principale. */
+  id?: string
   automationId?: string | null
   expiresAt?: number | null
   /** Consegna la domanda appena creata (run.ask alla finestra, oppure una notifica). */
@@ -72,7 +74,7 @@ export class PendingQueue {
   ask(runId: string, site: string, kind: PendingKind, question: unknown, options: AskOptions, signal: AbortSignal): Promise<Outcome> {
     if (signal.aborted) return Promise.resolve({ status: 'cancelled' })
     const before = this.store.pendingAt(runId, site, kind)
-    const row = before ?? this.store.askOnce({ id: randomUUID(), runId, site, kind, question, at: this.now(), automationId: options.automationId, expiresAt: options.expiresAt })
+    const row = before ?? this.store.askOnce({ id: options.id ?? randomUUID(), runId, site, kind, question, at: this.now(), automationId: options.automationId, expiresAt: options.expiresAt })
     if (row.status === 'answered') return Promise.resolve({ status: 'answered', answer: JSON.parse(row.answer_json ?? 'null') as unknown })
     if (row.status !== 'open') return Promise.resolve({ status: row.status })
     return new Promise((resolve) => {
@@ -90,7 +92,11 @@ export class PendingQueue {
     })
   }
 
-  /** Una risposta: vale solo per una domanda aperta e della forma giusta. */
+  /**
+   * Una risposta: vale solo per una domanda aperta e della forma giusta per il suo tipo (`fits`). È il controllo
+   * che impedisce di aggirare la decisione 11.2: il principale chiede la finestra di sistema solo per un verdetto
+   * "Approvato", quindi una risposta d'altra forma a un'Approvazione umana (true, un testo, 'redo') va rifiutata qui.
+   */
   answer(id: string, answer: unknown, via: 'window' | 'native' | 'tray'): boolean {
     const row = this.store.pendingOf(id)
     if (!row || row.status !== 'open' || !fits(row.kind, answer)) return false
@@ -115,12 +121,16 @@ export class PendingQueue {
     return rows.map(itemOf)
   }
 
+  /**
+   * Le domande di contenuto aperte. Le conferme di sicurezza (`confirm`) no: le elenca il principale (confirms:list),
+   * che apre la finestra di sistema; qui si conterebbero due volte.
+   */
   list(): PendingItem[] {
-    return this.store.openPendings().map(itemOf)
+    return this.store.openPendings().filter((row) => row.kind !== 'confirm').map(itemOf)
   }
 
   count(): number {
-    return this.store.openPendings().length
+    return this.list().length
   }
 
   /** Vero se qualcuno nel motore aspetta questa domanda. */

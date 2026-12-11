@@ -460,6 +460,15 @@ export class Store {
     return this.pendingAt(ask.runId, ask.site, ask.kind)!
   }
 
+  /** La domanda di quel punto torna aperta con un codice nuovo (una conferma che il principale ha rimesso in coda). */
+  renewPending(runId: string, site: string, kind: PendingKind, ask: { id: string; question: unknown; at: number; expiresAt: number | null }): void {
+    this.db
+      .prepare(
+        "UPDATE pending SET id = ?, question_json = ?, status = 'open', answer_json = NULL, answered_via = NULL, answered_at = NULL, created_at = ?, expires_at = ? WHERE run_id = ? AND site = ? AND kind = ?",
+      )
+      .run(ask.id, JSON.stringify(ask.question), ask.at, ask.expiresAt, runId, site, kind)
+  }
+
   /** Le domande aperte, dalla più vecchia. */
   openPendings(): PendingRow[] {
     return this.db.prepare("SELECT * FROM pending WHERE status = 'open' ORDER BY created_at, id").all() as unknown as PendingRow[]
