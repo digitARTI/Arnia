@@ -675,6 +675,13 @@ textarea.review { width: 100%; font: inherit; }
   padding: 0.5rem 0.75rem; border: 1.5px dashed var(--line); border-radius: var(--radius-small);
   background: var(--surface-2); color: var(--ink);
 }
+/* "Da controllare": avvisi che non sono errori (rischio di ciclo). Sta tra la barra e la tabella. */
+.panel-check { margin-bottom: 0.875rem; }
+.panel-check h2 { margin-bottom: 0.25rem; }
+.panel-check ul { margin: 0; padding-inline-start: 1.25rem; }
+.panel-check li + li { margin-top: 0.375rem; }
+/* Le righe di sistema della Cronologia: non sono esecuzioni, si leggono più quiete. */
+.panel-table tr.system-row th, .panel-table tr.system-row td { color: var(--ink-muted); font-style: italic; }
 .panel-empty {
   padding: 1.25rem 1rem; text-align: center; color: var(--ink-muted);
   border: 1.5px dashed var(--line-soft); border-radius: var(--radius-small);

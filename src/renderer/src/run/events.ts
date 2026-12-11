@@ -79,6 +79,14 @@ export function followRun(view: EventView) {
       announce(said)
       return
     }
+    if (loose.type === 'trimmed') {
+      // Il testo di un file oltre il tetto è stato tagliato prima del modello: una riga, senza annuncio.
+      const trimmed = raw as unknown as { moduleId: string; kept: number; total: number }
+      const number = (n: number) => (Number.isFinite(n) ? n.toLocaleString(lang === 'it' ? 'it-IT' : 'en-GB') : '?')
+      const note = t('auto.trimmed', { total: number(trimmed.total), kept: number(trimmed.kept) })
+      setSteps((list) => [...list, { name: moduleOf(trimmed.moduleId)?.name ?? trimmed.moduleId, state: 'note', received: [], produced: '', note }])
+      return
+    }
     const replayed = loose.replayed === true
     const event = raw
     // Il disegno segue solo i moduli di questo progetto, non quelli di un progetto incluso.

@@ -38,6 +38,19 @@ export interface AutomationItem {
   sourcePath?: string | null
   /** L'esito dell'ultima esecuzione, se il motore lo dice. */
   lastStatus?: RunStatus | null
+  /**
+   * Solo per le automazioni su cartella: le cartelle dove il progetto scrive o sposta file e che si sovrappongono a
+   * quella osservata. Vuoto o assente: nessun rischio di ciclo.
+   */
+  cycleRisk?: string[]
+}
+
+/** Una riga di sistema della cronologia (`history:system`): non è un'esecuzione. */
+export interface SystemEvent {
+  at: number
+  event: 'suspend' | 'resume' | 'timezone' | 'start' | 'stop'
+  /** Per `timezone` il fuso nuovo, per `stop` il motivo; altrimenti null. */
+  detail: string | null
 }
 
 export interface AutomationList {
@@ -164,6 +177,8 @@ export interface AutomationServices {
   getRun(runId: string): Promise<RunDetail>
   rerun(runId: string): Promise<{ ok: true; runId?: string } | { ok: false; code: string }>
   listPending(): Promise<PendingItem[]>
+  /** Le righe di sistema, dalla più recente. Vuoto se il motore non risponde. */
+  systemEvents(filter: { from?: number; to?: number; limit?: number }): Promise<SystemEvent[]>
   listConfirms(): Promise<ConfirmItem[]>
   /** Il principale apre la finestra di sistema e dà la risposta al motore: l'interfaccia la sa solo dopo. */
   askConfirm(id: string): Promise<{ ok: true; allowed: boolean } | { ok: false }>

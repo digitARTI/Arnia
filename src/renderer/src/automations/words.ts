@@ -58,8 +58,17 @@ export function stateText(item: AutomationItem, paused: boolean, t: Translate): 
   if (item.state === 'error') return t('auto.panel.state.error', { why: whyText(item.stateDetail, t) })
   const base = !item.enabled ? t('auto.panel.state.off') : paused ? t('auto.panel.state.paused') : t('auto.panel.state.on')
   const extra = [item.running > 0 ? t('auto.panel.state.running') : '', item.queued > 0 ? t('auto.panel.state.queued', { n: String(item.queued) }) : '']
-  return [base, ...extra].filter(Boolean).join(', ')
+  const text = [base, ...extra].filter(Boolean).join(', ')
+  return item.cycleRisk?.length ? `${text}. ${t('auto.panel.state.cycle')}` : text
 }
+
+/** "a, b e c": un elenco per la persona. */
+export const listText = (items: readonly string[], t: Translate): string =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')}${t('auto.list.and')}${items.at(-1)}`
+
+/** Il rischio di ciclo di un'automazione su cartella, per intero (la sezione "Da controllare" del pannello). */
+export const cycleText = (item: AutomationItem, t: Translate): string =>
+  t('auto.panel.cycle', { name: item.name, folders: listText(item.cycleRisk ?? [], t), n: String(item.maxRunsDay) })
 
 const KIND_KEY = {
   schedule: 'auto.form.trigger.schedule',

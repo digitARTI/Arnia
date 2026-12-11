@@ -15,6 +15,7 @@ import type {
   PendingItem,
   Result,
   RunDetail,
+  SystemEvent,
 } from './api'
 
 type Fn = (...args: unknown[]) => unknown
@@ -57,6 +58,17 @@ const listOf = <T>(value: unknown, key?: string): T[] => {
   return Array.isArray(list) ? (list.filter(hasId) as T[]) : []
 }
 
+const SYSTEM_KINDS: readonly string[] = ['suspend', 'resume', 'timezone', 'start', 'stop']
+const isSystemEvent = (v: unknown): v is SystemEvent =>
+  isObject(v) && typeof v.at === 'number' && Number.isFinite(v.at) && SYSTEM_KINDS.includes(v.event as string) && (v.detail === null || typeof v.detail === 'string')
+
+/** `cycleRisk` solo come elenco di cartelle scritte per intero; altrimenti non c'è. */
+function withCycle(item: AutomationItem): AutomationItem {
+  const { cycleRisk, ...rest } = item as AutomationItem & { cycleRisk?: unknown }
+  if (!Array.isArray(cycleRisk)) return rest
+  return { ...rest, cycleRisk: cycleRisk.filter((f): f is string => typeof f === 'string' && f.length > 0) }
+}
+
 export function automationServices(bridge: AutomationBridge): AutomationServices {
   const listen = (name: string, handler: (message: unknown) => void): (() => void) => {
     const fn = bridge[name]
@@ -70,7 +82,7 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
         bridge,
         NO_LIST,
         // { ok: false, code } è il motore che non risponde: non è un elenco vuoto.
-        (v) => (isObject(v) && Array.isArray(v.items) ? { items: listOf<AutomationItem>(v, 'items'), paused: v.paused === true } : NO_LIST),
+        (v) => (isObject(v) && Array.isArray(v.items) ? { items: listOf<AutomationItem>(v, 'items').map(withCycle), paused: v.paused === true } : NO_LIST),
         'listAutomations',
       ),
     // Il principale vuole l'innesco con i suoi campi accanto a kind: { kind: 'schedule', repeat, times }.
@@ -109,6 +121,8 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
         runId,
       ),
     rerun: (runId) => safe(bridge, UNAVAILABLE, withRun, 'rerun', runId),
+    systemEvents: (filter) =>
+      safe<SystemEvent[]>(bridge, [], (v) => (isObject(v) && v.ok === true && Array.isArray(v.items) ? v.items.filter(isSystemEvent) : []), 'systemEvents', filter),
     listPending: () => safe<PendingItem[]>(bridge, [], (v) => listOf<PendingItem>(v, Array.isArray(v) ? undefined : 'items'), 'listPending'),
     listConfirms: () => safe<ConfirmItem[]>(bridge, [], (v) => listOf<ConfirmItem>(v), 'listConfirms'),
     askConfirm: (id) =>
