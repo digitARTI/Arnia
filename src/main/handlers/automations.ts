@@ -50,7 +50,14 @@ const historyQuery = z.strictObject({ filter: historyFilter, cursor: z.string().
 
 const INVALID = { ok: false as const, code: 'invalid' }
 const pendingAnswer = z.strictObject({ pendingId: code, answer: askAnswer })
-const beginMessage = z.looseObject({ runId: code, project: z.unknown(), automationId: code, web: z.looseObject({ readLocal: z.boolean() }).optional() })
+const beginMessage = z.looseObject({
+  runId: code,
+  project: z.unknown(),
+  automationId: code,
+  /** L'innesco come l'ha salvato il motore: tipo e configurazione. */
+  trigger: z.strictObject({ kind: z.enum(TRIGGER_KINDS), config: z.unknown() }),
+  web: z.looseObject({ readLocal: z.boolean() }).optional(),
+})
 const authorizeMessage = z.looseObject({ runId: code, requestId: code, request: z.record(z.string(), z.unknown()) })
 
 const KIND_WORDS: Record<Lang, Record<(typeof TRIGGER_KINDS)[number], string>> = {
@@ -198,8 +205,15 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       const { runId, automationId, web } = parsed.data
       const grant = grants.automation(automationId)
       const project = snapshotOf(parsed.data.project)
+      // L'innesco del motore nella forma consentita ({ kind, ...campi }): conta per l'impronta come la copia del progetto.
+      const saved = parsed.data.trigger
+      const config = saved.config
+      const trigger =
+        typeof config === 'object' && config !== null && !Array.isArray(config) && !('kind' in config)
+          ? { ...(config as Record<string, unknown>), kind: saved.kind }
+          : null
       // Una sola risposta per ogni differenza: il motore non impara che cosa non torna.
-      if (!grant || !project || automationFingerprint(automationId, project, grant.trigger) !== grant.fingerprint) return { ok: false, code: 'not-allowed' }
+      if (!grant || !project || !trigger || automationFingerprint(automationId, project, trigger) !== grant.fingerprint) return { ok: false, code: 'not-allowed' }
       const begun = gate.begin(project, {
         runId,
         kind: 'automation',

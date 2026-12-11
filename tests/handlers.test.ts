@@ -182,6 +182,8 @@ describe('server MCP (punti 2 e 3)', () => {
 describe('automazioni: registro, cancello per il motore, coda, verdetti', () => {
   const trigger = { kind: 'webhook', path: 'ordini' }
   const schedule = { kind: 'schedule', rule: { every: 'day', at: '08:30' } }
+  /** L'innesco come lo salva il motore e lo rimanda con gate.begin: tipo e configurazione. */
+  const saved = ({ kind, ...config }: Record<string, unknown>) => ({ kind, config })
 
   function automations(options: { answer?: boolean } = {}) {
     const grants = new Grants(join(dir, 'grants.json'))
@@ -243,11 +245,18 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
   it('il motore esegue solo la copia registrata: una copia cambiata nell’archivio è rifiutata', async () => {
     const s = automations()
     await s.activate()
-    const begin = (p: unknown, automationId = 'auto', runId = 'r1') => s.handlers.gateBegin({ runId, project: p, automationId })
+    const begin = (p: unknown, automationId = 'auto', runId = 'r1') => s.handlers.gateBegin({ runId, project: p, automationId, trigger: saved(trigger) })
     expect(begin(project({ writeFiles: true, confirmWrites: 'always' }))).toEqual({ ok: false, code: 'not-allowed' })
     expect(begin(project({ writeFiles: true, folder: '/altrove' }))).toEqual({ ok: false, code: 'not-allowed' })
     expect(begin(project({ writeFiles: true }), 'altra')).toEqual({ ok: false, code: 'not-allowed' })
     expect(begin({ format: 'niente' })).toEqual({ ok: false, code: 'not-allowed' })
+    // Anche l'innesco salvato nel motore conta: cambiato, mancante o di forma strana è rifiutato.
+    const run = (t: unknown) => s.handlers.gateBegin({ runId: 'r1', project: project({ writeFiles: true }), automationId: 'auto', trigger: t })
+    expect(run({ kind: 'webhook', config: { path: 'altro' } })).toEqual({ ok: false, code: 'not-allowed' })
+    expect(run({ kind: 'file', config: { path: 'ordini' } })).toEqual({ ok: false, code: 'not-allowed' })
+    expect(run({ kind: 'webhook', config: { path: 'ordini', kind: 'webhook' } })).toEqual({ ok: false, code: 'not-allowed' })
+    expect(run({ kind: 'webhook', config: null })).toEqual({ ok: false, code: 'not-allowed' })
+    expect(run(undefined)).toEqual({ ok: false, code: 'bad-message' })
     expect(s.gate.projectOf('r1')).toBeNull()
     expect(begin(project({ writeFiles: true }))).toEqual({ ok: true })
     expect(s.gate.projectOf('r1')).toBe('progetto')
@@ -258,11 +267,11 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     await s.activate()
     await s.activate(project({ writeFiles: true, readFiles: true }))
     expect(s.asked).toHaveLength(2)
-    expect(s.handlers.gateBegin({ runId: 'r1', project: project({ writeFiles: true }), automationId: 'auto' })).toEqual({ ok: false, code: 'not-allowed' })
-    expect(s.handlers.gateBegin({ runId: 'r2', project: project({ writeFiles: true, readFiles: true }), automationId: 'auto' })).toEqual({ ok: true })
+    expect(s.handlers.gateBegin({ runId: 'r1', project: project({ writeFiles: true }), automationId: 'auto', trigger: saved(trigger) })).toEqual({ ok: false, code: 'not-allowed' })
+    expect(s.handlers.gateBegin({ runId: 'r2', project: project({ writeFiles: true, readFiles: true }), automationId: 'auto', trigger: saved(trigger) })).toEqual({ ok: true })
     // Tolta, non parte più.
     await s.handlers['automation:forget']('auto')
-    expect(s.handlers.gateBegin({ runId: 'r3', project: project({ writeFiles: true, readFiles: true }), automationId: 'auto' })).toEqual({ ok: false, code: 'not-allowed' })
+    expect(s.handlers.gateBegin({ runId: 'r3', project: project({ writeFiles: true, readFiles: true }), automationId: 'auto', trigger: saved(trigger) })).toEqual({ ok: false, code: 'not-allowed' })
     expect(s.requests.at(-1)).toEqual({ type: 'automation.remove', body: { automationId: 'auto' } })
   })
 
@@ -270,7 +279,7 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     const s = automations()
     await s.activate()
     s.grants.addFolder('progetto', '/lavoro')
-    s.handlers.gateBegin({ runId: 'r1', project: project({ writeFiles: true }), automationId: 'auto' })
+    s.handlers.gateBegin({ runId: 'r1', project: project({ writeFiles: true }), automationId: 'auto', trigger: saved(trigger) })
     const request = { name: 'write_file', args: { path: 'a.txt', content: 'ciao' }, folder: '/lavoro', path: ['agente'], inner: false, site: 'agente#1' }
     const first = await s.handlers.gateAuthorize({ runId: 'r1', requestId: 'q1', request })
     expect(first).toEqual({ ok: false, code: 'needs-confirm', confirmId: expect.any(String) })
@@ -294,12 +303,12 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     await s.activate(web, trigger, 'hook')
     await s.activate(web, schedule, 'ore')
     const fetch = { name: 'fetch_url', args: { url: 'https://a.example/' }, folder: '', path: ['agente'], inner: false, site: 'agente#1' }
-    s.handlers.gateBegin({ runId: 'h', project: web, automationId: 'hook' })
-    s.handlers.gateBegin({ runId: 'o', project: web, automationId: 'ore' })
+    s.handlers.gateBegin({ runId: 'h', project: web, automationId: 'hook', trigger: saved(trigger) })
+    s.handlers.gateBegin({ runId: 'o', project: web, automationId: 'ore', trigger: saved(schedule) })
     expect(await s.handlers.gateAuthorize({ runId: 'h', requestId: 'q', request: fetch })).toMatchObject({ code: 'needs-confirm' })
     expect(await s.handlers.gateAuthorize({ runId: 'o', requestId: 'q', request: fetch })).toEqual({ ok: true })
     // Dopo un riavvio il motore dice che l'esecuzione aveva già letto dati locali: vale.
-    s.handlers.gateBegin({ runId: 'o2', project: web, automationId: 'ore', web: { readLocal: true } })
+    s.handlers.gateBegin({ runId: 'o2', project: web, automationId: 'ore', web: { readLocal: true }, trigger: saved(schedule) })
     expect(await s.handlers.gateAuthorize({ runId: 'o2', requestId: 'q', request: fetch })).toMatchObject({ code: 'needs-confirm' })
   })
 
@@ -326,10 +335,10 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     s.grants.addFolder('progetto', '/lavoro')
     const request = { name: 'write_file', args: { path: 'a.txt', content: 'ciao' }, folder: '/lavoro', path: ['agente'], inner: false, site: 'agente#1' }
     // Accese di default: "Scrivi senza chiedere" non basta.
-    s.handlers.gateBegin({ runId: 'prima', project: free, automationId: 'auto' })
+    s.handlers.gateBegin({ runId: 'prima', project: free, automationId: 'auto', trigger: saved(trigger) })
     expect(await s.handlers.gateAuthorize({ runId: 'prima', requestId: 'q', request })).toMatchObject({ code: 'needs-confirm' })
     await s.handlers['automation:effects']({ id: 'auto', on: false })
-    s.handlers.gateBegin({ runId: 'r', project: free, automationId: 'auto' })
+    s.handlers.gateBegin({ runId: 'r', project: free, automationId: 'auto', trigger: saved(trigger) })
     expect(await s.handlers.gateAuthorize({ runId: 'r', requestId: 'q', request })).toEqual({ ok: true })
   })
 
@@ -405,8 +414,8 @@ describe('il motore raggiunge gate.begin e gate.authorize (pacchetto S)', () => 
     })
     const p = project({ writeFiles: true })
     await automations['automation:activate']({ id: 'auto', name: 'A', trigger: { kind: 'schedule' }, project: p })
-    await runs.engineMessage({ v: 1, type: 'gate.begin', id: 1, runId: 'r1', project: p, automationId: 'auto' })
-    await runs.engineMessage({ v: 1, type: 'gate.begin', id: 2, runId: 'r2', project: project({ writeFiles: true, folder: '/x' }), automationId: 'auto' })
+    await runs.engineMessage({ v: 1, type: 'gate.begin', id: 1, runId: 'r1', project: p, automationId: 'auto', trigger: { kind: 'schedule', config: {} } })
+    await runs.engineMessage({ v: 1, type: 'gate.begin', id: 2, runId: 'r2', project: project({ writeFiles: true, folder: '/x' }), automationId: 'auto', trigger: { kind: 'schedule', config: {} } })
     grants.addFolder('progetto', '/lavoro')
     const request = { name: 'write_file', args: { path: 'a', content: 'b' }, folder: '/lavoro', path: ['agente'], inner: false, site: 's' }
     await runs.engineMessage({ v: 1, type: 'gate.authorize', id: 3, runId: 'r1', requestId: 'q', request })

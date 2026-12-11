@@ -3,6 +3,7 @@
 // motore vero nello stesso processo, collegati come nell'app (docs/tappa-3-collegamenti.md). Solo le finestre di
 // sistema, il modello e il disco degli strumenti sono finti.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Engine } from '../src/engine/engine'
@@ -165,6 +166,29 @@ describe('un’automazione a orario, dal consenso alla fine (R, S, O, Y insieme)
     await until(() => a.fromEngine.some((m) => m.type === 'gate.begin'))
     await settle()
     const page = (await a.calls.request('history.query', { filter: { automationId: 'a1' } })) as { rows: { status: string; detail: string }[] }
+    expect(page.rows).toEqual([expect.objectContaining({ status: 'refused', detail: 'not-allowed' })])
+    expect(a.written).toEqual([])
+    a.engine.shutdown()
+  })
+
+  it('un innesco cambiato a mano nell’archivio del motore non parte: gate.begin confronta anche l’innesco salvato', async () => {
+    const a = app()
+    await a.calls.request('hello', { userData: dir, lang: 'it', settings: {}, profiles: [{ id: 'ollama', baseUrl: 'http://127.0.0.1:1', local: true }], mcpServers: [] })
+    const project = agentProject(a.folder)
+    a.grants.addFolder(project.id as string, a.folder)
+    const anchor = a.clock.at + 60_000
+    await a.automations['automation:activate']({ id: 'a2', name: 'Due', trigger: { kind: 'schedule', repeat: 'minutes', every: 5, anchor }, project })
+    // Qualcuno cambia l'innesco direttamente nell'archivio (la copia del progetto resta quella consentita).
+    const db = new DatabaseSync(join(dir, 'archivio.db'))
+    db.prepare('UPDATE automations SET trigger_json = ? WHERE id = ?').run(JSON.stringify({ repeat: 'minutes', every: 10, anchor }), 'a2')
+    db.close()
+    // L'innesco riparte leggendo la riga cambiata.
+    await a.calls.request('automation.setEnabled', { automationId: 'a2', enabled: false })
+    await a.calls.request('automation.setEnabled', { automationId: 'a2', enabled: true })
+    a.clock.advance(60_000)
+    await until(() => a.fromEngine.some((m) => m.type === 'gate.begin'))
+    await settle()
+    const page = (await a.calls.request('history.query', { filter: { automationId: 'a2' } })) as { rows: { status: string; detail: string }[] }
     expect(page.rows).toEqual([expect.objectContaining({ status: 'refused', detail: 'not-allowed' })])
     expect(a.written).toEqual([])
     a.engine.shutdown()

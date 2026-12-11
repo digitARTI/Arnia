@@ -179,7 +179,20 @@ export type FromMain = z.infer<typeof fromMain>
 const fromEngine = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('run.event'), runId: code, seq: z.number().int().nonnegative(), event: runEvent }),
   z.strictObject({ v, type: z.literal('run.ended'), runId: code, outcome: z.enum(['done', 'stopped', 'error']), summary: text(2000) }),
-  z.strictObject({ v, type: z.literal('gate.begin'), id, runId: code, project: z.unknown(), automationId: code, web: z.strictObject({ readLocal: z.boolean() }).optional() }),
+  /**
+   * `trigger` è l'innesco salvato nel motore (tipo e configurazione): il principale lo confronta con quello consentito,
+   * così un innesco cambiato a mano nell'archivio non parte.
+   */
+  z.strictObject({
+    v,
+    type: z.literal('gate.begin'),
+    id,
+    runId: code,
+    project: z.unknown(),
+    automationId: code,
+    trigger: z.strictObject({ kind: z.enum(['schedule', 'file', 'webhook', 'email']), config: z.unknown() }),
+    web: z.strictObject({ readLocal: z.boolean() }).optional(),
+  }),
   z.strictObject({ v, type: z.literal('gate.authorize'), id, runId: code, requestId: code, request: toolRequest }),
   z.strictObject({ v, type: z.literal('gate.end'), runId: code }),
   /**

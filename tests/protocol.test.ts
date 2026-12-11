@@ -81,7 +81,7 @@ describe('dal motore al principale', () => {
     { v, type: 'run.ask', runId: 'r1', askId: 'a2', kind: 'review', payload: { moduleId: 'm', request: { message: 'ok?', text: 't', allowEdit: true, notify: false } } },
     { v, type: 'run.ask', runId: 'r1', askId: 'a3', kind: 'step', payload: { moduleId: 'm', received: ['x'] }, automationId: 'a' },
     { v, type: 'run.ended', runId: 'r1', outcome: 'done', summary: '' },
-    { v, type: 'gate.begin', id: 1, runId: 'r1', project: {}, automationId: 'a' },
+    { v, type: 'gate.begin', id: 1, runId: 'r1', project: {}, automationId: 'a', trigger: { kind: 'schedule', config: {} } },
     { v, type: 'gate.authorize', id: 2, runId: 'r1', requestId: 'q1', request },
     { v, type: 'gate.end', runId: 'r1' },
     { v, type: 'tool.run', id: 3, runId: 'r1', requestId: 'q1', request },

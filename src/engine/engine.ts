@@ -513,7 +513,15 @@ export class Engine {
     const readLocal = trigger.untrusted === true || store.effectsOf(runId).some((e) => e.status === 'done' && readsLocalData({ name: e.tool, server: e.server ?? undefined }))
     let gate: { ok: boolean; code?: string }
     try {
-      gate = (await this.request('gate.begin', { runId, project, automationId: automation.id, ...(recovered || readLocal ? { web: { readLocal } } : {}) })) as { ok: boolean; code?: string }
+      // Anche l'innesco salvato: il principale lo confronta con quello consentito dalla persona.
+      const savedTrigger = { kind: automation.trigger_kind, config: JSON.parse(automation.trigger_json) as unknown }
+      gate = (await this.request('gate.begin', {
+        runId,
+        project,
+        automationId: automation.id,
+        trigger: savedTrigger,
+        ...(recovered || readLocal ? { web: { readLocal } } : {}),
+      })) as { ok: boolean; code?: string }
     } catch (error) {
       gate = { ok: false, code: (error as { code?: string }).code ?? 'gate' }
     }

@@ -216,7 +216,7 @@ describe('richieste del motore', () => {
 
   it('il motore non registra da solo esecuzioni di automazioni: non ancora', async () => {
     const s = setup()
-    await s.handlers.engineMessage({ v, type: 'gate.begin', id: 9, runId: 'x', project: project(), automationId: 'a' })
+    await s.handlers.engineMessage({ v, type: 'gate.begin', id: 9, runId: 'x', project: project(), automationId: 'a', trigger: { kind: 'schedule', config: {} } })
     expect(s.replies).toEqual([{ re: 9, body: { ok: false, code: 'not-implemented' } }])
   })
 })
