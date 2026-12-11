@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { ModelCall, RunEvent, ServerTool, ToolRequest } from '../shared/engine'
 import { LlmError, streamChat, type ChatMessage } from '../shared/openai'
-import { readsLocalData } from '../shared/policy'
+import { readsLocalData, untrustedNotice, wrapUntrusted, type UntrustedSource } from '../shared/policy'
 import { loadProject, type Project } from '../shared/project'
 import { parseFromMain, parseReply, PROTOCOL_VERSION, type AskAnswer, type FromEngine, type FromMain, type ReplyType, type RunAsk } from '../shared/protocol'
 import type { Checkpoint } from '../shared/resume'
@@ -59,6 +59,22 @@ const REQUEST_TIMEOUT = 30_000
 const MAX_CONFIRM_ROUNDS = 5
 /** Ogni quanto il motore scrive il tempo rimasto e controlla le domande scadute e la manutenzione. */
 const TICK = 30_000
+
+/** Quanto prima di un orario il motore chiede di restare sveglio (App Nap sul Mac, 2.9). */
+const BUSY_AHEAD = 3 * 60_000
+
+/** Un testo che l'innesco ha già chiuso nell'involucro, con niente fuori e nessun altro tag dentro. */
+function alreadyWrapped(value: string, source: UntrustedSource): boolean {
+  const match = new RegExp(`^<${source}(?:\\s[^>\\n]*)?>\\n([\\s\\S]*)\\n</${source}>$`).exec(value)
+  return match !== null && !/<\s*\/?\s*(?:email|webhook|file)/i.test(match[1])
+}
+
+/** L'avviso sui dati da fuori in testa alle istruzioni del modello (2.6, punto 5). */
+function withNotice(messages: ChatMessage[], notice: string): ChatMessage[] {
+  const [first, ...rest] = messages
+  if (first?.role === 'system') return [{ ...first, content: `${notice}\n\n${first.content}` }, ...rest]
+  return [{ role: 'system', content: notice }, ...messages]
+}
 
 const realClock: Clock = {
   now: () => Date.now(),
@@ -113,6 +129,8 @@ export class Engine {
   private chatWith: typeof streamChat
   private verify: Verifier
   private ticker: unknown = null
+  /** L'ultimo `busy` mandato al principale. */
+  private busy = false
   /** Il tempo rimasto di ogni esecuzione: l'ultimo detto e quando. */
   private budgets = new Map<string, { left: number; at: number }>()
 
@@ -307,11 +325,21 @@ export class Engine {
           if (run) run.detail = 'expired'
         }
         this.maintain()
+        this.updateBusy()
       } catch (error) {
         this.log('error', `archivio: ${String(error)}`)
       }
       this.tick()
     }, TICK)
+  }
+
+  /** Dice al principale se tenere sveglio il processo: un'esecuzione in corso, o un orario entro pochi minuti. */
+  private updateBusy(): void {
+    const due = this.automations?.nearestDue() ?? null
+    const busy = this.runs.size > 0 || (due !== null && due - this.now() <= BUSY_AHEAD)
+    if (busy === this.busy) return
+    this.busy = busy
+    this.send({ type: 'busy', busy })
   }
 
   /** Ogni 30 secondi di lavoro si scrive il tempo rimasto (4.4). Le attese della persona non contano. */
@@ -362,6 +390,7 @@ export class Engine {
     const runId = message.runId
     const run: LiveRun = { controller: new AbortController(), seq: 0, automationId: null }
     this.runs.set(runId, run)
+    this.updateBusy()
     const at = this.now()
     try {
       const hash = this.store?.saveSnapshot(project)
@@ -390,12 +419,18 @@ export class Engine {
   }
 
   /** Le porte di un'esecuzione, con ripetizione, diario e coda delle domande. */
-  private ports(runId: string, run: LiveRun, options: { automationId: string | null; expiresAt?: () => number | null; guard?: ReturnType<typeof spendGuard> }): RunPorts {
+  private ports(
+    runId: string,
+    run: LiveRun,
+    options: { automationId: string | null; expiresAt?: () => number | null; guard?: ReturnType<typeof spendGuard>; untrusted?: boolean },
+  ): RunPorts {
     const store = this.store!
+    const notice = untrustedNotice(this.lang)
     const base: RunPorts = {
       emit: (event) => this.emit(runId, run, event),
       local: (id) => this.profiles.get(id)?.local === true,
-      chat: (call, onDelta, s) => this.chat(runId, call, onDelta, s),
+      // Dati da fuori: il modello riceve sempre l'avviso, anche alla ripresa (fa parte della richiesta registrata).
+      chat: (call, onDelta, s) => this.chat(runId, options.untrusted ? { ...call, messages: withNotice(call.messages, notice) } : call, onDelta, s),
       tool: (request, s) => this.tool(runId, run, request, s),
       serverTools: (servers, s) => this.serverTools(runId, servers, s),
       ask: (ask, site, s) => this.ask(runId, run, ask, site, s, options),
@@ -447,6 +482,7 @@ export class Engine {
       this.emit(runId, run, { type: 'error', code: 'module', cause: { message: String(error) } })
     } finally {
       this.runs.delete(runId)
+      this.updateBusy()
       try {
         this.store?.endRun(runId, outcome, '', this.now())
       } catch (error) {
@@ -486,6 +522,7 @@ export class Engine {
 
     const run: LiveRun = { controller: new AbortController(), seq: store.maxSeq(runId) + 1, automationId: automation.id }
     this.runs.set(runId, run)
+    this.updateBusy()
     const budget = row.budget_left_ms ?? project.permissions.maxMinutes * 60_000
     store.runStarted(runId, budget, this.now())
     this.budgets.set(runId, { left: budget, at: this.now() })
@@ -493,6 +530,7 @@ export class Engine {
       automationId: automation.id,
       expiresAt: () => this.now() + automation.pending_hours * 3_600_000,
       guard: spendGuard(store, automation, this.now),
+      untrusted: trigger.untrusted === true,
     }
     // Passo 10: il Registro dice che la ripresa ricostruisce i passi senza ripetere azioni.
     if (recovered) {
@@ -505,7 +543,14 @@ export class Engine {
       }
     }
     const inputs = JSON.parse(automation.inputs_json) as Record<string, string>
-    const answers = Object.fromEntries(Object.entries(inputs).filter(([, field]) => trigger.fields?.[field] !== undefined).map(([moduleId, field]) => [moduleId, trigger.fields![field]]))
+    // Un testo da fuori arriva all'Ingresso chiuso nell'involucro, che il testo non può chiudere (2.6, punto 5).
+    const source: UntrustedSource = automation.trigger_kind === 'email' || automation.trigger_kind === 'file' ? automation.trigger_kind : 'webhook'
+    const valueOf = (field: string, value: string) => (trigger.untrusted !== true || alreadyWrapped(value, source) ? value : wrapUntrusted(source, { field }, value))
+    const answers = Object.fromEntries(
+      Object.entries(inputs)
+        .filter(([, field]) => trigger.fields?.[field] !== undefined)
+        .map(([moduleId, field]) => [moduleId, valueOf(field, trigger.fields![field])]),
+    )
 
     let outcome: 'done' | 'stopped' | 'error' = 'error'
     try {
@@ -533,6 +578,7 @@ export class Engine {
     } finally {
       this.runs.delete(runId)
       this.budgets.delete(runId)
+      this.updateBusy()
       // Dopo la chiusura del motore l'esecuzione resta "interrotta": riprenderà al prossimo avvio.
       if (this.store === store) this.finished(store, runId, run, outcome, automation)
     }
