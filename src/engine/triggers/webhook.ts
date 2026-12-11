@@ -405,6 +405,8 @@ export function createWebhookTrigger(options: WebhookOptions): Trigger {
 
 // La fabbrica del registro (triggers/index.ts). Il server condiviso e la chiave li collega il motore con
 // `configureWebhook` (vedi docs/tappa-3-W.md): senza, ogni automazione webhook va in errore "manca la chiave".
+// Per questo `factory` resta null finché la sessione "collegamenti" non collega la fonte delle chiavi: allora
+// basta `factory = webhookFactory` (o registrare `webhookFactory` in triggers/index.ts).
 
 let defaults: { secretDigest: WebhookOptions['secretDigest']; hub: HubOptions } = { secretDigest: () => null, hub: {} }
 let shared: WebhookHub | null = null
@@ -429,4 +431,6 @@ export function configureWebhook(options: HubOptions & { secretDigest?: WebhookO
   if (shared && hub.port !== undefined) void shared.setPort(hub.port)
 }
 
-export const factory: TriggerFactory = () => createWebhookTrigger({ hub: webhookHub(), secretDigest: (id) => defaults.secretDigest(id) })
+export const webhookFactory: TriggerFactory = () => createWebhookTrigger({ hub: webhookHub(), secretDigest: (id) => defaults.secretDigest(id) })
+
+export const factory: TriggerFactory | null = null
