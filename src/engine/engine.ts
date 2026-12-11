@@ -6,7 +6,7 @@
 // all'avvio si riprende ciò che era a metà (recovery.ts); le automazioni passano dal distributore (automations.ts).
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { ModelCall, RunEvent, ServerTool, ToolRequest } from '../shared/engine'
+import type { ModelCall, RunEvent, RunMemory, ServerTool, ToolRequest } from '../shared/engine'
 import { LlmError, streamChat, type ChatMessage } from '../shared/openai'
 import { readsLocalData, untrustedNotice, wrapUntrusted, type UntrustedSource } from '../shared/policy'
 import { loadProject, type Project } from '../shared/project'
@@ -19,7 +19,7 @@ import { checkpointOf, fileVerifier, planRecovery, resumePoint, unknownQuestion,
 import { replayChat } from './replay'
 import { pruneArchive, retentionDays } from './retention'
 import { dayKey, spendGuard } from './spend'
-import { executeRun, memoryOf, resumePlan, type RunPorts } from './runner'
+import { executeRun, resumePlan, type RunPorts } from './runner'
 import { SCHEMA_VERSION } from './migrations'
 import { openStore, type EffectRow, type RunRow, type Store } from './store'
 import { loginFromSecret, testLogin } from './mail/account'
@@ -157,7 +157,6 @@ export class Engine {
   private settings: Record<string, unknown> = {}
   private lang: 'it' | 'en' = 'it'
   private runs = new Map<string, LiveRun>()
-  private conversations = new Map<string, Map<string, ChatMessage[]>>()
   private requests = new Map<number, { type: ReplyType; resolve: (body: unknown) => void; reject: (error: unknown) => void }>()
   private nextId = 1
   private clock: Clock
@@ -528,14 +527,33 @@ export class Engine {
     } catch (error) {
       this.log('error', `archivio: ${String(error)}`)
     }
-    let memory = undefined
-    if (message.kind === 'chat' && message.conversationId) {
-      if (!this.conversations.has(message.conversationId)) this.conversations.set(message.conversationId, new Map())
-      memory = memoryOf(this.conversations.get(message.conversationId)!)
-    }
+    // La memoria della Conversazione sta nell'archivio, per codice di conversazione: un riavvio del motore non la perde.
+    const memory = message.kind === 'chat' && message.conversationId ? this.memory(message.conversationId) : undefined
     // Prima la risposta a run.start, poi gli eventi: si comincia al giro successivo.
     setImmediate(() => void this.execute(runId, run, project, message, plan, memory))
     return { ok: true, kept: plan?.done ?? [] }
+  }
+
+  /** La memoria di una Conversazione nell'archivio. Un valore illeggibile vale come nessun messaggio. */
+  private memory(conversationId: string): RunMemory {
+    return {
+      get: (key) => {
+        try {
+          const json = this.store?.memoryOf(conversationId, key)
+          const messages = json ? (JSON.parse(json) as unknown) : null
+          return Array.isArray(messages) ? (messages as ChatMessage[]) : undefined
+        } catch {
+          return undefined
+        }
+      },
+      set: (key, messages) => {
+        try {
+          this.store?.setMemory(conversationId, key, JSON.stringify(messages), this.now())
+        } catch (error) {
+          this.log('error', `archivio: ${String(error)}`)
+        }
+      },
+    }
   }
 
   /** Le porte di un'esecuzione, con ripetizione, diario e coda delle domande. */
@@ -577,7 +595,7 @@ export class Engine {
     project: Project,
     message: Extract<FromMain, { type: 'run.start' }>,
     plan: { done: string[]; values: Record<string, unknown> } | null,
-    memory: ReturnType<typeof memoryOf> | undefined,
+    memory: RunMemory | undefined,
   ): Promise<void> {
     const signal = run.controller.signal
     let outcome: 'done' | 'stopped' | 'error' = 'error'
