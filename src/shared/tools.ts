@@ -117,6 +117,16 @@ export function toolDef(name: string): ToolDef | undefined {
 }
 
 /** Vero se lo strumento lavora dentro una cartella, che deve essere autorizzata per il progetto. */
+/**
+ * Un solo nome di file o di cartella (Salva file, Sposta file): niente cartelle, niente "..", niente caratteri
+ * che Windows non accetta né caratteri di controllo. Il nome ripulito, oppure null.
+ */
+export function plainName(value: unknown): string | null {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name || name.length > 100 || name === '.' || name === '..' || /[\\/:*?"<>|]/.test(name)) return null
+  return [...name].some((ch) => ch.codePointAt(0)! < 0x20) ? null : name
+}
+
 export function usesFolder(def: ToolDef): boolean {
   return def.usesFolder ?? def.enabledBy !== 'web'
 }

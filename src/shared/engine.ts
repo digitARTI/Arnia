@@ -5,7 +5,7 @@ import { fieldNames, fieldPort, fill, parseStructured, pick, slotOf } from './va
 import type { KnowledgeRequest, KnowledgeResult, KnowledgeSummary } from './knowledge'
 import type { ChatMessage, ChatResult, ToolSpec } from './openai'
 import type { Project, ProjectModule } from './project'
-import { specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
+import { plainName, specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
 import { checkAddress } from './mail'
 import { unwrapUntrusted } from './policy'
 
@@ -151,12 +151,6 @@ function backupHelps(failure: RunFailure, onCap: boolean): boolean {
 const badArgument = (moduleId: string, code: 'bad-name' | 'bad-address', message: string): Failure =>
   new Failure({ type: 'error', code: 'module', moduleId, cause: { code, message } })
 
-/** Un solo nome di file o di cartella: niente cartelle, niente "..", niente caratteri che Windows non accetta. */
-function plainName(value: string): string | null {
-  const name = value.trim()
-  if (!name || name.length > 100 || name === '.' || name === '..' || /[\\/:*?"<>|\u0000-\u001f]/.test(name)) return null
-  return name
-}
 
 /** Una ripresa che non corrisponde a ciò che era registrato: nessuna strada alternativa la sistema. */
 const diverged = (failure: RunFailure): boolean => (failure.cause as { code?: unknown } | null | undefined)?.code === 'replay-diverged'

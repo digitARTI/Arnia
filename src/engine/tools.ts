@@ -6,6 +6,7 @@ import { link, lstat, mkdir, realpath, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ToolRequest } from '../shared/engine'
 import { checkAddress, type MailLogin } from '../shared/mail'
+import { plainName } from '../shared/tools'
 import { saveDraft } from './mail/draft'
 import type { MailSource } from './mail/source'
 
@@ -27,11 +28,6 @@ const inside = (root: string, target: string): boolean => {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-/** Lo stesso controllo del modulo: un solo nome, niente cartelle, niente caratteri che Windows non accetta. */
-const plainName = (value: unknown): string | null => {
-  const name = typeof value === 'string' ? value.trim() : ''
-  return name && name.length <= 100 && name !== '.' && name !== '..' && !/[\\/:*?"<>|\u0000-\u001f]/.test(name) ? name : null
-}
 
 /** Dove andrà il file: serve anche al diario, per controllare dopo un arresto se lo spostamento è avvenuto. */
 export function moveTarget(folder: string, path: string, to: string): { from: string; to: string } {

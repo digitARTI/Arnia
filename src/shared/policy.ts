@@ -102,7 +102,8 @@ export function allowedUse(project: Project, module: ProjectModule, use: ToolUse
       if (use.name !== own) return 'not-allowed'
     } else if (module.type !== 'agent' || def.enabledBy === 'module' || c[def.enabledBy] !== true) return 'not-allowed'
     const folder = typeof c.folder === 'string' ? c.folder : ''
-    if (usesFolder(def) ? !folder || folder !== use.folder : use.folder !== '') return 'not-allowed'
+    // Uno strumento con cartella: proprio quella del modulo. La bozza di un modulo: nessuna cartella. Il web la ignora.
+    if (usesFolder(def) ? !folder || folder !== use.folder : def.enabledBy === 'module' && use.folder !== '') return 'not-allowed'
   }
   const limits = project.permissions
   const def = use.server ? undefined : toolDef(use.name)
