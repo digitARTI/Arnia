@@ -550,7 +550,8 @@ describe('lettura dei messaggi: dati non fidati', () => {
     const start = Date.now()
     const m = await read(big.subarray(0, MAX_MESSAGE_BYTES), true)
     expect(Date.now() - start).toBeLessThan(10_000)
-    expect(m.fields.testo.length).toBeLessThan(260_000)
+    expect(m.fields.testo.length).toBeLessThan(100_000)
+    for (const value of Object.values(m.fields)) expect(value.length).toBeLessThanOrEqual(100_000)
   })
 
   it('intestazioni ripetute, codifica latina e Message-ID mancante', async () => {

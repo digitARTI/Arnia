@@ -8,8 +8,11 @@ import { wrapUntrusted } from '../../shared/policy'
 
 /** Il tetto del messaggio letto dal server: oltre, si taglia (5.4, "corpo letto fino a 1 MB"). */
 export const MAX_MESSAGE_BYTES = 1024 * 1024
-/** Il tetto del testo passato al progetto, in caratteri. */
-export const MAX_TEXT_CHARS = 200_000
+/**
+ * Il tetto del testo passato al progetto, in caratteri: con l'involucro e la nota sul taglio resta sotto i 100 000
+ * caratteri che il protocollo accetta per una risposta a un Ingresso (src/shared/protocol.ts, `answers`).
+ */
+export const MAX_TEXT_CHARS = 95_000
 /** L'HTML oltre questa lunghezza non si converte in testo: un HTML enorme non blocca il motore. */
 const MAX_HTML_CHARS = 2 * MAX_MESSAGE_BYTES
 const MAX_ATTACHMENTS = 50
