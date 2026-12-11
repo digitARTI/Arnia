@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Prova di una settimana della tappa 3 di Arnia: nessuna dipendenza, si avvia con node prova.ts"
+}
