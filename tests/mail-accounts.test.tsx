@@ -79,7 +79,7 @@ describe('account di posta nelle impostazioni', () => {
     await user.click(await screen.findByRole('button', { name: 'Togli anna@gmail.com' }))
     await user.click(screen.getByRole('button', { name: 'Togli lo stesso' }))
     expect(removed).toEqual(['m1'])
-    await waitFor(() => expect(screen.getByText(/Nessun account di posta/)).toBeTruthy())
+    expect(await screen.findByText(/Nessun account di posta/)).toBeTruthy()
     expect(announced).toEqual(['Account anna@gmail.com tolto.'])
     expect(fuoco()).toBe(screen.getByRole('heading', { name: 'Account di posta' }))
   })

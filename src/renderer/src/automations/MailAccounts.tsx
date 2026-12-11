@@ -27,17 +27,29 @@ export function MailAccounts(props: { t: Translate; automations: AutomationServi
   const [focus, setFocus] = useState<Focus>(null)
   const section = useRef<HTMLElement>(null)
 
-  const reload = useCallback(async () => {
-    if (!mail) return
-    const [list, autos] = await Promise.all([mail.listMailAccounts().catch(() => []), automations.list()])
-    setAccounts(list)
-    setItems(autos.items)
-    return list
-  }, [mail, automations])
+  const read = useCallback(
+    async () => (mail ? Promise.all([mail.listMailAccounts().catch((): MailAccountInfo[] => []), automations.list()]) : null),
+    [mail, automations],
+  )
+  const reload = async () => {
+    const found = await read()
+    if (!found) return
+    setAccounts(found[0])
+    setItems(found[1].items)
+    return found[0]
+  }
 
   useEffect(() => {
-    void reload()
-  }, [reload])
+    let live = true
+    void read().then((found) => {
+      if (!live || !found) return
+      setAccounts(found[0])
+      setItems(found[1].items)
+    })
+    return () => {
+      live = false
+    }
+  }, [read])
 
   useLayoutEffect(() => {
     if (!focus) return
