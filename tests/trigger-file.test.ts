@@ -214,6 +214,17 @@ describe('innesco su cartella: la configurazione', () => {
     // Una cartella che contiene quella osservata: il modulo può scriverci dentro.
     expect(cycleRisk(config(join(dir, 'in'), { recursive: false }), [dir, join(dir, 'altro')])).toEqual([dir])
   })
+
+  it('rischio di ciclo con percorsi di Windows, senza node:path (shared gira anche nell’interfaccia)', () => {
+    const watch = { folder: 'C:\\Users\\Anna\\In arrivo', recursive: true }
+    expect(cycleRisk(watch, ['c:/users/anna/in arrivo/Fatte', 'C:\\Users\\Anna', 'D:\\Users\\Anna\\In arrivo', 'C:\\Users\\Anna\\In arrivo 2'])).toEqual([
+      'c:/users/anna/in arrivo/Fatte',
+      'C:\\Users\\Anna',
+    ])
+    expect(cycleRisk({ ...watch, recursive: false }, ['C:\\Users\\Anna\\In arrivo\\Fatte', 'C:\\Users\\Anna\\.\\In arrivo'])).toEqual(['C:\\Users\\Anna\\.\\In arrivo'])
+    // Un percorso del Mac non contiene mai uno di Windows.
+    expect(cycleRisk({ folder: '/Users/anna', recursive: true }, ['C:\\Users\\anna'])).toEqual([])
+  })
 })
 
 describe('innesco su cartella: i file nuovi', () => {

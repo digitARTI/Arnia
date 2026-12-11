@@ -2,8 +2,7 @@
 // sposta file in una cartella che si sovrappone a quella osservata, e ogni file nuovo può farla ripartire. Non decide
 // nulla: lo dicono la finestra di sistema dell'attivazione (principale) e i Problemi del pannello (dal motore, con
 // automations.list). Restano le difese vere: i file scritti da Arnia ignorati e la valvola delle esecuzioni al giorno.
-// Usa node:path: solo il principale e il motore lo importano, mai l'interfaccia.
-import { isAbsolute, relative, resolve } from 'node:path'
+// Senza node:path (shared gira anche senza Node): i percorsi si confrontano a pezzi, già assoluti.
 import { powersOf } from './powers'
 import type { Project } from './project'
 
@@ -13,11 +12,29 @@ export function writeFolders(project: Project): string[] {
   return [...new Set(folders)]
 }
 
-/** Vero se `inner` è `outer` o sta dentro `outer` (su Windows senza badare a maiuscole e minuscole, come path.relative). */
+/** Un percorso assoluto del Mac (/…) o di Windows (C:\…, \\server\…). */
+export function isAbsolutePath(path: string): boolean {
+  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
+}
+
+/** I pezzi di un percorso assoluto, con `.` e `..` risolti; su Windows in minuscolo, come confronta path.relative. */
+function parts(path: string): string[] {
+  const windows = !path.startsWith('/')
+  const out: string[] = []
+  for (const part of path.split(windows ? /[\\/]+/ : /\/+/)) {
+    if (part === '' || part === '.') continue
+    if (part === '..') out.pop()
+    else out.push(windows ? part.toLowerCase() : part)
+  }
+  return out
+}
+
+/** Vero se `inner` è `outer` o sta dentro `outer` (su Windows senza badare a maiuscole e minuscole). */
 function within(outer: string, inner: string): { same: boolean; inside: boolean } {
-  const rel = relative(resolve(outer), resolve(inner))
-  if (rel === '') return { same: true, inside: true }
-  return { same: false, inside: !rel.startsWith('..') && !isAbsolute(rel) }
+  const a = parts(outer)
+  const b = parts(inner)
+  if (outer.startsWith('/') !== inner.startsWith('/') || b.length < a.length || a.some((part, i) => part !== b[i])) return { same: false, inside: false }
+  return { same: a.length === b.length, inside: true }
 }
 
 /**
@@ -37,6 +54,6 @@ export function cycleRisk(watch: { folder: string; recursive: boolean }, folders
 export function cycleRiskOf(kind: string, config: unknown, project: Project): string[] | null {
   if (kind !== 'file') return null
   const c = config as { folder?: unknown; recursive?: unknown } | null
-  if (!c || typeof c.folder !== 'string' || !isAbsolute(c.folder)) return []
+  if (!c || typeof c.folder !== 'string' || !isAbsolutePath(c.folder)) return []
   return cycleRisk({ folder: c.folder, recursive: c.recursive === true }, writeFolders(project))
 }
