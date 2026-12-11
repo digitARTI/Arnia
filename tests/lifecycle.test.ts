@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La vita dell'app (docs/tappa-3.md, 6.2–6.3): finestra chiusa, uscita, seconda istanza, avvio all'accesso.
-import { createLifecycle, readAutomations, type AutomationsState, type LifecycleDeps } from '../src/main/lifecycle'
+import { automationIdsOf, cleanup, createLifecycle, readAutomations, registerSystemChannels, type AutomationsState, type LifecycleDeps } from '../src/main/lifecycle'
 
 function setup(over: Partial<{ keep: boolean; automations: AutomationsState; running: number; confirm: boolean; windowsClose: boolean }> = {}) {
   const log: string[] = []
@@ -164,5 +164,64 @@ describe('risposta del motore alle automazioni', () => {
     for (const reply of [null, 'x', { ok: false, code: 'not-implemented' }, { items: 'no' }, { items: [null, 3] }]) {
       expect(readAutomations(reply, known)).toEqual({ active: 0, paused: false })
     }
+  })
+})
+
+describe('Togli automazioni e avvio all’accesso', () => {
+  function deps(answers: { cleanup: boolean; archive: boolean }, ids = ['a', 'b', 'c']) {
+    const log: string[] = []
+    return {
+      log,
+      deps: {
+        confirm: async (kind: 'cleanup' | 'archive') => (log.push(`ask ${kind}`), answers[kind]),
+        setLogin: (on: false) => (log.push(`login ${on}`), { ok: true }),
+        automationIds: async () => ids,
+        disable: async (id: string) => (log.push(`off ${id}`), id !== 'c'),
+        deleteArchive: async () => void log.push('delete archive'),
+      },
+    }
+  }
+
+  it('chiede, spegne l’avvio all’accesso e ogni automazione, poi chiede dell’archivio', async () => {
+    const { log, deps: d } = deps({ cleanup: true, archive: false })
+    expect(await cleanup(d)).toEqual({ ok: true, login: true, disabled: 2, failed: 1, archive: false })
+    expect(log).toEqual(['ask cleanup', 'login false', 'off a', 'off b', 'off c', 'ask archive'])
+  })
+
+  it('l’archivio si cancella solo con la seconda conferma', async () => {
+    const { log, deps: d } = deps({ cleanup: true, archive: true }, [])
+    expect(await cleanup(d)).toEqual({ ok: true, login: true, disabled: 0, failed: 0, archive: true })
+    expect(log.at(-1)).toBe('delete archive')
+  })
+
+  it('"Annulla" non tocca nulla', async () => {
+    const { log, deps: d } = deps({ cleanup: false, archive: true })
+    expect(await cleanup(d)).toEqual({ ok: false, code: 'cancelled' })
+    expect(log).toEqual(['ask cleanup'])
+  })
+
+  it('legge gli identificativi con prudenza', () => {
+    expect(automationIdsOf({ items: [{ id: 'a' }, { id: '' }, { id: 3 }, null, { id: 'b' }] })).toEqual(['a', 'b'])
+    expect(automationIdsOf({ ok: false, code: 'not-implemented' })).toEqual([])
+  })
+})
+
+describe('canali per le Impostazioni', () => {
+  it('registra tre canali e rifiuta un valore che non è vero o falso', async () => {
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+    const set: boolean[] = []
+    registerSystemChannels(
+      { handle: (channel, listener) => void handlers.set(channel, listener) },
+      {
+        login: { get: () => ({ on: false, status: 'off' }), set: (on) => (set.push(on), { ok: true }) },
+        cleanup: async () => ({ ok: false, code: 'cancelled' }),
+      },
+    )
+    expect([...handlers.keys()]).toEqual(['system:login', 'system:login-set', 'system:cleanup'])
+    expect(handlers.get('system:login')!({})).toEqual({ on: false, status: 'off' })
+    expect(handlers.get('system:login-set')!({}, 'si')).toEqual({ ok: false, code: 'invalid' })
+    expect(handlers.get('system:login-set')!({}, true)).toEqual({ ok: true })
+    expect(set).toEqual([true])
+    expect(await handlers.get('system:cleanup')!({})).toEqual({ ok: false, code: 'cancelled' })
   })
 })

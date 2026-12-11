@@ -118,3 +118,99 @@ export function createLifecycle(deps: LifecycleDeps) {
 }
 
 export type Lifecycle = ReturnType<typeof createLifecycle>
+
+// --- Testi delle finestre di sistema di questo file ------------------------------------------------------------
+
+export const LIFE_TEXTS = {
+  it: {
+    quit: 'Ci sono {n} esecuzioni in corso. Fermarle ed uscire?',
+    quitOne: 'C’è 1 esecuzione in corso. Fermarla ed uscire?',
+    quitDetail: 'Le esecuzioni a mano risulteranno interrotte e potrai riprenderle. Le automazioni restano attive per il prossimo avvio.',
+    quitYes: 'Ferma ed esci',
+    cancel: 'Annulla',
+    cleanup: 'Togliere le automazioni e l’avvio all’accesso?',
+    cleanupDetail:
+      'Arnia non partirà più all’accesso al computer e tutte le automazioni si spegneranno. Fallo prima di spostare Arnia nel Cestino. I tuoi progetti restano dove sono.',
+    cleanupYes: 'Togli',
+    archive: 'Cancellare anche l’archivio delle esecuzioni?',
+    archiveDetail: 'La cronologia di tutte le esecuzioni andrà persa. Arnia si chiuderà. Le impostazioni e i progetti restano.',
+    archiveYes: 'Cancella l’archivio',
+    archiveNo: 'Lascia l’archivio',
+  },
+  en: {
+    quit: 'There are {n} runs in progress. Stop them and quit?',
+    quitOne: 'There is 1 run in progress. Stop it and quit?',
+    quitDetail: 'Manual runs will be marked as interrupted and you can resume them. Automations stay active for the next start.',
+    quitYes: 'Stop and quit',
+    cancel: 'Cancel',
+    cleanup: 'Remove automations and start at login?',
+    cleanupDetail:
+      'Arnia will no longer start when you log in and every automation will be turned off. Do this before moving Arnia to the Trash. Your projects stay where they are.',
+    cleanupYes: 'Remove',
+    archive: 'Also delete the run history?',
+    archiveDetail: 'The history of every run will be lost. Arnia will close. Settings and projects stay.',
+    archiveYes: 'Delete the history',
+    archiveNo: 'Keep the history',
+  },
+} as const
+
+// --- "Togli automazioni e avvio all'accesso" (6.5) -------------------------------------------------------------
+
+export interface CleanupDeps {
+  /** Finestra di sistema: vero solo per la scelta esplicita; Invio ed Esc scelgono la risposta prudente. */
+  confirm(kind: 'cleanup' | 'archive'): Promise<boolean>
+  setLogin(on: false): { ok: boolean }
+  /** Gli identificativi delle automazioni (automations.list). */
+  automationIds(): Promise<string[]>
+  /** automation.setEnabled con enabled: false. */
+  disable(id: string): Promise<boolean>
+  /** Ferma il motore, cancella archivio.db e le sue copie, poi Arnia esce. */
+  deleteArchive(): Promise<void>
+}
+
+export type CleanupResult = { ok: false; code: 'cancelled' } | { ok: true; login: boolean; disabled: number; failed: number; archive: boolean }
+
+/** Il comando del menu Aiuto e delle Impostazioni, sul Mac e su Windows. */
+export async function cleanup(deps: CleanupDeps): Promise<CleanupResult> {
+  if (!(await deps.confirm('cleanup'))) return { ok: false, code: 'cancelled' }
+  const login = deps.setLogin(false).ok
+  let disabled = 0
+  let failed = 0
+  for (const id of await deps.automationIds().catch(() => [] as string[])) {
+    if (await deps.disable(id).catch(() => false)) disabled++
+    else failed++
+  }
+  const archive = await deps.confirm('archive')
+  if (archive) await deps.deleteArchive()
+  return { ok: true, login, disabled, failed, archive }
+}
+
+/** Gli identificativi nella risposta a automations.list. */
+export function automationIdsOf(reply: unknown): string[] {
+  const items = (reply as { items?: unknown } | null)?.items
+  if (!Array.isArray(items)) return []
+  return items.flatMap((item) => {
+    const id = (item as { id?: unknown } | null)?.id
+    return typeof id === 'string' && id.length > 0 && id.length <= 200 ? [id] : []
+  })
+}
+
+// --- Canali per le Impostazioni (pacchetto U li porta nel preload) --------------------------------------------
+
+/** La parte di ipcMain che serve. */
+export interface Ipc {
+  handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void
+}
+
+/**
+ * system:login (stato dell'avvio all'accesso), system:login-set (acceso o spento), system:cleanup
+ * ("Togli automazioni e avvio all'accesso"). Registrati una volta, da index.ts.
+ */
+export function registerSystemChannels(
+  ipc: Ipc,
+  deps: { login: { get(): unknown; set(on: boolean): unknown }; cleanup(): Promise<CleanupResult> },
+): void {
+  ipc.handle('system:login', () => deps.login.get())
+  ipc.handle('system:login-set', (_event, on) => (typeof on === 'boolean' ? deps.login.set(on) : { ok: false, code: 'invalid' }))
+  ipc.handle('system:cleanup', () => deps.cleanup())
+}
