@@ -1,7 +1,8 @@
 // L'innesco a orario nel motore (docs/tappa-3.md, 5.1) con un orologio finto: catena di timer, sospensione,
 // recupero una volta o salto, riavvio, cambio di fuso, ora legale, nessuna doppia esecuzione.
 import { describe, expect, it } from 'vitest'
-import { createScheduleTrigger, factory, type ScheduleNote } from '../src/engine/triggers/schedule'
+import { createHash } from 'node:crypto'
+import { createScheduleTrigger, factory, ruleDigest, type ScheduleNote } from '../src/engine/triggers/schedule'
 import { TRIGGER_FACTORIES } from '../src/engine/triggers'
 import type { AutomationDef, Clock, TriggerContext, TriggerPayload } from '../src/engine/triggers/types'
 import type { ScheduleRule } from '../src/shared/schedule'
@@ -108,7 +109,11 @@ describe('innesco a orario', () => {
     expect(h.fired[0].payload).toEqual({
       fields: { quando: 'venerdì 11 dicembre alle 8:30', giorno: '2026-12-11', recuperata: 'no' },
       untrusted: false,
+      // Voce 16: l'istante previsto e l'impronta della regola com'era, per chi legge la cronologia.
+      due: at('2026-12-11T07:30:00Z'),
+      rule: createHash('sha256').update(JSON.stringify(daily830)).digest('hex'),
     })
+    expect(h.fired[0].payload.rule).toBe(ruleDigest(daily830))
     clock.advanceTo('2026-12-12T07:31:00Z')
     expect(h.fired.map((f) => f.at)).toEqual([at('2026-12-11T07:30:00Z'), at('2026-12-12T07:30:00Z')])
     await trigger.stop()

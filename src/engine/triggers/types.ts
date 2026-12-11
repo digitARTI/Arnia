@@ -31,6 +31,12 @@ export interface TriggerPayload {
   fields: Record<string, string>
   /** Vero se i dati vengono da fuori (email, webhook, file): l'esecuzione parte con web.readLocal (2.6, punto 5). */
   untrusted: boolean
+  /**
+   * Solo per l'orario: l'istante previsto e l'impronta SHA-256 della regola com'era alla partenza (la stessa di
+   * `automations.trigger_json`). Restano in `runs.trigger_json` per chi legge la cronologia (la prova di una settimana).
+   */
+  due?: number
+  rule?: string
 }
 
 export interface TriggerContext {

@@ -2,6 +2,7 @@
 // Lo strumento della prova di una settimana (tools/prova-settimana, docs/tappa-3.md 9.5): il confronto tra la regola
 // dell'orario e la cronologia, tra i file depositati e le esecuzioni, la memoria, il verdetto, e la lettura in sola
 // lettura di un archivio di esempio creato con lo schema vero del motore.
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -164,6 +165,22 @@ describe("l'automazione a orario contro la cronologia", () => {
     expect(a.doppioni).toEqual([{ previsto: h(5), volte: 2 }])
     expect(a.fuoriRegola).toEqual([h(3) + 17 * MINUTO])
     expect(a.esiti.riuscite).toBe(8)
+  })
+
+  it('voce 16: con `rule` nella cronologia, un’esecuzione con un’altra regola non è fuori regola, e `due` vale come previsto', () => {
+    const h = (k: number) => INIZIO + k * ORA
+    const regola = orario().trigger
+    const giusta = createHash('sha256').update(JSON.stringify(regola)).digest('hex')
+    const esecuzioni = [
+      run({ dedup_key: `schedule:${h(0)}`, queued_at: h(0), trigger: { fields: { recuperata: 'no' }, due: h(0), rule: giusta } }),
+      // Prima che la persona cambiasse la regola: un'altra impronta.
+      run({ dedup_key: `schedule:${h(0) + 20 * MINUTO}`, queued_at: h(0) + 20 * MINUTO, trigger: { fields: { recuperata: 'no' }, due: h(0) + 20 * MINUTO, rule: 'f'.repeat(64) } }),
+      alle(h(1)),
+    ]
+    const a = analizzaOrario(dati({ ora: h(1) + 10 * MINUTO, esecuzioni }), orario())
+    expect(a.fuoriRegola).toEqual([])
+    expect(a.altraRegola).toEqual([h(0) + 20 * MINUTO])
+    expect(a.puntuali).toBe(2)
   })
 
   it('un’occorrenza di pochi minuti fa non è ancora persa, e niente prima della creazione', () => {

@@ -5,6 +5,7 @@
 //
 // Questo file non importa altri file dello strumento: lo importano le prove (tests/prova-settimana.test.ts) e il
 // controllo dei tipi del progetto lo legge. Gli altri file lo importano con l'estensione .ts, come vuole Node 24.
+import { createHash } from 'node:crypto'
 
 export const MINUTO = 60_000
 export const ORA = 60 * MINUTO
@@ -44,8 +45,11 @@ export interface Esecuzione {
   started_at: number | null
   ended_at: number | null
   recoveries: number
-  /** `trigger_json` letto: `{ fields, untrusted }`, e per le righe saltate anche `due`, `count`, `text`. */
-  trigger: { fields?: Record<string, string>; due?: number; count?: number; text?: string } | null
+  /**
+   * `trigger_json` letto: `{ fields, untrusted }`, e per le righe saltate anche `due`, `count`, `text`. Dalle
+   * rifiniture del motore, per l'orario anche `due` (l'istante previsto) e `rule` (SHA-256 della regola com'era).
+   */
+  trigger: { fields?: Record<string, string>; due?: number; count?: number; text?: string; rule?: string } | null
 }
 
 export interface Effetto {
@@ -284,6 +288,8 @@ export interface AnalisiOrario {
   perse: number[]
   doppioni: { previsto: number; volte: number }[]
   fuoriRegola: number[]
+  /** Partite con un'altra regola (cambiata durante la prova, `rule` diversa): non si giudicano con quella di adesso. */
+  altraRegola: number[]
   /** Occorrenze troppo recenti per giudicarle. */
   inAttesa: number
   esiti: Esiti
@@ -304,6 +310,7 @@ export function analizzaOrario(dati: Dati, a: Automazione | null): AnalisiOrario
     perse: [],
     doppioni: [],
     fuoriRegola: [],
+    altraRegola: [],
     inAttesa: 0,
     esiti: esitiDi([], dati.ora),
   }
@@ -318,11 +325,18 @@ export function analizzaOrario(dati: Dati, a: Automazione | null): AnalisiOrario
   const perPrevisto = new Map<number, Esecuzione[]>()
   const saltate = new Set<number>()
   const fuoriRegola: number[] = []
+  const altraRegola: number[] = []
   const insieme = new Set(previste)
+  // L'impronta della regola di adesso, come la calcola il motore su `automations.trigger_json`.
+  const impronta = createHash('sha256').update(JSON.stringify(regola)).digest('hex')
   for (const r of sue) {
     const k = r.dedup_key ?? ''
     if (k.startsWith('schedule:')) {
-      const previsto = Number(k.slice('schedule:'.length))
+      const previsto = typeof r.trigger?.due === 'number' ? r.trigger.due : Number(k.slice('schedule:'.length))
+      if (typeof r.trigger?.rule === 'string' && r.trigger.rule !== impronta) {
+        if (previsto <= limite) altraRegola.push(previsto)
+        continue
+      }
       if (!insieme.has(previsto)) {
         if (previsto <= limite) fuoriRegola.push(previsto)
         continue
@@ -337,7 +351,7 @@ export function analizzaOrario(dati: Dati, a: Automazione | null): AnalisiOrario
     }
   }
 
-  const fuori: AnalisiOrario = { ...vuota, regola, attese: previste.length, inAttesa: recenti, fuoriRegola, esiti: esitiDi(sue, dati.ora) }
+  const fuori: AnalisiOrario = { ...vuota, regola, attese: previste.length, inAttesa: recenti, fuoriRegola, altraRegola, esiti: esitiDi(sue, dati.ora) }
   let senza: number[] = []
   for (const t of previste) {
     const sueQui = perPrevisto.get(t)
@@ -697,6 +711,7 @@ export function componi(an: Analisi): Rapporto {
     ro.push(`Occorrenze previste dalla regola: ${o.attese}.`)
     ro.push(`Partite in orario: ${o.puntuali}. Partite in ritardo: ${o.inRitardo.length}. Recuperate dopo una sospensione o con Arnia spenta: ${o.recuperate.length}. Saltate per regola: ${o.saltate.length}.`)
     ro.push(`Perse: ${o.perse.length}. Doppie: ${o.doppioni.length}. Fuori dalla regola: ${o.fuoriRegola.length}.`)
+    if (o.altraRegola.length) ro.push(`Partite con una regola diversa da quella di adesso (cambiata durante la prova): ${o.altraRegola.length}. Non si giudicano.`)
     if (o.inAttesa) ro.push(`Troppo recenti per giudicarle: ${o.inAttesa}.`)
     ro.push(...elenco(o.perse.map((t) => `Persa: ${q(t)}.`)))
     ro.push(...elenco(o.doppioni.map((d) => `Doppia: ${q(d.previsto)}, partita ${d.volte} volte.`)))

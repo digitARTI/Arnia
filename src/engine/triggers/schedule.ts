@@ -9,6 +9,7 @@
 // delle occorrenze perse; con "skip" non parte niente e si annota il salto. Poi si riparte dalla prossima dopo adesso.
 // Prima si chiama `fire`, poi si salva lo stato: se il motore si ferma in mezzo, al riavvio l'esecuzione ha la
 // stessa chiave `schedule:<istante>` e il distributore la scarta.
+import { createHash } from 'node:crypto'
 import type { Lang } from '../../shared/modules'
 import { atInstant, describeInstant, localDay, nextAfter, parseRule, type ScheduleRule } from '../../shared/schedule'
 import type { AutomationDef, Trigger, TriggerContext, TriggerFactory } from './types'
@@ -68,6 +69,11 @@ function skippedText(due: number, count: number, tz: string, lang: Lang): string
   return `Skipped ${at}${more}: computer off or asleep.`
 }
 
+/** L'impronta della regola salvata: SHA-256 del suo JSON, come sta in `automations.trigger_json`. */
+export function ruleDigest(config: unknown): string {
+  return createHash('sha256').update(JSON.stringify(config ?? null)).digest('hex')
+}
+
 export function createScheduleTrigger(options: ScheduleOptions = {}): ScheduleTrigger {
   const zone = options.timeZone ?? systemZone
   const lang = options.lang ?? (() => 'it' as Lang)
@@ -91,6 +97,8 @@ export function createScheduleTrigger(options: ScheduleOptions = {}): ScheduleTr
             recuperata: recovered ? (l === 'it' ? 'sì' : 'yes') : 'no',
           },
           untrusted: false,
+          due,
+          rule: ruleDigest(ctx.automation.trigger),
         },
         `schedule:${due}`,
       )

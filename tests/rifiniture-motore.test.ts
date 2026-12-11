@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Le rifiniture del motore della tappa 3 (docs/tappa-3-rifiniture-motore.md) che non hanno una prova più vicina:
 // memoria delle Conversazioni nell'archivio, eventi del sistema, fuso orario a motore acceso.
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { archiveFile, FakeClock, Rig, writer, workFolder, type Script } from './fixtures/motore-r'
@@ -90,6 +91,33 @@ describe('eventi del sistema nell’archivio (voce 15) e fuso a motore acceso (v
     r.send({ type: 'system', event: 'timezone', zone: 'Marte/Base' })
     await new Promise((resolve) => setImmediate(resolve))
     expect(applied).toEqual(['Europe/Rome', 'Asia/Tokyo'])
+    r.engine.shutdown()
+  })
+})
+
+describe('l’orario nella cronologia (voce 16)', () => {
+  it('runs.trigger_json ha l’istante previsto e l’impronta della regola salvata', async () => {
+    const clock = new FakeClock()
+    const r = new Rig(archiveFile(), clock, () => ({ text: 'ok' }), writer(workFolder(), new Map()))
+    await r.hello()
+    r.send({ type: 'system', event: 'timezone', zone: 'Europe/Rome' })
+    const saved = (await r.request({
+      type: 'automation.save',
+      definition: { name: 'Ogni ora', trigger: { kind: 'schedule', config: { repeat: 'hours', every: 1, from: '10:00', anchor: Date.UTC(2026, 11, 11, 9, 0) } }, enabled: true },
+      snapshot: assistant(),
+      ledger: 'firma',
+    })) as { ok: boolean; id: string }
+    expect(saved.ok).toBe(true)
+    await new Promise((resolve) => setImmediate(resolve))
+    clock.advance(3_600_000 + 1_000)
+    await new Promise((resolve) => setImmediate(resolve))
+    const page = (await r.request({ type: 'history.query', filter: { automationId: saved.id } })) as { rows: { trigger_json: string }[] }
+    expect(page.rows.length).toBeGreaterThan(0)
+    const trigger = JSON.parse(page.rows[0].trigger_json) as { due: number; rule: string; fields: Record<string, string> }
+    const row = (r.engine as unknown as { store: { automationOf(id: string): { trigger_json: string } } }).store.automationOf(saved.id)
+    expect(trigger.due).toBe(Date.UTC(2026, 11, 11, 10, 0))
+    expect(trigger.rule).toBe(createHash('sha256').update(row.trigger_json).digest('hex'))
+    expect(trigger.fields.recuperata).toBe('no')
     r.engine.shutdown()
   })
 })

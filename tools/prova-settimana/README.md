@@ -20,7 +20,7 @@ Nella cartella `rapporti` trovi `rapporto-AAAA-MM-GG` (ogni giorno dopo le 7), `
 
 Il rapporto controlla:
 
-- ogni occorrenza della regola oraria, calcolata in modo indipendente dal motore, contro la cronologia: puntuali, in ritardo, recuperate, saltate, perse, doppie, fuori regola;
+- ogni occorrenza della regola oraria, calcolata in modo indipendente dal motore, contro la cronologia: puntuali, in ritardo, recuperate, saltate, perse, doppie, fuori regola. Un'esecuzione partita con un'altra regola (la persona l'ha cambiata durante la prova: l'impronta `rule` in `runs.trigger_json` è diversa) non si giudica con quella di adesso;
 - ogni file depositato (`registri/depositi.jsonl`) contro le esecuzioni: perse, doppie, partite senza un file depositato (per esempio un file temporaneo);
 - le azioni ripetute o dall'esito sconosciuto e le approvazioni scadute, su tutte le automazioni;
 - le sospensioni e i salti dell'orologio, i riavvii di Arnia e del motore;
