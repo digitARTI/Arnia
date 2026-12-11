@@ -16,7 +16,8 @@ function automationMessage(texts: Texts, q: Extract<Confirmation, { kind: 'autom
   if (q.kind === 'automation') {
     return [
       fill(texts.automation, q),
-      fill(texts.automationDetail, { trigger: bullets(q.trigger), lines: bullets(q.lines), effects: q.effects ? texts.automationAsks : texts.automationFree }),
+      fill(texts.automationDetail, { trigger: bullets(q.trigger), lines: bullets(q.lines), effects: q.effects ? texts.automationAsks : texts.automationFree }) +
+        (q.cycle && q.cycle.length > 0 ? `\n\n${fill(texts.automationCycle, { folders: bullets(q.cycle) })}` : ''),
     ]
   }
   if (q.kind === 'automation-effects') return [fill(texts.automationEffects, q), texts.automationEffectsDetail]

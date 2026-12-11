@@ -35,7 +35,8 @@ export type Confirmation =
   /** La prima esecuzione di un progetto ricevuto: il riepilogo di ciò che può fare. */
   | { kind: 'consent'; project: string; lines: string[] }
   /** Attivare un'automazione o aggiornarne la copia: nome, innesco in righe, che cosa può fare (2.6, punto 6). */
-  | { kind: 'automation'; name: string; trigger: string[]; lines: string[]; effects: boolean }
+  /** `cycle`: le cartelle in cui scrive o sposta file e che si sovrappongono a quella osservata (src/shared/cycle.ts). */
+  | { kind: 'automation'; name: string; trigger: string[]; lines: string[]; effects: boolean; cycle?: string[] }
   /** Spegnere "Chiedi prima di ogni azione con effetti esterni" per un'automazione (2.6, punto 4). */
   | { kind: 'automation-effects'; name: string }
   /** "Approvato" su un'Approvazione umana di un'automazione: l'inizio del testo approvato (decisione 11.2). */

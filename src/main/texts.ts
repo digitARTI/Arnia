@@ -46,6 +46,8 @@ export const texts = {
     // Pacchetto S: automazioni (docs/tappa-3.md, 2.6, punti 4 e 6, e decisione 11.2).
     automation: 'Attivare l’automazione {name}?',
     automationDetail: 'Partirà da sola, anche quando non sei davanti al computer.\n\nQuando parte:\n{trigger}\n\nChe cosa può fare:\n{lines}\n\n{effects}',
+    automationCycle:
+      'Attenzione: scrive o sposta file nella cartella che osserva, o in una cartella che la contiene:\n{folders}\nOgni file nuovo lì può farla ripartire. Arnia non riparte per i file che scrive lei, e si ferma da sola se parte troppe volte in un giorno.',
     automationAsks: 'Prima di ogni azione con effetti esterni (scrivere un file, usare uno strumento di un server) ti chiederà il permesso, e la domanda aspetterà nelle approvazioni in attesa.',
     automationFree: 'Attenzione: per questa automazione hai spento le domande prima delle azioni con effetti esterni.',
     automationEffects: 'Spegnere le domande prima delle azioni dell’automazione {name}?',
@@ -95,6 +97,8 @@ export const texts = {
     askNotify: 'Arnia: {module} is asking your permission',
     automation: 'Turn on the automation {name}?',
     automationDetail: 'It will start on its own, even when you are not at the computer.\n\nWhen it starts:\n{trigger}\n\nWhat it can do:\n{lines}\n\n{effects}',
+    automationCycle:
+      'Warning: it writes or moves files in the folder it watches, or in a folder that contains it:\n{folders}\nEvery new file there can start it again. Arnia does not restart for the files it writes itself, and stops on its own if it starts too many times in a day.',
     automationAsks: 'Before every action with external effects (writing a file, using a server tool) it will ask your permission, and the question will wait in the pending approvals.',
     automationFree: 'Warning: for this automation you turned off the questions before actions with external effects.',
     automationEffects: 'Turn off the questions before the actions of the automation {name}?',

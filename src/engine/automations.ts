@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { z } from 'zod'
 import { automationOptions } from '../shared/protocol'
+import { cycleRiskOf } from '../shared/cycle'
 import { loadProject } from '../shared/project'
 import { describe, describeInstant, parseRule } from '../shared/schedule'
 import { canStart, globalLimit, onArrival } from './concurrency'
@@ -76,6 +77,11 @@ export interface AutomationItem {
   lastFired: number | null
   running: number
   queued: number
+  /**
+   * Solo per la cartella: le cartelle in cui il progetto scrive o sposta file e che si sovrappongono a quella
+   * osservata (src/shared/cycle.ts). Il pannello lo mostra tra i Problemi. Vuoto: nessun rischio.
+   */
+  cycleRisk?: string[]
 }
 
 export type DispatchResult = { ok: true; runId: string } | { ok: false; code: string; runId?: string }
@@ -238,6 +244,7 @@ export class Automations {
   list(): AutomationItem[] {
     return this.store.automations().map((row) => {
       const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
+      const cycleRisk = row.trigger_kind === 'file' ? this.cycleRiskOf(row.trigger_json, project) : null
       return {
         id: row.id,
         name: row.name,
@@ -261,8 +268,16 @@ export class Automations {
         lastFired: row.last_fired,
         running: [...this.running.values()].filter((owner) => owner === row.id).length,
         queued: this.store.runsWith(row.id, ['queued']).length,
+        ...(cycleRisk ? { cycleRisk } : {}),
       }
     })
+  }
+
+  /** Il rischio di ciclo di un'automazione su cartella, dalla sua copia del progetto; una copia illeggibile non ne ha. */
+  private cycleRiskOf(json: string, snapshot: unknown): string[] {
+    const loaded = loadProject(snapshot)
+    if (!loaded.ok) return []
+    return cycleRiskOf('file', JSON.parse(json) as unknown, loaded.project) ?? []
   }
 
   /** Per la tabella: la prossima esecuzione e l'innesco in parole (O, docs/tappa-3-O.md, punto 5). */

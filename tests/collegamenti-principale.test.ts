@@ -284,6 +284,44 @@ describe('cartella: solo una cartella autorizzata per il progetto (C)', () => {
   })
 })
 
+describe('cartella: il rischio di ciclo nella finestra dell’attivazione (rifiniture, voce 2)', () => {
+  const fileTrigger = (folder: string, recursive = false) => ({ kind: 'file', folder, recursive, when: 'new', types: 'all', extensions: [], existing: 'ignore' })
+
+  it('un Agente che scrive nella cartella osservata: la finestra di sistema lo dice con la cartella', async () => {
+    const a = app()
+    await hello(a)
+    const project = agentProject(a.folder)
+    a.grants.addFolder(project.id as string, a.folder)
+    expect(await a.automations['automation:activate']({ id: 'f', name: 'F', trigger: fileTrigger(a.folder), project })).toMatchObject({ ok: true })
+    expect(a.asked[0]).toMatchObject({ kind: 'automation', cycle: [a.folder] })
+    a.engine.shutdown()
+  })
+
+  it('una cartella di lavoro dentro quella osservata conta solo con "anche nelle sottocartelle"; una che la contiene conta sempre', async () => {
+    const a = app()
+    await hello(a)
+    const inner = join(a.folder, 'uscita')
+    const watched = join(a.folder, 'in arrivo')
+    const intoInner = agentProject(inner)
+    a.grants.addFolder(intoInner.id as string, a.folder)
+    a.grants.addFolder(intoInner.id as string, watched)
+    await a.automations['automation:activate']({ id: 'f1', name: 'F1', trigger: fileTrigger(a.folder, false), project: intoInner })
+    await a.automations['automation:activate']({ id: 'f2', name: 'F2', trigger: fileTrigger(a.folder, true), project: intoInner })
+    // L'Agente lavora in tutta la cartella che contiene quella osservata: può scriverci dentro.
+    await a.automations['automation:activate']({ id: 'f3', name: 'F3', trigger: fileTrigger(watched), project: agentProject(a.folder) })
+    expect(a.asked.map((q) => (q as { cycle?: string[] }).cycle ?? [])).toEqual([[], [inner], [a.folder]])
+    a.engine.shutdown()
+  })
+
+  it('un innesco che non è su cartella non ha rischio di ciclo', async () => {
+    const a = app()
+    await hello(a)
+    await a.automations['automation:activate']({ id: 's', name: 'S', trigger: { kind: 'schedule', repeat: 'minutes', every: 5, anchor: a.clock.at + 600_000 }, project: agentProject(a.folder) })
+    expect((a.asked[0] as { cycle?: string[] }).cycle ?? []).toEqual([])
+    a.engine.shutdown()
+  })
+})
+
 describe('email: account e segreti nel principale (E)', () => {
   it('la finestra di sistema mostra l’indirizzo; la password va al motore solo per l’account di un’automazione consentita o in prova', async () => {
     const a = app()

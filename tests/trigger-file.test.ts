@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { TRIGGER_FACTORIES } from '../src/engine/triggers'
 import {
   createFileTrigger,
-  cycleRisk,
   factory,
   ignoredName,
   parseFileConfig,
@@ -19,6 +18,7 @@ import {
   type FileTrigger,
 } from '../src/engine/triggers/file'
 import type { AutomationDef, Clock, TriggerContext, TriggerPayload } from '../src/engine/triggers/types'
+import { cycleRisk } from '../src/shared/cycle'
 
 /** Un orologio finto: il tempo va avanti solo quando lo dice la prova. */
 class FakeClock implements Clock {
@@ -179,13 +179,16 @@ describe('innesco su cartella: la configurazione', () => {
     for (const name of ['lettera.docx', 'fattura.pdf', 'note.txt', 'download.txt']) expect(ignoredName(name), name).toBe(false)
   })
 
-  it('rischio di ciclo: la cartella di lavoro dell’Agente dentro quella osservata', () => {
+  it('rischio di ciclo: la cartella di lavoro dell’Agente dentro quella osservata (src/shared/cycle.ts)', () => {
     const dir = folder()
-    expect(cycleRisk(config(dir), [join(dir, 'uscita')])).toBe(true)
-    expect(cycleRisk(config(dir, { recursive: false }), [join(dir, 'uscita')])).toBe(false)
-    expect(cycleRisk(config(dir, { recursive: false }), [dir])).toBe(true)
-    expect(cycleRisk(config(dir), [join(dir, '..', 'altrove')])).toBe(false)
-    expect(cycleRisk(config(join(dir, 'in')), [join(dir, 'in-uscita')])).toBe(false)
+    const risk = (c: FileConfig, folders: string[]) => cycleRisk(c, folders).length > 0
+    expect(risk(config(dir), [join(dir, 'uscita')])).toBe(true)
+    expect(risk(config(dir, { recursive: false }), [join(dir, 'uscita')])).toBe(false)
+    expect(risk(config(dir, { recursive: false }), [dir])).toBe(true)
+    expect(risk(config(dir), [join(dir, '..', 'altrove')])).toBe(false)
+    expect(risk(config(join(dir, 'in')), [join(dir, 'in-uscita')])).toBe(false)
+    // Una cartella che contiene quella osservata: il modulo può scriverci dentro.
+    expect(cycleRisk(config(join(dir, 'in'), { recursive: false }), [dir, join(dir, 'altro')])).toEqual([dir])
   })
 })
 

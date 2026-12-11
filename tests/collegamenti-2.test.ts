@@ -327,3 +327,20 @@ describe('i messaggi nuovi del pannello (U)', () => {
     r.engine.shutdown()
   })
 })
+
+describe('cartella: il rischio di ciclo con l’elenco delle automazioni (rifiniture, voce 2)', () => {
+  it('automations.list dice le cartelle in cui il progetto scrive dentro quella osservata; vuoto se non ci sono, assente per gli altri inneschi', async () => {
+    const { r, folder } = await rig()
+    await r.hello()
+    const watched = mkdtempSync(join(tmpdir(), 'arnia-osservata-'))
+    const trigger = (dir: string) => ({ kind: 'file', config: { folder: dir, recursive: false, when: 'new', types: 'all', extensions: [], existing: 'ignore' } })
+    const risky = await saveAutomation(r, agentProject(folder), { name: 'Ciclo', trigger: trigger(folder) })
+    const safe = await saveAutomation(r, agentProject(folder), { name: 'Sicura', trigger: trigger(watched) })
+    const hook = await saveAutomation(r, agentProject(folder), { name: 'Hook' })
+    const items = await list(r)
+    expect(items.find((i) => i.id === risky)).toMatchObject({ cycleRisk: [folder] })
+    expect(items.find((i) => i.id === safe)).toMatchObject({ cycleRisk: [] })
+    expect(items.find((i) => i.id === hook)?.cycleRisk).toBeUndefined()
+    r.engine.shutdown()
+  })
+})

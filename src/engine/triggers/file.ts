@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, lstatSync, watch, type FSWatcher, type Stats } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
 import { z } from 'zod'
 import type { Lang } from '../../shared/modules'
 import { wrapUntrusted } from '../../shared/policy'
@@ -97,19 +97,8 @@ function wanted(config: FileConfig, rel: string): boolean {
   return config.types === 'extensions' ? config.extensions.includes(ext) : GROUPS[config.types].has(ext)
 }
 
-/**
- * Rischio di ciclo: una delle cartelle in cui l'automazione scrive (la cartella di lavoro dell'Agente) sta dentro
- * quella osservata. Il pannello lo dice tra i Problemi; restano le scritture proprie ignorate e la valvola delle
- * 100 esecuzioni al giorno.
- */
-export function cycleRisk(config: FileConfig, writeFolders: readonly string[]): boolean {
-  return writeFolders.some((folder) => {
-    const rel = relative(resolve(config.folder), resolve(folder))
-    if (rel === '') return true
-    if (rel.startsWith('..') || isAbsolute(rel)) return false
-    return config.recursive
-  })
-}
+// Il rischio di ciclo (una cartella di lavoro che si sovrappone a quella osservata) sta in src/shared/cycle.ts:
+// lo usano la finestra dell'attivazione nel principale e automations.list nel motore.
 
 // ——— L'innesco ———
 

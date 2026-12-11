@@ -6,6 +6,7 @@
 // Non dipende da Electron: ogni ingresso arriva dall'interfaccia o dal motore ed è trattato come non fidato.
 import { z } from 'zod'
 import type { Lang } from '../../shared/modules'
+import { cycleRiskOf } from '../../shared/cycle'
 import { sanitizeProject } from '../../shared/policy'
 import { powerLines } from '../../shared/powers'
 import { loadProject, type Project } from '../../shared/project'
@@ -210,12 +211,16 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       }
       const confirmEffects = before?.confirmEffects ?? true
       const lang = deps.lang()
+      // Il rischio di ciclo (C): scrive o sposta file dove guarda. Lo si dice prima del sì, non dopo.
+      const { kind: _kind, ...watched } = trigger
+      const cycle = cycleRiskOf(trigger.kind, watched, project) ?? []
       const question: Confirmation = {
         kind: 'automation',
         name,
         trigger: triggerLines(trigger, lang, deps.triggers?.accountAddress),
         lines: powerLines(project, lang),
         effects: confirmEffects,
+        ...(cycle.length > 0 ? { cycle } : {}),
       }
       if (!(await deps.confirm(question))) return { ok: false, code: 'refused' }
       // La chiave del webhook nasce con l'automazione, cifrata nel principale; il motore ne chiederà l'impronta (W).
