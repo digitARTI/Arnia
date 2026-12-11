@@ -311,3 +311,21 @@ describe('conservazione dell’archivio', () => {
     store.close()
   })
 })
+
+describe('cronologia', () => {
+  it('filtro per testo (anche con % e _) e pagine con il segnaposto', async () => {
+    const { r } = await rig()
+    const store = (r.engine as unknown as { store: ReturnType<typeof openStore>['store'] }).store!
+    const hash = store.saveSnapshot({ id: 'p', name: 'P' })
+    for (let i = 0; i < 5; i++) store.insertRun({ id: `r${i}`, kind: 'manual', snapshotHash: hash, projectName: i === 2 ? 'Sconto 50%_x' : `Progetto ${i}`, at: 1000 + i })
+    const first = (await r.request({ type: 'history.query', filter: {}, limit: 2 })) as { rows: { id: string }[]; next: string }
+    expect(first.rows.map((x) => x.id)).toEqual(['r4', 'r3'])
+    const second = (await r.request({ type: 'history.query', filter: {}, limit: 2, cursor: first.next })) as { rows: { id: string }[]; next: string }
+    expect(second.rows.map((x) => x.id)).toEqual(['r2', 'r1'])
+    const last = (await r.request({ type: 'history.query', filter: {}, limit: 2, cursor: second.next })) as { rows: { id: string }[]; next: string | null }
+    expect(last).toMatchObject({ rows: [{ id: 'r0' }], next: null })
+    const found = (await r.request({ type: 'history.query', filter: { text: '50%_' } })) as { rows: { id: string }[] }
+    expect(found.rows.map((x) => x.id)).toEqual(['r2'])
+    expect(((await r.request({ type: 'history.query', filter: { text: '%' } })) as { rows: unknown[] }).rows).toHaveLength(1)
+  })
+})

@@ -560,12 +560,19 @@ export class Store {
   queryRuns(filter: { automationId?: string; status?: string; from?: number; to?: number; text?: string }, before: { at: number; id: string } | null, limit: number): RunRow[] {
     const where: string[] = []
     const args: (string | number)[] = []
-    if (filter.automationId) (where.push('automation_id = ?'), args.push(filter.automationId))
-    if (filter.status) (where.push('status = ?'), args.push(filter.status))
-    if (filter.from !== undefined) (where.push('queued_at >= ?'), args.push(filter.from))
-    if (filter.to !== undefined) (where.push('queued_at <= ?'), args.push(filter.to))
-    if (filter.text) (where.push("(project_name LIKE ? ESCAPE '\\' OR coalesce(detail, '') LIKE ? ESCAPE '\\')"), args.push(...Array(2).fill(`%${filter.text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)))
-    if (before) (where.push('(queued_at < ? OR (queued_at = ? AND id < ?))'), args.push(before.at, before.at, before.id))
+    const add = (clause: string, ...values: (string | number)[]): void => {
+      where.push(clause)
+      args.push(...values)
+    }
+    if (filter.automationId) add('automation_id = ?', filter.automationId)
+    if (filter.status) add('status = ?', filter.status)
+    if (filter.from !== undefined) add('queued_at >= ?', filter.from)
+    if (filter.to !== undefined) add('queued_at <= ?', filter.to)
+    if (filter.text) {
+      const like = `%${filter.text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+      add("(project_name LIKE ? ESCAPE '\\' OR coalesce(detail, '') LIKE ? ESCAPE '\\')", like, like)
+    }
+    if (before) add('(queued_at < ? OR (queued_at = ? AND id < ?))', before.at, before.at, before.id)
     const sql = `SELECT * FROM runs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY queued_at DESC, id DESC LIMIT ?`
     return this.db.prepare(sql).all(...args, limit) as unknown as RunRow[]
   }

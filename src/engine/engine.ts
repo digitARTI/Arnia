@@ -504,20 +504,23 @@ export class Engine {
       this.runs.delete(runId)
       this.budgets.delete(runId)
       // Dopo la chiusura del motore l'esecuzione resta "interrotta": riprenderà al prossimo avvio.
-      if (this.store !== store) return
-      try {
-        store.setRunStatus(runId, outcome, run.detail ?? null, this.now())
-        if (outcome === 'error') {
-          const [title, body] = this.texts().failed(automation.name)
-          this.notify('error', title, body, { automationId: automation.id, runId })
-        }
-      } catch (error) {
-        this.log('error', `archivio: ${String(error)}`)
-      }
-      this.send({ type: 'gate.end', runId })
-      this.send({ type: 'run.ended', runId, outcome, summary: run.detail ?? '' })
-      this.automations?.ended(runId)
+      if (this.store === store) this.finished(store, runId, run, outcome, automation)
     }
+  }
+
+  private finished(store: Store, runId: string, run: LiveRun, outcome: 'done' | 'stopped' | 'error', automation: { id: string; name: string }): void {
+    try {
+      store.setRunStatus(runId, outcome, run.detail ?? null, this.now())
+      if (outcome === 'error') {
+        const [title, body] = this.texts().failed(automation.name)
+        this.notify('error', title, body, { automationId: automation.id, runId })
+      }
+    } catch (error) {
+      this.log('error', `archivio: ${String(error)}`)
+    }
+    this.send({ type: 'gate.end', runId })
+    this.send({ type: 'run.ended', runId, outcome, summary: run.detail ?? '' })
+    this.automations?.ended(runId)
   }
 
   private emit(runId: string, run: LiveRun, event: RunEvent): void {
