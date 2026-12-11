@@ -130,7 +130,7 @@ Da copiare in `docs/prove-manuali.md` (che è della sessione P: qui non si tocca
 
 ## Limiti e cose da sapere
 
-- ~~La riserva conta come gratuita.~~ Superato dalla decisione 7 dell'11 dicembre 2026 (`docs/tappa-3.md`, sezione 12): la riserva ha i campi facoltativi *Prezzo di ingresso* e *Prezzo di uscita* della riserva, e la sua spesa conta per i limiti.
+- ~~La riserva conta come gratuita.~~ Superato dalla decisione 7 dell'11 dicembre 2026 (`docs/tappa-3.md`, sezione 12): la riserva ha due campi facoltativi tra le proprietà avanzate, il prezzo della riserva per il testo inviato e per quello ricevuto, e la sua spesa conta per i limiti.
 - *Salva bozza email* funziona solo in un'automazione su nuova email: usa quella casella. Eseguito a mano (F5) finisce con un errore che lo spiega (`no-account`).
 - Lo Smistamento osserva la cartella senza sottocartelle. Con l'innesco ricorsivo lo spostamento non fa ripartire l'automazione (`ownWrite`), ma i file già nelle sottocartelle sarebbero file nuovi da smistare.
 - Il campo `rispondi_a` è vuoto quando il mittente non è uno solo o non ha un indirizzo valido: la bozza allora non parte, e l'errore lo dice.
