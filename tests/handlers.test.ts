@@ -230,7 +230,11 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     if (!result.ok) throw new Error('non attivata')
     expect(result.ledger).toMatch(/^[0-9a-f]{64}$/)
     expect(s.requests).toEqual([
-      { type: 'automation.save', body: { definition: { id: 'auto', name: 'Ordini', trigger, confirmEffects: true }, snapshot: project({ writeFiles: true }), ledger: result.ledger } },
+      {
+        type: 'automation.save',
+        // Per il motore: tipo e configurazione dell'innesco, accesa; le approvazioni le tiene il registro.
+        body: { definition: { id: 'auto', name: 'Ordini', trigger: { kind: 'webhook', config: { path: 'ordini' } }, askEffects: true, enabled: true }, snapshot: project({ writeFiles: true }), ledger: result.ledger },
+      },
     ])
     // Il registro sta in autorizzazioni.json: vale anche dopo un riavvio.
     expect(new Grants(join(dir, 'grants.json')).automation('auto')).toMatchObject({ fingerprint: result.ledger, trigger, confirmEffects: true })

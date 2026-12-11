@@ -70,12 +70,29 @@ export function profilesOf(project: Project, found = new Set<string>(), depth = 
 export function createRunHandlers(deps: RunHandlerDeps) {
   const { gate, broker, engine } = deps
 
+  /** Le domande di contenuto aperte nel motore (pending.changed); con le conferme in coda fanno il numero dell'icona. */
+  let engineCount = 0
+  let reported = -1
+  const queueChanged = () => {
+    const total = engineCount + gate.queued().length
+    if (total === reported) return
+    reported = total
+    engineNotices.pendingChanged(total)
+  }
+
   const end = (runId: string, outcome: 'done' | 'stopped' | 'error', code?: string) => {
     broker.ended(runId, outcome, code)
     gate.end(runId)
+    queueChanged()
   }
 
+  /** Il progetto registrato di un'esecuzione: a mano (broker) o di un'automazione (solo nel cancello). */
+  const projectOf = (runId: string) => broker.projectOf(runId) ?? gate.projectFor(runId)
+
   return {
+    /** "Approvazioni in attesa (n)": le conferme in coda del principale più le domande aperte del motore. */
+    queueChanged,
+
     /** L'interfaccia chiede di eseguire un progetto: a mano, un turno di conversazione o un caso di prova. */
     'run:start': async (sender: Sender, raw: unknown): Promise<StartResult> => {
       const parsed = parseUiStart(raw)
@@ -140,6 +157,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
       for (const runId of broker.all()) end(runId, 'error', 'engine-stopped')
       // Anche le registrazioni senza finestra (automazioni, finestre già chiuse): il motore le rifà ripartendo.
       gate.engineStopped()
+      queueChanged()
     },
 
     /** Un messaggio del motore, già convalidato. */
@@ -155,12 +173,13 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return end(message.runId, message.outcome)
         case 'tool.run': {
           const result = await deps.tools['tool:run']({ ...message.request, runId: message.runId, requestId: message.requestId })
+          if (!result.ok && result.code === 'needs-confirm') queueChanged()
           return engine.reply(message.id, result.ok ? { ok: true, text: result.text } : { ok: false, code: result.code, message: result.message })
         }
         case 'tool.abort':
           return void deps.running.get(message.requestId)?.abort()
         case 'mcp.tools': {
-          const project = broker.projectOf(message.runId)
+          const project = projectOf(message.runId)
           if (!project) return engine.reply(message.id, { ok: false, code: 'unknown-run', message: '', server: '' })
           const found: ServerTool[] = []
           for (const id of message.servers) {
@@ -181,7 +200,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         }
         case 'secret.get': {
           // Una chiave solo per un'esecuzione registrata che usa davvero quel servizio. Mai nel registro.
-          const project = broker.projectOf(message.runId)
+          const project = message.runId ? projectOf(message.runId) : null
           if (message.kind !== 'profile' || !project || !profilesOf(project).has(message.of)) return engine.reply(message.id, { ok: false })
           const value = deps.secrets.profile(message.of)
           return engine.reply(message.id, value === null ? { ok: false } : { ok: true, value })
@@ -191,7 +210,8 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         case 'gate.authorize':
           return engine.reply(message.id, deps.automations ? await deps.automations.gateAuthorize(message) : { ok: false, code: 'not-implemented' })
         case 'gate.end':
-          return gate.end(message.runId)
+          gate.end(message.runId)
+          return queueChanged()
         case 'log':
           return void (message.level === 'info' ? console.log : console.error)(`[arnia] motore: ${message.text}`)
         case 'notify': {
@@ -200,7 +220,8 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return engineNotices.notify({ kind, title, body, ...(automationId ? { automationId } : {}), ...(runId ? { runId } : {}) })
         }
         case 'pending.changed':
-          return engineNotices.pendingChanged(message.count)
+          engineCount = message.count
+          return queueChanged()
         case 'automations.changed':
           return engineNotices.automationsChanged()
         case 'busy':

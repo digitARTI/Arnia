@@ -9,7 +9,8 @@ import type { Lang } from '../../shared/modules'
 import { sanitizeProject } from '../../shared/policy'
 import { powerLines } from '../../shared/powers'
 import { loadProject, type Project } from '../../shared/project'
-import { askAnswer } from '../../shared/protocol'
+import { askAnswer, automationOptions } from '../../shared/protocol'
+import { describe, parseRule } from '../../shared/schedule'
 import { canonical, sha256, type Confirmation, type ToolGate } from '../gate'
 import type { AutomationGrant, Grants } from '../grants'
 
@@ -23,6 +24,8 @@ export interface AutomationHandlerDeps {
     request(type: string, body: Record<string, unknown>, timeout?: number): Promise<unknown>
     send(type: string, body?: Record<string, unknown>): void
   }
+  /** La coda delle conferme è cambiata: l'icona ricalcola "Approvazioni in attesa (n)" (pacchetto Y). */
+  queueChanged?(): void
 }
 
 export const TRIGGER_KINDS = ['schedule', 'file', 'webhook', 'email'] as const
@@ -38,6 +41,7 @@ const activation = z.strictObject({
   name: z.string().trim().min(1).max(200),
   trigger: z.looseObject({ kind: z.enum(TRIGGER_KINDS) }),
   project: z.unknown(),
+  options: automationOptions.optional(),
 })
 const effects = z.strictObject({ id: code, on: z.boolean() })
 const pendingAnswer = z.strictObject({ pendingId: code, answer: askAnswer })
@@ -53,6 +57,12 @@ const KIND_WORDS: Record<Lang, Record<(typeof TRIGGER_KINDS)[number], string>> =
 export function triggerLines(trigger: Record<string, unknown>, lang: Lang): string[] {
   const kind = trigger.kind as (typeof TRIGGER_KINDS)[number]
   const lines = [KIND_WORDS[lang][kind] ?? String(kind)]
+  // L'orario in parole (O), calcolato dalla regola vera; una regola non valida si mostra campo per campo.
+  if (kind === 'schedule') {
+    const { kind: _kind, ...config } = trigger
+    const rule = parseRule(config)
+    if (rule) return [...lines, describe(rule, lang)]
+  }
   for (const [key, value] of Object.entries(trigger)) {
     if (key === 'kind' || value === undefined) continue
     const shown = /secret|token|password|key/i.test(key) ? '•••' : typeof value === 'string' ? value : JSON.stringify(value)
@@ -83,7 +93,7 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
     'automation:activate': async (raw: unknown): Promise<{ ok: true; ledger: string } | { ok: false; code: string }> => {
       const parsed = activation.safeParse(raw)
       if (!parsed.success) return { ok: false, code: 'invalid' }
-      const { id, name, trigger } = parsed.data
+      const { id, name, trigger, options } = parsed.data
       const project = snapshotOf(parsed.data.project)
       if (!project) return { ok: false, code: 'invalid' }
       const confirmEffects = grants.automation(id)?.confirmEffects ?? true
@@ -93,8 +103,13 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       const ledger = automationFingerprint(id, project, trigger)
       const grant: AutomationGrant = { name, fingerprint: ledger, trigger, confirmEffects }
       grants.setAutomation(id, grant)
+      // Per il motore l'innesco è tipo e configurazione; attivata vuol dire accesa. Le approvazioni le decide il
+      // registro (grants), il motore le tiene solo per il pannello.
+      const { kind, ...config } = trigger
+      const definition = { ...options, id, name, trigger: { kind, config }, askEffects: confirmEffects, enabled: true }
       try {
-        await engine.request('automation.save', { definition: { id, name, trigger, confirmEffects }, snapshot: project, ledger }, 30_000)
+        const reply = (await engine.request('automation.save', { definition, snapshot: project, ledger }, 30_000)) as { ok?: unknown } | null
+        if (reply?.ok !== true) return { ok: false, code: 'invalid' }
       } catch {
         // Il motore fermo: l'automazione è consentita, e il motore la riceverà di nuovo dall'interfaccia.
         return { ok: false, code: 'engine-stopped' }
@@ -182,6 +197,7 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
     'confirms:ask': async (id: unknown): Promise<{ ok: true; allowed: boolean } | { ok: false }> => {
       const answered = await gate.answerQueued(id)
       if (!answered.ok) return { ok: false }
+      deps.queueChanged?.()
       engine.send('confirm.answer', { pendingId: id as string, allowed: answered.allowed })
       return { ok: true, allowed: answered.allowed }
     },

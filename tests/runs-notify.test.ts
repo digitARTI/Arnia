@@ -5,7 +5,8 @@ import { createRunHandlers, engineGaveUp, setEngineNotices, type RunHandlerDeps 
 import { parseFromEngine, PROTOCOL_VERSION, type FromEngine } from '../src/shared/protocol'
 
 const v = PROTOCOL_VERSION
-const runs = createRunHandlers({} as RunHandlerDeps)
+// Due conferme di sicurezza in coda nel principale: si sommano alle domande del motore.
+const runs = createRunHandlers({ gate: { queued: () => [{}, {}] } } as unknown as RunHandlerDeps)
 const deliver = async (raw: unknown) => {
   const parsed = parseFromEngine(raw)
   if (!parsed.ok) throw new Error(parsed.error)
@@ -33,10 +34,20 @@ describe('messaggi del motore per il sistema', () => {
     ])
   })
 
-  it('il numero di domande in coda e le automazioni cambiate arrivano all’icona', async () => {
+  it('il numero di domande in coda (motore più conferme del principale) e le automazioni cambiate arrivano all’icona', async () => {
     await deliver({ v, type: 'pending.changed', count: 3 })
     await deliver({ v, type: 'automations.changed' })
-    expect(got).toEqual([['pending', 3], ['automations']])
+    // Lo stesso numero non si ripete.
+    await deliver({ v, type: 'pending.changed', count: 3 })
+    expect(got).toEqual([['pending', 5], ['automations']])
+  })
+
+  it('il motore che lavora tiene sveglio il processo', async () => {
+    const busy: boolean[] = []
+    setEngineNotices({ busy: (on) => busy.push(on) })
+    await deliver({ v, type: 'busy', busy: true })
+    await deliver({ v, type: 'busy', busy: false })
+    expect(busy).toEqual([true, false])
   })
 
   it('il motore che non si riavvia più', () => {
