@@ -57,10 +57,16 @@ export function replayChat(deps: ReplayDeps, chat: RunPorts['chat']): RunPorts['
     }
 
     const local = deps.local(call.profile)
-    const blocked = local ? null : (deps.guard?.(call) ?? null)
-    if (blocked) throw { code: 'max-cost', cause: blocked, message: `Spending limit reached (${blocked}).` }
-
     const base = { runId: deps.runId, site, requestHash: hash, profile: call.profile, model: call.model, local }
+    const blocked = local ? null : (deps.guard?.(call) ?? null)
+    if (blocked) {
+      // Anche il limite si registra: dopo di lui il modulo può passare alla riserva (3.13), e alla ripresa,
+      // magari il giorno dopo, la stessa chiamata deve dare lo stesso esito, così la strada resta quella già pagata.
+      const error = { code: 'max-cost', cause: blocked, message: `Spending limit reached (${blocked}).` }
+      deps.store.recordLlm({ ...base, status: 'failed', error, at: deps.now() })
+      throw error
+    }
+
     let result: ChatResult
     try {
       result = await chat(call, onDelta, signal)

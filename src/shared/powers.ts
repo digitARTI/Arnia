@@ -1,7 +1,7 @@
 // Che cosa può fare un progetto: l'elenco ricavato dalla configurazione dei suoi moduli,
 // compresi quelli dei progetti inclusi. Serve al riepilogo dei permessi; non decide nulla:
 // i limiti li applicano il motore e il processo principale.
-import { embedded } from './modules'
+import { backupOf, embedded } from './modules'
 import { needsApproval } from './policy'
 import type { Project } from './project'
 
@@ -11,7 +11,8 @@ export type Power = {
   /** Vero se il modulo sta in un progetto incluso: lì ogni strumento che agisce chiede sempre il permesso. */
   inner: boolean
 } & (
-  | { kind: 'model'; profile: string; model: string }
+  /** `backup`: il servizio di riserva, usato solo se il principale non riesce (3.13). */
+  | { kind: 'model'; profile: string; model: string; backup?: boolean }
   | { kind: 'read'; folder: string }
   /** `asks`: prima di ogni scrittura chiede il permesso. */
   | { kind: 'write'; folder: string; asks: boolean }
@@ -30,7 +31,11 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
   for (const m of project.modules) {
     const base = { module: [...trail, m.name].join(' › '), inner: trail.length > 0 }
     const c = m.config
-    if (m.type === 'model' || m.type === 'agent') found.push({ ...base, kind: 'model', profile: str(c.profile), model: str(c.model) })
+    if (m.type === 'model' || m.type === 'agent') {
+      found.push({ ...base, kind: 'model', profile: str(c.profile), model: str(c.model) })
+      const backup = backupOf(c)
+      if (backup) found.push({ ...base, kind: 'model', profile: backup.profile, model: backup.model, backup: true })
+    }
     if (m.type === 'agent') {
       if (c.readFiles === true) found.push({ ...base, kind: 'read', folder: str(c.folder) })
       if (c.writeFiles === true) {
@@ -53,6 +58,7 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
 const LINES = {
   it: {
     model: '{module}: usa il servizio {profile}, modello {model}.',
+    backup: '{module}: se non riesce, usa il servizio di riserva {profile}, modello {model}.',
     read: '{module}: legge i file della cartella {folder}.',
     writeAsks: '{module}: scrive file nella cartella {folder}, chiedendo ogni volta.',
     writeFree: '{module}: scrive file nella cartella {folder} senza chiedere.',
@@ -64,6 +70,7 @@ const LINES = {
   },
   en: {
     model: '{module}: uses the service {profile}, model {model}.',
+    backup: '{module}: if it fails, uses the backup service {profile}, model {model}.',
     read: '{module}: reads the files of the folder {folder}.',
     writeAsks: '{module}: writes files in the folder {folder}, asking every time.',
     writeFree: '{module}: writes files in the folder {folder} without asking.',
@@ -84,7 +91,7 @@ export function powerLines(project: Project, lang: 'it' | 'en'): string[] {
   const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '')
   const lines = powersOf(project).map((p) => {
     const folder = 'folder' in p ? p.folder || t.unset : ''
-    if (p.kind === 'model') return fill(t.model, { module: p.module, profile: p.profile || t.unset, model: p.model || t.unset })
+    if (p.kind === 'model') return fill(p.backup ? t.backup : t.model, { module: p.module, profile: p.profile || t.unset, model: p.model || t.unset })
     if (p.kind === 'read') return fill(t.read, { module: p.module, folder })
     if (p.kind === 'write') return fill(p.asks ? t.writeAsks : t.writeFree, { module: p.module, folder })
     if (p.kind === 'web') return fill(t.web, { module: p.module })

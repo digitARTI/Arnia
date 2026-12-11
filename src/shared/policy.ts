@@ -233,3 +233,22 @@ export function unpricedModels(project: Project, isLocal: (profile: string) => b
   }
   return found
 }
+
+/**
+ * I moduli (con il percorso nei progetti inclusi) la cui riserva è un servizio in rete, in un progetto con un limite
+ * di spesa: della riserva non si conosce il prezzo, quindi con il limite il motore non la interroga mai (3.13).
+ */
+export function unpricedBackups(project: Project, isLocal: (profile: string) => boolean, capped = false, trail: string[] = []): string[] {
+  const limited = capped || project.permissions.maxCostUsd !== null
+  const found: string[] = []
+  for (const m of project.modules) {
+    const c = record(m.config)
+    const backup = typeof c.backupProfile === 'string' ? c.backupProfile : ''
+    if (limited && (m.type === 'model' || m.type === 'agent') && backup && !isLocal(backup)) found.push([...trail, m.name].join(' › '))
+    if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
+      const inner = embedded(c)
+      if (inner) found.push(...unpricedBackups(inner, isLocal, limited, [...trail, m.name]))
+    }
+  }
+  return found
+}

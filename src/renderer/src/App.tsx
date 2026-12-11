@@ -33,8 +33,8 @@ import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings'
 import type { Template } from '../../shared/templates'
 import { judge, type TestCase } from '../../shared/cases'
 import { buildProject, planPrompt, readPlan, type Plan } from '../../shared/describe'
-import { sanitizeProject, unpricedModels, type Dropped } from '../../shared/policy'
-import { translator } from './i18n'
+import { sanitizeProject, unpricedBackups, unpricedModels, type Dropped } from '../../shared/policy'
+import { translator, type Translate } from './i18n'
 import {
   bridgeServices,
   type Draft,
@@ -75,6 +75,25 @@ import { caseWhy, describedText, modelTestFailure, modelTestText } from './run/w
 /** Errori di `tool:run` che vengono da un errore di Arnia, non dal modello: fermano l'esecuzione. */
 /** Un codice nuovo per ogni conversazione: il motore ricorda i turni con questo. */
 const newConversation = () => `c${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/** I modelli installati in un servizio, con la nota da leggere quando non ce ne sono o il servizio non risponde. */
+function useModels(services: Services | null, profileId: string, t: Translate, version: number): { list: string[]; note: string } {
+  const [models, setModels] = useState<{ list: string[]; note: string }>({ list: [], note: '' })
+  useEffect(() => {
+    setModels({ list: [], note: '' })
+    if (!profileId || !services) return
+    let cancelled = false
+    void services.listModels(profileId).then((r) => {
+      if (cancelled) return
+      if (r.ok) setModels({ list: r.models, note: r.models.length ? '' : t('models.none') })
+      else setModels({ list: [], note: r.code === 'unreachable' ? t('models.unreachable') : t('models.error', { message: r.message }) })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [profileId, services, t, version])
+  return models
+}
 
 export function App(props: {
   lang: Lang
@@ -139,7 +158,6 @@ export function App(props: {
   const [powersLead, setPowersLead] = useState(false)
   const [mcpStep, setMcpStep] = useState<McpStep | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServerInfo[]>([])
-  const [models, setModels] = useState<{ list: string[]; note: string }>({ list: [], note: '' })
   const [profiles, setProfiles] = useState<ProfileInfo[]>(() =>
     PROFILES.map((p) => ({ id: p.id, name: p.name[lang], baseUrl: p.baseUrl, local: p.local, hasKey: false, builtin: true })),
   )
@@ -170,7 +188,11 @@ export function App(props: {
       const outer = project.modules.find((m) => m.name === full.split(' › ')[0])
       return { code: 'no-price', moduleId: outer?.id, detail: full }
     })
-    return [...validate(project, builtinModules), ...unpriced]
+    const backups = unpricedBackups(project, isLocal).map((full): Problem => {
+      const outer = project.modules.find((m) => m.name === full.split(' › ')[0])
+      return { code: 'backup-no-price', moduleId: outer?.id, detail: full }
+    })
+    return [...validate(project, builtinModules), ...unpriced, ...backups]
   }, [project, profiles])
   const tree = useMemo(() => outline(project), [project])
   const flat = useMemo(() => flatten(tree), [tree])
@@ -373,21 +395,11 @@ export function App(props: {
 
   useEffect(() => () => (runRef.current?.stop ?? (() => runRef.current?.controller.abort()))(), [])
 
-  // I modelli installati nel servizio del modulo selezionato.
+  // I modelli installati nel servizio del modulo selezionato, e in quello di riserva.
   const profileId = selected && usesModel(selected) && typeof selected.config.profile === 'string' ? selected.config.profile : ''
-  useEffect(() => {
-    setModels({ list: [], note: '' })
-    if (!profileId || !services) return
-    let cancelled = false
-    void services.listModels(profileId).then((r) => {
-      if (cancelled) return
-      if (r.ok) setModels({ list: r.models, note: r.models.length ? '' : t('models.none') })
-      else setModels({ list: [], note: r.code === 'unreachable' ? t('models.unreachable') : t('models.error', { message: r.message }) })
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [profileId, services, t, profilesVersion])
+  const backupId = selected && usesModel(selected) && typeof selected.config.backupProfile === 'string' ? selected.config.backupProfile : ''
+  const models = useModels(services, profileId, t, profilesVersion)
+  const backupModels = useModels(services, backupId, t, profilesVersion)
 
   useEffect(() => {
     let cancelled = false
@@ -1193,10 +1205,10 @@ export function App(props: {
                   field.source === 'profiles'
                     ? profiles.map((p) => ({ value: p.id, label: p.name }))
                     : field.source === 'models'
-                      ? models.list.map((m) => ({ value: m, label: m }))
+                      ? (field.profileField === 'backupProfile' ? backupModels : models).list.map((m) => ({ value: m, label: m }))
                       : field.options?.map((o) => ({ value: o.value, label: o.label[lang] }))
                 }
-                note={(field) => (field.source === 'models' ? models.note : '')}
+                note={(field) => (field.source === 'models' ? (field.profileField === 'backupProfile' ? backupModels : models).note : '')}
                 servers={mcpServers.map((s) => ({
                   id: s.id,
                   label: `${s.name}, ${s.tools.length === 1 ? t('mcp.tools.one') : t('mcp.tools.other', { n: String(s.tools.length) })}`,

@@ -1,6 +1,6 @@
 // Motore di esecuzione: percorre i moduli nell'ordine del flusso e passa i dati
 // lungo i collegamenti. Non sa nulla di interfaccia né di rete: chiede tutto all'ospite.
-import { conditionHolds, embedded, errorPolicy, FALLIBLE, itemsOf, routeOf, SEPARATORS } from './modules'
+import { backupOf, conditionHolds, embedded, errorPolicy, FALLIBLE, itemsOf, routeOf, SEPARATORS } from './modules'
 import { fieldNames, fieldPort, fill, parseStructured, pick, slotOf } from './variables'
 import type { KnowledgeRequest, KnowledgeResult, KnowledgeSummary } from './knowledge'
 import type { ChatMessage, ChatResult, ToolSpec } from './openai'
@@ -47,6 +47,11 @@ export type RunEvent =
   | { type: 'usage'; total: Usage; maxCostUsd: number | null }
   /** Il modulo non è riuscito e riprova: `attempt` è il tentativo che sta per cominciare, `of` quanti ne può fare. */
   | { type: 'retry'; moduleId: string; attempt: number; of: number; failure: RunFailure; via?: string }
+  /**
+   * Il modulo passa al servizio di riserva (voce 3.13): `reason` è 'failed' dopo i tentativi falliti,
+   * 'cap' al limite di spesa. `failure` è l'ultimo errore del servizio principale.
+   */
+  | { type: 'fallback'; moduleId: string; profile: string; model: string; reason: 'failed' | 'cap'; failure: RunFailure; via?: string }
   /** Il modulo non è stato eseguito: sta su una strada che una Condizione o uno Smista non hanno scelto. */
   | { type: 'skipped'; moduleId: string; via?: string }
   /** Un agente sta per usare uno strumento. */
@@ -124,6 +129,20 @@ export function callCost(call: Pick<ModelCall, 'messages' | 'priceIn' | 'priceOu
   const { priceIn, priceOut } = call
   const cost = free ? 0 : priceIn === undefined && priceOut === undefined ? null : (inputTokens * (priceIn ?? 0) + outputTokens * (priceOut ?? 0)) / 1_000_000
   return { inputTokens, outputTokens, cost }
+}
+
+/**
+ * Vero se dopo questo errore conviene passare alla riserva: un errore del servizio (anche una chiave rifiutata
+ * o un modello che non c'è), una risposta senza i campi chiesti, oppure il limite di spesa se la persona l'ha scelto.
+ * Mai per una ripresa che non corrisponde o per un'azione che la persona ha fermato.
+ */
+function backupHelps(failure: RunFailure, onCap: boolean): boolean {
+  if (failure.code === 'max-cost') return onCap
+  if (failure.code === 'bad-structure') return true
+  if (failure.code !== 'module' || diverged(failure)) return false
+  const cause = failure.cause as { status?: unknown; fatal?: unknown; code?: unknown } | null | undefined
+  if (cause?.fatal === true) return false
+  return typeof cause?.status === 'number' || cause?.code === 'unknown-profile' || retryable(failure)
 }
 
 /** Una ripresa che non corrisponde a ciò che era registrato: nessuna strada alternativa la sistema. */
@@ -347,7 +366,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     // Una spesa sconosciuta con un limite impostato conta come limite superato: altrimenti il limite non scatterebbe più.
     if (max !== null && spent.cost === null) throw new Failure({ type: 'error', code: 'max-cost', moduleId, cause: 'no-price' })
     // Il costo si conosce solo a richiesta finita: il limite ferma l'esecuzione dopo la richiesta che lo supera.
-    if (max !== null && (total().cost ?? 0) > max) throw new Failure({ type: 'error', code: 'max-cost', moduleId })
+    // Una richiesta che non costa (la riserva sul computer, dopo il limite) non lo supera di nuovo.
+    if (max !== null && spent.cost !== 0 && (total().cost ?? 0) > max) throw new Failure({ type: 'error', code: 'max-cost', moduleId })
   }
   /** Conta una richiesta a un modello. false se si supera il limite di richieste, di questo progetto o di quello esterno. */
   let steps = 0
@@ -356,9 +376,19 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     const outer = host.onStep?.() ?? true
     return steps <= project.permissions.maxSteps && outer
   }
+  // I moduli passati alla riserva: da lì in poi ogni loro richiesta va al servizio di riserva.
+  const onBackup = new Set<string>()
+  /** Il servizio e il modello che il modulo usa ora: il principale, oppure la riserva. */
+  const serviceOf = (module: ProjectModule): { profile: string; model: string } => {
+    const backup = onBackup.has(module.id) ? backupOf(module.config) : null
+    return backup ?? { profile: text(module.config.profile), model: text(module.config.model) }
+  }
   /** Interroga un modello per conto di un modulo e ne conta token e spesa. */
-  const ask = async (module: ProjectModule, call: ModelCall): Promise<ChatResult> => {
-    const price = (key: string) => (typeof module.config[key] === 'number' && (module.config[key] as number) >= 0 ? (module.config[key] as number) : undefined)
+  const ask = async (module: ProjectModule, asked: ModelCall): Promise<ChatResult> => {
+    const call = { ...asked, ...serviceOf(module) }
+    // Il prezzo scritto nel modulo vale per il servizio principale; della riserva non si conosce.
+    const price = (key: string) =>
+      !onBackup.has(module.id) && typeof module.config[key] === 'number' && (module.config[key] as number) >= 0 ? (module.config[key] as number) : undefined
     const [priceIn, priceOut] = [price('priceIn'), price('priceOut')]
     const free = host.local?.(call.profile) === true
     // Con un limite di spesa, un servizio in rete senza prezzo non si interroga: la sua spesa non si potrebbe contare.
@@ -408,7 +438,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   // quando il modulo lo chiede o il servizio è un modello piccolo sul computer.
   const opening = (module: ProjectModule, system: string, prompt: string): ChatMessage[] => {
     const how = module.config.instructionsAs
-    const joined = how === 'prompt' || (how !== 'system' && host.joinsInstructions?.(text(module.config.profile)) === true)
+    const joined = how === 'prompt' || (how !== 'system' && host.joinsInstructions?.(serviceOf(module).profile) === true)
     return system && joined
       ? [{ role: 'user', content: `${system}\n\n${prompt}` }]
       : [...(system ? [{ role: 'system' as const, content: system }] : []), { role: 'user', content: prompt }]
@@ -470,7 +500,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           if (event.type === 'output') outputs.set(event.moduleId, event.text)
           else if (event.type === 'error') state.failure = { ...event, moduleId: outerId, via: via(event) }
           else if (event.type === 'delta') host.emit({ ...event, moduleId: outerId })
-          else if (event.type === 'step' || event.type === 'skipped' || event.type === 'tool-start' || event.type === 'tool' || event.type === 'retry') {
+          else if (event.type === 'step' || event.type === 'skipped' || event.type === 'tool-start' || event.type === 'tool' || event.type === 'retry' || event.type === 'fallback') {
             host.emit({ ...event, moduleId: outerId, via: via(event) })
           }
         },
@@ -500,6 +530,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       host.emit({ type: 'module-start', moduleId: module.id })
       // Un modulo che non riesce può riprovare, proseguire sulla strada "Se fallisce", oppure fermare tutto.
       const policy = FALLIBLE.has(module.type) ? errorPolicy(module.config) : { retries: 0, fallback: false }
+      const backup = module.type === 'model' || module.type === 'agent' ? backupOf(module.config) : null
       for (let tries = 0; ; ) {
       try {
         if (module.type === 'input') {
@@ -786,6 +817,14 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           continue
         }
         const told = tries > 0 ? { ...failure, attempts: tries + 1 } : failure
+        // Finiti i tentativi, o al limite di spesa se la persona l'ha scelto: si rifà il modulo con la riserva,
+        // che ha a sua volta i suoi tentativi. Gli identificativi proseguono, quindi la ripresa rifà la stessa strada.
+        if (backup && !onBackup.has(module.id) && backupHelps(failure, backup.onCap)) {
+          onBackup.add(module.id)
+          tries = 0
+          host.emit({ type: 'fallback', moduleId: module.id, profile: backup.profile, model: backup.model, reason: failure.code === 'max-cost' ? 'cap' : 'failed', failure: told })
+          continue
+        }
         // Il limite di spesa ferma sempre: non c'è strada alternativa che tenga.
         if (policy.fallback && failure.code !== 'max-cost' && !diverged(failure)) {
           // Sulla strada "Se fallisce" va ciò che il modulo aveva ricevuto, così un altro modulo può occuparsene.

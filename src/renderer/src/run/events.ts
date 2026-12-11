@@ -130,6 +130,13 @@ export function followRun(view: EventView) {
     } else if (event.type === 'retry') {
       setResult('')
       announce(t('retry.announce', { name: fullName(event), reason: reason(event.failure), attempt: String(event.attempt), of: String(event.of) }))
+    } else if (event.type === 'fallback') {
+      setResult('')
+      const service = view.profiles.find((p) => p.id === event.profile)?.name ?? event.profile
+      const values = { name: fullName(event), reason: reason(event.failure), service, model: event.model }
+      const said = t(event.reason === 'cap' ? 'fallback.cap' : 'fallback.failed', values)
+      setSteps((list) => [...list, { name: t('fallback.title'), state: 'note', received: [], produced: '', note: said }])
+      announce(said)
     } else if (event.type === 'skipped') {
       setSteps((list) => [...list, { name: fullName(event), state: 'skipped', received: [], produced: '', note: t('steps.skipped') }])
     } else if (event.type === 'tool-start') {

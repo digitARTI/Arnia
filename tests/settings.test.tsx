@@ -32,7 +32,7 @@ describe('impostazioni', () => {
     act(() => screen.getAllByRole('treeitem')[1].focus())
     const properties = () => screen.getByRole('region', { name: 'Proprietà' })
     expect(within(properties()).queryByLabelText('Variabilità delle risposte')).toBeNull()
-    expect(properties().textContent).toContain('In modalità avanzata ci sono altri 7 campi.')
+    expect(properties().textContent).toContain('In modalità avanzata ci sono altri 10 campi.')
 
     await user.keyboard(SETTINGS)
     const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })

@@ -90,7 +90,10 @@ describe('ripetizione delle chiamate ai modelli', () => {
     const guard = () => 'day-cap' as const
     await expect(replayChat(deps({ guard }), model.chat)(call(), () => {}, signal())).rejects.toMatchObject({ code: 'max-cost', cause: 'day-cap' })
     expect(model.calls).toHaveLength(0)
-    await replayChat(deps({ guard, local: () => true }), model.chat)(call(), () => {}, signal())
+    // Il blocco si registra: alla ripresa, anche senza più il limite, quel punto dà lo stesso esito (3.13).
+    await expect(replayChat(deps(), model.chat)(call(), () => {}, signal())).rejects.toMatchObject({ code: 'max-cost', cause: 'day-cap' })
+    expect(model.calls).toHaveLength(0)
+    await replayChat(deps({ guard, local: () => true }), model.chat)(call({ site: 'modello#2' }), () => {}, signal())
     expect(model.calls).toHaveLength(1)
     // Sul computer non costa nulla.
     expect(store.spendBetween('', '2026-12-11', '2026-12-11').cost).toBe(0)

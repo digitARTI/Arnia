@@ -28,7 +28,7 @@ export interface FieldDef {
   help: Localized
   kind: FieldKind
   required?: boolean
-  /** Obbligatorio solo se almeno uno di questi campi vero/falso è attivo. */
+  /** Obbligatorio solo se almeno uno di questi campi è attivo (vero) o scelto (un testo non vuoto). */
   requiredWhen?: string[]
   /** Obbligatorio a meno che un altro campo abbia uno di questi valori. */
   requiredUnless?: { field: string; values: string[] }
@@ -37,6 +37,10 @@ export interface FieldDef {
   options?: { value: string; label: Localized }[]
   /** Per una scelta da elenco le cui voci arrivano dal sistema: servizi disponibili o modelli installati. */
   source?: 'profiles' | 'models'
+  /** Per una scelta di modelli: il campo che dice il servizio. Se manca, `profile`. */
+  profileField?: string
+  /** Per una scelta facoltativa: la voce vuota, sempre in elenco, per togliere la scelta. */
+  emptyLabel?: Localized
   default?: string | number | boolean
 }
 
@@ -84,7 +88,7 @@ export function embedded(config: Record<string, unknown>): Project | null {
 /** Vero se, con questa configurazione, il campo va compilato. */
 export function fieldNeeded(field: FieldDef, config: Record<string, unknown>): boolean {
   if (field.required) return true
-  if (field.requiredWhen?.some((other) => config[other] === true)) return true
+  if (field.requiredWhen?.some((other) => config[other] === true || (typeof config[other] === 'string' && config[other] !== ''))) return true
   const unless = field.requiredUnless
   return unless !== undefined && !unless.values.includes(String(config[unless.field] ?? ''))
 }
@@ -239,6 +243,41 @@ const model: ModuleDefinition = {
       advanced: true,
     },
     {
+      id: 'backupProfile',
+      label: { it: 'Servizio di riserva', en: 'Backup service' },
+      help: {
+        it: 'Se il servizio principale non risponde, anche dopo i tentativi, Arnia passa a questo. Va bene un programma sul computer, che non costa nulla.',
+        en: 'If the main service does not answer, even after the retries, Arnia switches to this one. A program on this computer works well, and it costs nothing.',
+      },
+      kind: 'select',
+      source: 'profiles',
+      emptyLabel: { it: 'Nessuna riserva', en: 'No backup' },
+      advanced: true,
+    },
+    {
+      id: 'backupModel',
+      label: { it: 'Modello di riserva', en: 'Backup model' },
+      help: {
+        it: 'Uno dei modelli installati nel servizio di riserva.',
+        en: 'One of the models installed in the backup service.',
+      },
+      kind: 'select',
+      source: 'models',
+      profileField: 'backupProfile',
+      requiredWhen: ['backupProfile'],
+      advanced: true,
+    },
+    {
+      id: 'backupOnCap',
+      label: { it: 'Usa la riserva anche quando il limite di spesa è raggiunto', en: 'Use the backup also when the spending limit is reached' },
+      help: {
+        it: 'Invece di fermarsi al limite, continua con la riserva. Ha senso con una riserva sul computer: una riserva in rete senza prezzo non parte mai, se c’è un limite.',
+        en: 'Instead of stopping at the limit, it goes on with the backup. It makes sense with a backup on this computer: a backup online with no price never starts when there is a limit.',
+      },
+      kind: 'boolean',
+      advanced: true,
+    },
+    {
       id: 'fields',
       label: { it: 'Campi della risposta', en: 'Fields of the answer' },
       help: {
@@ -262,7 +301,7 @@ const model: ModuleDefinition = {
 
 const modelFields = (model: ModuleDefinition): FieldDef[] => model.fields.filter((f) => ['profile', 'model'].includes(f.id))
 const advancedModelFields = (model: ModuleDefinition): FieldDef[] =>
-  model.fields.filter((f) => ['temperature', 'instructionsAs', 'priceIn', 'priceOut'].includes(f.id))
+  model.fields.filter((f) => ['temperature', 'instructionsAs', 'priceIn', 'priceOut', 'backupProfile', 'backupModel', 'backupOnCap'].includes(f.id))
 
 const TOOL_WORDS: Record<string, Localized> = {
   readFiles: { it: 'legge file', en: 'reads files' },
@@ -861,6 +900,13 @@ const errorFields: FieldDef[] = [
 
 /** I tipi di modulo che possono non riuscire per cause esterne: per loro si sceglie che cosa fare. */
 export const FALLIBLE: ReadonlySet<string> = new Set(['model', 'agent', 'knowledge', 'subagent', 'loop'])
+
+/** La riserva di un Modello o di un Agente: servizio e modello, se tutti e due sono scelti. */
+export function backupOf(config: Record<string, unknown>): { profile: string; model: string; onCap: boolean } | null {
+  const profile = typeof config.backupProfile === 'string' ? config.backupProfile : ''
+  const model = typeof config.backupModel === 'string' ? config.backupModel : ''
+  return profile && model ? { profile, model, onCap: config.backupOnCap === true } : null
+}
 
 /** Che cosa fare se il modulo non riesce, come scritto nella sua configurazione. */
 export function errorPolicy(config: Record<string, unknown>): { retries: number; fallback: boolean } {

@@ -341,4 +341,20 @@ describe('errori nell’interfaccia', () => {
     expect(log()).toContain(`Non riuscito. ${why} Proseguo sulla strada Se fallisce.`)
     expect(steps()).toContain(`Modello. Ha ricevuto: Ciao Non riuscito: ${why} Strada scelta: Se fallisce.`)
   })
+
+  it('con il servizio di riserva lo dice, nel Registro e a voce, e dà la risposta della riserva', async () => {
+    await start(plain({ backupProfile: 'ollama', backupModel: 'm' }), flaky(99).chat)
+    await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Risposta di ollama'))
+    const said = `Modello: il servizio principale non riesce. ${why} Passo alla riserva, Ollama, sul computer, modello m.`
+    expect(log()).toContain(said)
+    expect(steps()).toContain(`Passa alla riserva. ${said}`)
+  })
+
+  it('con un limite di spesa, una riserva in rete compare tra i Problemi', async () => {
+    const project = plain({ priceIn: 1, priceOut: 1, backupProfile: 'remoto', backupModel: 'm' })
+    project.permissions = { ...project.permissions, maxCostUsd: 1 }
+    render(<App lang="it" initial={project} services={services(flaky(0).chat)} />)
+    const zone = await screen.findByRole('region', { name: /Problemi/ })
+    await waitFor(() => expect(zone.textContent).toContain('Modello: il progetto ha un limite di spesa, ma la riserva è un servizio in rete'))
+  })
 })

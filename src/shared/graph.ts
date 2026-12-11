@@ -24,6 +24,8 @@ export type ProblemCode =
    * Non lo dà `validate`, che non sa quali servizi sono sul computer: lo aggiunge l'interfaccia. `detail` è il nome completo.
    */
   | 'no-price'
+  /** Come 'no-price', per il servizio di riserva in rete (`unpricedBackups`): con il limite non parte mai. */
+  | 'backup-no-price'
 
 /** I campi di testo in cui valgono i richiami {{…}}, per tipo di modulo. */
 export const TEXTS_WITH_VARIABLES: Record<string, string[]> = {

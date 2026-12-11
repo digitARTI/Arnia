@@ -65,7 +65,7 @@ export function Properties(props: {
           : [{ value: current, label: current }, ...listed]
       return (
         <select {...common} value={String(value)} onChange={(e) => onChange(f, e.target.value)}>
-          {value === '' && <option value="">{t('properties.choose')}</option>}
+          {f.emptyLabel ? <option value="">{f.emptyLabel[lang]}</option> : value === '' && <option value="">{t('properties.choose')}</option>}
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
