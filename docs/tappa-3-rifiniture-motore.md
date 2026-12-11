@@ -105,6 +105,36 @@ Il ramo `claude/adoring-hofstadter-7f38d5` tocca anche `services.ts`, `handlers/
 
 ## Seguiti
 
-- Lo strumento della prova di una settimana può leggere `system_events` (voce 15) al posto dei battiti, o insieme. Oggi non lo fa.
+- ~~Lo strumento della prova di una settimana può leggere `system_events`~~: fatto nel secondo giro, sotto.
 - L'interfaccia: `cycleRisk`, il canale `history:system` e l'evento `trimmed` (sezione "Per l'interfaccia", sopra).
-- Dalla consegna dell'interfaccia: il motore non mette ancora `replayed: true` sugli eventi rigiocati. Non era tra queste voci.
+- ~~Il motore non mette ancora `replayed: true` sugli eventi rigiocati~~: fatto nel secondo giro, sotto.
+
+## Secondo giro, dopo l'unione in `main`
+
+Ramo `claude/rifiniture-motore-2`, da `main` 7f9129c: i due rami delle rifiniture sono già uniti lì. Due commit, senza push.
+
+### `replayed: true` sui passi rigiocati (`a231675`)
+
+- **Che cosa legge l'interfaccia.** `src/renderer/src/run/events.ts` guarda `replayed === true` sugli eventi `step`, e aggiunge al passo la nota "Rigiocato dal registro: nessuna azione è stata rifatta.". Il motore mette il campo solo lì. Lo schema `runEvent` del protocollo è aperto (`looseObject`), quindi non è cambiato niente nel protocollo.
+- **Quando.** Il replay delle chiamate ai modelli (`replay.ts`) e il diario degli effetti (`journal.ts`) dicono, con `onSource`, quando un esito viene dal registro e quando un'azione con effetti esterni si fa davvero. Il motore tiene il conto per modulo del progetto (`moduleOfSite`: «ciclo[2]/agente#3» diventa «ciclo»). Il passo esce con `replayed: true` se almeno un esito viene dal registro e nessuna azione con effetti è stata rifatta. Contano come non rifatte anche "Considerala fatta" e la bozza trovata nella cartella Bozze (voce 10). **Scelta:** una chiamata nuova al modello non toglie il segno, perché non è un'azione, e il testo dell'interfaccia parla di azioni. Il passo di un modulo interno (`via`) non chiude il conto del modulo esterno che lo contiene.
+- **Dove resta.** L'evento si salva nell'archivio con il segno, quindi lo vede anche la Cronologia (`history.run`).
+- **Prove.** In `tests/recovery.test.ts`: dopo un esito registrato, il passo dell'Agente è `replayed: true` e la scrittura non si rifà; con "Considerala fatta" sì; con "Rifalla", e con un arresto prima dell'intento, no. In `tests/rifiniture-motore.test.ts`: la prova di `moduleOfSite`.
+
+### La prova di una settimana legge le righe di sistema (`8347839`)
+
+- `leggiArchivio` legge `system_events` dal periodo della prova. Con un archivio della versione 1 la tabella non c'è, e restituisce un elenco vuoto.
+- Nella sezione "Sospensioni e risvegli", il rapporto aggiunge le righe del motore: sospensioni accoppiate al loro risveglio (o "senza risveglio registrato", se in mezzo c'è un avvio o una chiusura), avvii, chiusure con il motivo, cambi di fuso. Una sospensione che lo strumento vede dai battiti e che il motore conferma è segnata "Confermata dal motore". Una che resta dubbia, su Windows "oppure orologio spostato avanti", lo dice. Il verdetto non cambia.
+- Prove in `tests/prova-settimana.test.ts`: l'accoppiamento, il testo del rapporto, la lettura dall'archivio d'esempio (con una riga fuori dal periodo) e l'archivio v1.
+
+### Verifiche (Node 24.21.0)
+
+- `npm run typecheck`: pulito.
+- `npm test`: 100 file, 1242 prove verdi.
+- `npm run build`: riuscita.
+- `npm run lint`: 158 errori e 1 avviso, come la base.
+- `npm run e2e`: due giri di fila, ognuno con 35 prove verdi e 1 saltata (`pacchetto.spec.ts`, senza `ARNIA_PACCHETTO`).
+
+### Da provare su Windows
+
+- Una settimana breve con una sospensione vera: nel rapporto la sospensione deve risultare "Confermata dal motore".
+- Fermare Arnia a forza a metà di un Agente che ha già scritto un file. Alla ripresa, il passo nella finestra dell'esecuzione e nella Cronologia porta la nota "Rigiocato dal registro".
