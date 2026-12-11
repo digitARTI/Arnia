@@ -85,7 +85,7 @@ describe('modulo di un’automazione', () => {
     expect(day.getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('una nuova: attiva con la copia del progetto, salva le opzioni, la accende', async () => {
+  it('una nuova: una sola attivazione con la copia del progetto e le scelte; il principale la accende', async () => {
     const { user, state, announced, done } = setup()
     await user.type(screen.getByRole('textbox', { name: 'Al giorno' }), '0,50')
     await user.click(screen.getByRole('radio', { name: 'Saltala' }))
@@ -93,11 +93,12 @@ describe('modulo di un’automazione', () => {
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
     await waitFor(() => expect(done).toHaveLength(1))
     const [activate] = callsOf(state, 'activate')
-    expect(activate.args[0]).toMatchObject({ name: 'Riepilogo', trigger: { kind: 'schedule', config: { repeat: 'daily', times: ['08:30'] } } })
-    expect((activate.args[0] as { project: { name: string } }).project.name).toBe('Riepilogo')
-    const [options] = callsOf(state, 'saveOptions')
-    expect(options.args[0]).toMatchObject({ concurrency: 'skip', dayCapUsd: 0.5, monthCapUsd: null, inputs: { domanda: 'quando' }, sourcePath: '/p/riepilogo.arnia' })
-    expect(callsOf(state, 'setEnabled')[0].args).toEqual([done[0], true])
+    const request = activate.args[0] as { id: string; project: { name: string }; options: Record<string, unknown> }
+    expect(request).toMatchObject({ id: done[0], name: 'Riepilogo', trigger: { kind: 'schedule', config: { repeat: 'daily', times: ['08:30'] } } })
+    expect(request.project.name).toBe('Riepilogo')
+    expect(request.options).toMatchObject({ concurrency: 'skip', maxParallel: 1, dayCapUsd: 0.5, monthCapUsd: null, inputs: { domanda: 'quando' }, sourcePath: '/p/riepilogo.arnia', pendingHours: 72 })
+    expect(callsOf(state, 'saveOptions')).toEqual([])
+    expect(callsOf(state, 'setEnabled')).toEqual([])
     expect(callsOf(state, 'setEffects')).toEqual([])
     expect(announced).toContain('Arnia chiede conferma con una finestra di sistema.')
     expect(announced.at(-1)).toBe('Riepilogo attiva.')
@@ -147,7 +148,20 @@ describe('modulo di un’automazione', () => {
     await user.click(screen.getByRole('button', { name: 'Salva' }))
     await waitFor(() => expect(done).toEqual(['a1']))
     expect((callsOf(state, 'activate')[0].args[0] as { project: { name: string } }).project.name).toBe('Riepilogo')
+    // L'attivazione la accende: era spenta, e spenta resta.
     expect(callsOf(state, 'setEnabled')[0].args).toEqual(['a1', false])
+  })
+
+  it('in modifica, se il principale non sa ancora salvare solo le scelte, le manda con un’attivazione che tiene la copia', async () => {
+    const item = automation({ id: 'a1', name: 'Riepilogo mattino', enabled: true })
+    const { user, state, done } = setup({ kind: 'edit', item }, { answers: { saveOptions: { ok: false, code: 'unavailable' } } })
+    await user.click(screen.getByRole('radio', { name: 'Saltala' }))
+    await user.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(done).toEqual(['a1']))
+    const request = callsOf(state, 'activate')[0].args[0] as { project: unknown; options: { concurrency: string } }
+    expect(request.project).toBeNull()
+    expect(request.options.concurrency).toBe('skip')
+    expect(callsOf(state, 'setEnabled')).toEqual([])
   })
 
   it('Annulla chiude', async () => {

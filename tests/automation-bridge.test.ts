@@ -75,7 +75,15 @@ describe('ponte delle automazioni', () => {
     expect(calls.at(-1)).toEqual({ name: 'answerPending', args: [{ pendingId: 'p', answer: { approved: true, text: 'ciao' } }] })
     await auto.setEffects('a', false)
     expect(calls.at(-1)).toEqual({ name: 'setAutomationEffects', args: [{ id: 'a', on: false }] })
-    expect(await auto.activate({ id: 'a', name: 'A', trigger: { kind: 'schedule', config: {} }, project: {} })).toEqual({ ok: true })
+    // Contratto dei collegamenti: l'innesco va con i suoi campi accanto a kind, le scelte in options.
+    const options = { sourcePath: null, concurrency: 'queue' as const }
+    expect(
+      await auto.activate({ id: 'a', name: 'A', trigger: { kind: 'schedule', config: { repeat: 'daily', times: ['08:30'] } }, project: {}, options }),
+    ).toEqual({ ok: true })
+    expect(calls.at(-1)).toEqual({
+      name: 'activateAutomation',
+      args: [{ id: 'a', name: 'A', trigger: { kind: 'schedule', repeat: 'daily', times: ['08:30'] }, project: {}, options }],
+    })
     expect(await auto.stopAll()).toEqual({ stopped: 3 })
   })
 })

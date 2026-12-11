@@ -85,7 +85,7 @@ contextBridge.exposeInMainWorld('arnia', {
   // Canali che il processo principale deve ancora registrare (docs/tappa-3-U.md, "Per i collegamenti").
   listAutomations: () => ipcRenderer.invoke('automations:list'),
   saveAutomationOptions: (options: unknown) => ipcRenderer.invoke('automation:options', options),
-  setAutomationEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke('automation:enabled', { id, enabled }),
+  setAutomationEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke('automation:enabled', { id, on: enabled }),
   runAutomationNow: (id: string) => ipcRenderer.invoke('automation:run-now', id),
   pauseAutomations: (paused: boolean) => ipcRenderer.invoke('automations:pause', paused),
   stopAll: () => ipcRenderer.invoke('runs:stop-all'),

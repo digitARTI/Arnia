@@ -60,7 +60,7 @@ describe('preload delle automazioni', () => {
   it('i canali nuovi hanno nomi stabili, scritti in docs/tappa-3-U.md per i collegamenti', async () => {
     expect((await invoked('listAutomations'))?.channel).toBe('automations:list')
     expect((await invoked('saveAutomationOptions', { id: 'a' }))?.channel).toBe('automation:options')
-    expect(await invoked('setAutomationEnabled', 'a', true)).toMatchObject({ channel: 'automation:enabled', args: [{ id: 'a', enabled: true }] })
+    expect(await invoked('setAutomationEnabled', 'a', true)).toMatchObject({ channel: 'automation:enabled', args: [{ id: 'a', on: true }] })
     expect(await invoked('runAutomationNow', 'a')).toMatchObject({ channel: 'automation:run-now', args: ['a'] })
     expect(await invoked('pauseAutomations', true)).toMatchObject({ channel: 'automations:pause', args: [true] })
     expect((await invoked('stopAll'))?.channel).toBe('runs:stop-all')

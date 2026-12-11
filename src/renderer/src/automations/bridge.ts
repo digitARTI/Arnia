@@ -65,7 +65,9 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
   return {
     list: () =>
       safe<AutomationList>(bridge, { items: [], paused: false }, (v) => ({ items: listOf<AutomationItem>(v, 'items'), paused: isObject(v) && v.paused === true }), 'listAutomations'),
-    activate: (request) => safe(bridge, UNAVAILABLE, result, 'activateAutomation', request),
+    // Il principale vuole l'innesco con i suoi campi accanto a kind: { kind: 'schedule', repeat, times }.
+    activate: ({ trigger, ...request }) =>
+      safe(bridge, UNAVAILABLE, result, 'activateAutomation', { ...request, trigger: { ...(isObject(trigger.config) ? trigger.config : {}), kind: trigger.kind } }),
     saveOptions: (options) => safe(bridge, UNAVAILABLE, result, 'saveAutomationOptions', options),
     setEffects: (id, on) => safe(bridge, UNAVAILABLE, result, 'setAutomationEffects', { id, on }),
     setEnabled: (id, enabled) => safe(bridge, UNAVAILABLE, result, 'setAutomationEnabled', id, enabled),
@@ -93,7 +95,7 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
         UNAVAILABLE,
         (v) =>
           isObject(v) && v.ok === true && isObject(v.run) && Array.isArray(v.events)
-            ? { ok: true, run: v.run as HistoryRow & Record<string, unknown>, events: v.events.filter(isObject), ...('snapshot' in v ? { snapshot: v.snapshot } : {}) }
+            ? { ok: true, run: v.run as unknown as HistoryRow, events: v.events.filter(isObject), ...('snapshot' in v ? { snapshot: v.snapshot } : {}) }
             : { ok: false, code: isObject(v) && typeof v.code === 'string' ? v.code : 'failed' },
         'getRun',
         runId,

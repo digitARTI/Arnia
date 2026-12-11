@@ -126,8 +126,10 @@ export interface ActivateRequest {
   id: string
   name: string
   trigger: { kind: TriggerKind; config: unknown }
-  /** La copia del progetto: il principale la ripulisce e ne registra l'impronta. */
+  /** La copia del progetto: il principale la ripulisce e ne registra l'impronta. Null: tieni quella già consentita. */
   project: unknown
+  /** Le scelte oltre a nome e innesco (contratto dei collegamenti): vanno al motore con l'attivazione. */
+  options?: Partial<Omit<AutomationOptions, 'id'>>
 }
 
 /** Dove aprire il pannello: una scheda, e per la cronologia un'automazione o un'esecuzione. */

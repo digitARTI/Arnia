@@ -143,22 +143,6 @@ export function AutomationForm(props: {
   const save = async (values: { day: number | null; month: number | null; pendingHours: number }) => {
     const trigger = { kind, config }
     const changed = !item || item.name !== name.trim() || item.triggerKind !== kind || JSON.stringify(item.trigger) !== JSON.stringify(config) || update
-    if (changed) {
-      let copy: unknown = project
-      if (item && update) {
-        const read = await props.readProject(item.sourcePath ?? null)
-        if (!read) return props.announce(t('auto.form.needsProject'))
-        copy = read.project
-      }
-      // In modifica, senza "Aggiorna", la copia resta quella già consentita: il principale la tiene (null).
-      props.announce(t('auto.form.saving'))
-      const activated = await automations.activate({ id: automationId, name: name.trim(), trigger, project: copy ?? null })
-      if (!activated.ok) {
-        props.announce(activated.code === 'refused' ? t('auto.form.refused') : t('auto.form.failed', { why: whyText(activated.code, t) }))
-        document.getElementById(`${id}-save`)?.focus()
-        return
-      }
-    }
     const options: AutomationOptions = {
       id: automationId,
       sourcePath: mode.kind === 'new' ? mode.sourcePath : (item?.sourcePath ?? null),
@@ -172,11 +156,37 @@ export function AutomationForm(props: {
       maxRunsDay: item?.maxRunsDay ?? 100,
       pendingHours: values.pendingHours,
     }
-    const saved = await automations.saveOptions(options)
-    if (!saved.ok) {
-      props.announce(t('auto.form.failed', { why: whyText(saved.code, t) }))
+    const { id: _id, ...choices } = options
+    const failed = (code: string) => {
+      props.announce(code === 'refused' ? t('auto.form.refused') : t('auto.form.failed', { why: whyText(code, t) }))
       document.getElementById(`${id}-save`)?.focus()
-      return
+    }
+    // Attivare passa dalla finestra di sistema del principale, che salva insieme nome, innesco, copia e scelte,
+    // e accende l'automazione. In modifica, senza "Aggiorna", la copia resta quella già consentita (null).
+    const activate = async (copy: unknown) => {
+      props.announce(t('auto.form.saving'))
+      const activated = await automations.activate({ id: automationId, name: name.trim(), trigger, project: copy, options: choices })
+      if (!activated.ok) failed(activated.code)
+      return activated.ok
+    }
+    let activated = false
+    if (changed) {
+      let copy: unknown = project
+      if (item && update) {
+        const read = await props.readProject(item.sourcePath ?? null)
+        if (!read) return props.announce(t('auto.form.needsProject'))
+        copy = read.project
+      }
+      if (!(await activate(copy ?? null))) return
+      activated = true
+    } else {
+      // Solo le scelte: non cambiano che cosa l'automazione può fare. Se il principale non ha ancora il canale
+      // per salvarle da sole, vanno con un'attivazione che tiene la copia.
+      const saved = await automations.saveOptions(options)
+      if (!saved.ok && saved.code === 'unavailable') {
+        if (!(await activate(null))) return
+        activated = true
+      } else if (!saved.ok) return failed(saved.code)
     }
     const notes: string[] = []
     const effectsBefore = item?.askEffects ?? true
@@ -184,8 +194,8 @@ export function AutomationForm(props: {
       const effects = await automations.setEffects(automationId, askEffects)
       if (!effects.ok && !askEffects) notes.push(t('auto.form.effectsKept'))
     }
-    // Il motore riceve l'automazione spenta: si accende una nuova, e una modificata torna com'era.
-    if (!item || changed) await automations.setEnabled(automationId, item ? item.enabled : true)
+    // L'attivazione la accende: una modificata che era spenta torna spenta.
+    if (item && activated && !item.enabled) await automations.setEnabled(automationId, false)
     const done = t(item ? 'auto.form.savedEdit' : 'auto.form.saved', { name: name.trim() })
     if (!item && props.firstActive) {
       const login = await automations.getLogin()

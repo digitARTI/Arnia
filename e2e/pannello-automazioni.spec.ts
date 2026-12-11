@@ -1,7 +1,7 @@
 // Il pannello Automazioni in Chromium vero (docs/tappa-3.md, 7.1): tastiera, fuoco, annunci, axe con il contrasto,
 // e le schermate nelle due esperienze, di giorno e di sera.
-// I canali del pannello li registra la sessione dei collegamenti (docs/tappa-3-U.md, "Per i collegamenti"):
-// finché non ci sono, qui il processo principale li finge con dati fissi, e il pannello si apre in una seconda
+// I canali del pannello li registra la sessione dei collegamenti (ramo claude/elated-pare-70f869, docs/tappa-3-collegamenti.md):
+// finché non sono in questo ramo, qui il processo principale li finge con dati fissi, e il pannello si apre in una seconda
 // finestra con lo stesso preload, come farà panel:open. Quando i canali veri arrivano, questa prova va rifatta
 // sulle automazioni vere del motore.
 import AxeBuilder from '@axe-core/playwright'
@@ -94,8 +94,8 @@ async function fingiCanali(arnia: Arnia) {
       'history:query': () => ({ rows: righe, next: null }),
       'history:run': (_e, id) => ({ ok: true, run: righe.find((r) => r.id === id) ?? righe[0], events: [{ seq: 1, at: 1, type: 'done', outputs: { risposta: 'Tre note lette.' } }] }),
       'automation:enabled': (_e, req) => {
-        const { id, enabled } = req as { id: string; enabled: boolean }
-        stato.items = stato.items.map((i) => (i.id === id ? { ...i, enabled } : i))
+        const { id, on } = req as { id: string; on: boolean }
+        stato.items = stato.items.map((i) => (i.id === id ? { ...i, enabled: on } : i))
         return { ok: true }
       },
       'automation:run-now': () => ({ ok: true, runId: 'r10' }),
