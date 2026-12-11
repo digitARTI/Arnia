@@ -114,6 +114,11 @@ export class Grants {
     this.write()
   }
 
+  /** Gli inneschi delle automazioni consentite, per codice: per i segreti degli inneschi (email). */
+  automationTriggers(): [string, Record<string, unknown>][] {
+    return [...this.automations].map(([id, grant]) => [id, { ...grant.trigger }])
+  }
+
   removeAutomation(id: string): void {
     if (this.automations.delete(id)) this.write()
   }

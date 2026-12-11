@@ -34,6 +34,11 @@ export interface ToolHandlerDeps {
   confirm(question: Confirmation): Promise<boolean>
   /** La finestra di sistema per scegliere una cartella. null se la persona rinuncia. */
   chooseFolder(): Promise<string | null>
+  /**
+   * Legge la cartella appena scelta (C): sul Mac la domanda di permesso per Scrivania, Documenti e Download (TCC)
+   * compare adesso, mentre la persona c'è, e non più tardi quando un'automazione parte da sola. Mai un errore.
+   */
+  probeFolder?(folder: string): void
   /** Da dove viene il file di progetto aperto a quel percorso, e come ricordare che la persona ha confermato. */
   origins: { of(path: string): Origin | null; trust(path: string): void }
   /** Le richieste in corso, da fermare con llm:abort. */
@@ -120,6 +125,11 @@ export function createToolHandlers(deps: ToolHandlerDeps) {
       const folder = await deps.chooseFolder()
       if (!folder) return null
       deps.grants.addFolder(project, folder)
+      try {
+        deps.probeFolder?.(folder)
+      } catch {
+        // Permesso negato o cartella sparita: lo dirà l'innesco o lo strumento, con la spiegazione.
+      }
       return folder
     },
 

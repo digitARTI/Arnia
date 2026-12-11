@@ -52,8 +52,11 @@ export interface RunHandlerDeps {
     send(type: string, body?: Record<string, unknown>): void
     reply(re: number, body: unknown): void
   }
-  /** Il custode dei segreti: la chiave di un servizio ('' se non ne ha), null se il servizio non esiste. */
-  secrets: { profile(id: string): string | null }
+  /**
+   * Il custode dei segreti: la chiave di un servizio ('' se non ne ha), null se il servizio non esiste. `trigger`: i
+   * segreti degli inneschi (impronta del webhook, account di posta), già controllati per automazione.
+   */
+  secrets: { profile(id: string): string | null; trigger?(kind: string, of: string): string | null }
   serverName(id: string): string
   /** Le automazioni (pacchetto S): gate.begin e gate.authorize del motore. Senza, rispondono not-implemented. */
   automations?: Pick<AutomationHandlers, 'gateBegin' | 'gateAuthorize'>
@@ -204,6 +207,11 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return engine.reply(message.id, { ok: true, tools: found })
         }
         case 'secret.get': {
+          // Gli inneschi: l'impronta della chiave di un webhook, un account di posta (W, E). Mai nel registro.
+          if (message.kind === 'webhook-digest' || message.kind === 'imap') {
+            const value = deps.secrets.trigger?.(message.kind, message.of) ?? null
+            return engine.reply(message.id, value === null ? { ok: false } : { ok: true, value })
+          }
           // Una chiave solo per un'esecuzione registrata che usa davvero quel servizio. Mai nel registro.
           const project = message.runId ? projectOf(message.runId) : null
           if (message.kind !== 'profile' || !project || !profilesOf(project).has(message.of)) return engine.reply(message.id, { ok: false })

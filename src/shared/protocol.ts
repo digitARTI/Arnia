@@ -179,6 +179,11 @@ const fromMain = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('automation.setAskEffects'), id, automationId: code, askEffects: z.boolean() }),
   /** Le scelte di un'automazione che non cambiano che cosa può fare (automation:options): senza finestra di sistema. */
   z.strictObject({ v, type: z.literal('automation.setOptions'), id, automationId: code, options: z.unknown() }),
+  /**
+   * La copia del progetto salvata per un'automazione: per cambiarne nome o innesco senza "Aggiorna". Il principale
+   * la usa solo se la sua impronta torna con quella consentita dalla persona.
+   */
+  z.strictObject({ v, type: z.literal('automation.snapshot'), id, automationId: code }),
   /** "Esegui di nuovo" dalla cronologia: un'esecuzione nuova della stessa automazione, con gli stessi dati. */
   z.strictObject({ v, type: z.literal('history.rerun'), id, runId: code }),
   z.strictObject({ v, type: z.literal('system'), event: z.enum(['resume', 'suspend', 'timezone', 'shutdown']) }),
@@ -308,6 +313,7 @@ const replies = {
   'pending.list': z.strictObject({ items: z.array(z.looseObject({ id: code, runId: code, kind: code })).max(10_000) }),
   'pending.answer': z.strictObject({ ok: z.boolean() }),
   'automation.setAskEffects': z.strictObject({ ok: z.boolean() }),
+  'automation.snapshot': z.union([z.strictObject({ ok: z.literal(true), snapshot: z.unknown() }), z.strictObject({ ok: z.literal(false), code })]),
   'automation.setOptions': z.union([z.strictObject({ ok: z.literal(true) }), z.strictObject({ ok: z.literal(false), code })]),
   'history.rerun': z.union([z.strictObject({ ok: z.literal(true), runId: code }), z.strictObject({ ok: z.literal(false), code, runId: code.optional() })]),
   /** La prova del collegamento di un account di posta: le cartelle trovate, oppure il motivo. */

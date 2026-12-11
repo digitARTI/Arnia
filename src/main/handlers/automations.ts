@@ -28,6 +28,15 @@ export interface AutomationHandlerDeps {
   queueChanged?(): void
   /** Le automazioni sono cambiate per mano della persona (pausa, accesa o spenta): l'icona richiede l'elenco. */
   automationsChanged?(): void
+  /** Gli inneschi che hanno segreti nel principale (W, E): chiave del webhook e indirizzo dell'account di posta. */
+  triggers?: {
+    /** La chiave del webhook dell'automazione: c'è già, o si crea ora. Falso se il sistema non sa cifrare. */
+    ensureWebhookKey(id: string): boolean
+    /** L'indirizzo dell'account di posta, per la finestra di sistema. */
+    accountAddress(id: string): string | null
+    /** Togliere un'automazione toglie anche la sua chiave. */
+    forget(id: string): void
+  }
 }
 
 export const TRIGGER_KINDS = ['schedule', 'file', 'webhook', 'email'] as const
@@ -42,9 +51,12 @@ const activation = z.strictObject({
   id: code,
   name: z.string().trim().min(1).max(200),
   trigger: z.looseObject({ kind: z.enum(TRIGGER_KINDS) }),
+  /** La copia del progetto; null: tieni quella già consentita (modifica di nome o innesco senza "Aggiorna"). */
   project: z.unknown(),
   options: automationOptions.optional(),
 })
+/** Solo le scelte di un'automazione (automation:options): nessuna cambia che cosa può fare. */
+const optionsRequest = automationOptions.extend({ id: code })
 const effects = z.strictObject({ id: code, on: z.boolean() })
 const historyQuery = z.strictObject({ filter: historyFilter, cursor: z.string().min(1).max(200).optional(), limit: z.number().int().min(1).max(100).optional() })
 
@@ -65,10 +77,17 @@ const KIND_WORDS: Record<Lang, Record<(typeof TRIGGER_KINDS)[number], string>> =
   en: { schedule: 'On a schedule', file: 'On a file or folder', webhook: 'Local webhook', email: 'New email' },
 }
 
-/** L'innesco in righe semplici, ricavate dall'innesco vero e non da un testo dell'interfaccia. I segreti non si mostrano. */
-export function triggerLines(trigger: Record<string, unknown>, lang: Lang): string[] {
+/**
+ * L'innesco in righe semplici, ricavate dall'innesco vero e non da un testo dell'interfaccia. I segreti non si
+ * mostrano; per l'email l'account si mostra con il suo indirizzo, se si conosce.
+ */
+export function triggerLines(trigger: Record<string, unknown>, lang: Lang, accountAddress?: (id: string) => string | null): string[] {
   const kind = trigger.kind as (typeof TRIGGER_KINDS)[number]
   const lines = [KIND_WORDS[lang][kind] ?? String(kind)]
+  if (kind === 'email' && typeof trigger.accountId === 'string' && accountAddress) {
+    const address = accountAddress(trigger.accountId)
+    if (address) trigger = { ...trigger, accountId: address }
+  }
   // L'orario in parole (O), calcolato dalla regola vera; una regola non valida si mostra campo per campo.
   if (kind === 'schedule') {
     const { kind: _kind, ...config } = trigger
@@ -142,6 +161,24 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
 
     'history:run': (runId: unknown) => (code.safeParse(runId).success ? ask('history.run', { runId: runId as string }) : Promise.resolve(INVALID)),
 
+    /** "Esegui di nuovo" con gli stessi dati: come "Esegui ora", la copia è quella consentita (gate.begin la controlla). */
+    'history:rerun': (runId: unknown) => (code.safeParse(runId).success ? ask('history.rerun', { runId: runId as string }) : Promise.resolve(INVALID)),
+
+    /**
+     * Solo le scelte di un'automazione già consentita (Ingressi, concorrenza, limiti, notifiche, attese): nessuna
+     * cambia che cosa può fare, quindi niente finestra di sistema.
+     */
+    'automation:options': async (raw: unknown): Promise<{ ok: true } | { ok: false; code: string }> => {
+      const parsed = optionsRequest.safeParse(raw)
+      if (!parsed.success) return INVALID
+      const { id, ...options } = parsed.data
+      if (!grants.automation(id)) return { ok: false, code: 'unknown' }
+      const reply = (await ask('automation.setOptions', { automationId: id, options })) as { ok?: unknown; code?: unknown }
+      if (reply.ok !== true) return { ok: false, code: typeof reply.code === 'string' ? reply.code : 'failed' }
+      deps.automationsChanged?.()
+      return { ok: true }
+    },
+
     /** Le domande di contenuto in coda. Le conferme di sicurezza sono in confirms:list. */
     'pending:list': () => ask('pending.list'),
 
@@ -153,12 +190,34 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       const parsed = activation.safeParse(raw)
       if (!parsed.success) return { ok: false, code: 'invalid' }
       const { id, name, trigger, options } = parsed.data
-      const project = snapshotOf(parsed.data.project)
+      const before = grants.automation(id)
+      // Senza copia: quella già consentita, che il motore conserva. Vale solo se la sua impronta torna con il registro.
+      let project: Project | null
+      if (parsed.data.project === null) {
+        if (!before) return { ok: false, code: 'invalid' }
+        const reply = (await ask('automation.snapshot', { automationId: id })) as { ok?: unknown; snapshot?: unknown }
+        if (reply.ok !== true) return { ok: false, code: reply.ok === false && (reply as { code?: unknown }).code === 'engine-stopped' ? 'engine-stopped' : 'invalid' }
+        project = snapshotOf(reply.snapshot)
+        if (!project || automationFingerprint(id, project, before.trigger) !== before.fingerprint) return { ok: false, code: 'invalid' }
+      } else project = snapshotOf(parsed.data.project)
       if (!project) return { ok: false, code: 'invalid' }
-      const confirmEffects = grants.automation(id)?.confirmEffects ?? true
+      // Una cartella si osserva solo se la persona l'ha già scelta per questo progetto con la finestra di sistema (C).
+      if (trigger.kind === 'file') {
+        const folder = (trigger as { folder?: unknown }).folder
+        if (typeof folder !== 'string' || !grants.hasFolder(project.id, folder)) return { ok: false, code: 'folder-not-allowed' }
+      }
+      const confirmEffects = before?.confirmEffects ?? true
       const lang = deps.lang()
-      const question: Confirmation = { kind: 'automation', name, trigger: triggerLines(trigger, lang), lines: powerLines(project, lang), effects: confirmEffects }
+      const question: Confirmation = {
+        kind: 'automation',
+        name,
+        trigger: triggerLines(trigger, lang, deps.triggers?.accountAddress),
+        lines: powerLines(project, lang),
+        effects: confirmEffects,
+      }
       if (!(await deps.confirm(question))) return { ok: false, code: 'refused' }
+      // La chiave del webhook nasce con l'automazione, cifrata nel principale; il motore ne chiederà l'impronta (W).
+      if (trigger.kind === 'webhook' && deps.triggers && !deps.triggers.ensureWebhookKey(id)) return { ok: false, code: 'no-keychain' }
       const ledger = automationFingerprint(id, project, trigger)
       const grant: AutomationGrant = { name, fingerprint: ledger, trigger, confirmEffects }
       grants.setAutomation(id, grant)
@@ -184,6 +243,9 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       if (!grant) return { ok: false, code: 'unknown' }
       if (!parsed.data.on && !(await deps.confirm({ kind: 'automation-effects', name: grant.name }))) return { ok: false, code: 'refused' }
       grants.setAutomation(parsed.data.id, { ...grant, confirmEffects: parsed.data.on })
+      // Il registro decide; il motore lo tiene per mostrarlo nel pannello. Un motore fermo lo riceverà alla prossima attivazione.
+      await ask('automation.setAskEffects', { automationId: parsed.data.id, askEffects: parsed.data.on })
+      deps.automationsChanged?.()
       return { ok: true }
     },
 
@@ -191,6 +253,7 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
     'automation:forget': async (id: unknown): Promise<void> => {
       if (!code.safeParse(id).success) return
       grants.removeAutomation(id as string)
+      deps.triggers?.forget(id as string)
       try {
         await engine.request('automation.remove', { automationId: id as string }, 30_000)
       } catch {

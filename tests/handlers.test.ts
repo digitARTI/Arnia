@@ -42,6 +42,7 @@ function setup(options: { answer?: boolean; origin?: Origin | null; folder?: str
     return answer
   }
   let chooser = 0
+  const probed: string[] = []
   const handlers = createToolHandlers({
     gate: new ToolGate({ grants, mcp: store, confirm }),
     grants,
@@ -57,11 +58,12 @@ function setup(options: { answer?: boolean; origin?: Origin | null; folder?: str
       chooser += 1
       return options.folder === undefined ? '/lavoro' : options.folder
     },
+    probeFolder: (folder) => void probed.push(folder),
     origins: { of: () => (options.origin === undefined ? 'this-computer' : options.origin), trust: (path) => trusted.push(path) },
     running: new Map(),
     lang: () => 'it',
   })
-  return { handlers, grants, store, asked, trusted, ran, chooser: () => chooser, answer: (v: boolean) => (answer = v) }
+  return { handlers, grants, store, asked, trusted, ran, probed, chooser: () => chooser, answer: (v: boolean) => (answer = v) }
 }
 
 describe('esecuzioni', () => {
@@ -122,6 +124,13 @@ describe('cartelle', () => {
   it('se la persona rinuncia non si autorizza nulla', async () => {
     const s = setup({ folder: null })
     expect(await s.handlers['folder:choose']('progetto')).toBeNull()
+    expect(s.probed).toEqual([])
+  })
+
+  it('la cartella scelta si legge subito, così il permesso del Mac compare mentre la persona è lì (C)', async () => {
+    const s = setup()
+    expect(await s.handlers['folder:choose']('progetto')).toBe('/lavoro')
+    expect(s.probed).toEqual(['/lavoro'])
   })
 })
 

@@ -282,6 +282,11 @@ export class Engine {
         return this.reply(message.id, this.automations?.setAskEffects(message.automationId, message.askEffects) ?? { ok: false })
       case 'automation.setOptions':
         return this.reply(message.id, this.automations?.setOptions(message.automationId, message.options) ?? { ok: false, code: 'no-archive' })
+      case 'automation.snapshot': {
+        const row = this.store?.automationOf(message.automationId)
+        const snapshot = row ? this.store!.snapshotOf(row.snapshot_hash) : null
+        return this.reply(message.id, snapshot ? { ok: true, snapshot } : { ok: false, code: 'unknown-automation' })
+      }
       case 'history.rerun':
         return this.reply(message.id, this.automations?.rerun(message.runId) ?? { ok: false, code: 'no-archive' })
       default:
