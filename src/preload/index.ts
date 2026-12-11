@@ -69,4 +69,32 @@ contextBridge.exposeInMainWorld('arnia', {
   // "always" vale solo per il progetto indicato, e il processo principale chiede conferma con una finestra di sistema.
   setToolPolicy: (id: string, tool: string, policy: string, project?: string) => ipcRenderer.invoke('mcp:policy', { id, tool, policy, project }),
   notify: (title: string, body: string) => ipcRenderer.send('window:notify', { title, body }),
+
+  // Le automazioni (pacchetto U). Attivarle, spegnere le domande sugli effetti, rispondere a una conferma o dare
+  // "Approvato" passano da una finestra di sistema del principale: qui si chiede soltanto.
+  activateAutomation: (request: unknown) => ipcRenderer.invoke('automation:activate', request),
+  setAutomationEffects: (request: unknown) => ipcRenderer.invoke('automation:effects', request),
+  forgetAutomation: (id: string) => ipcRenderer.invoke('automation:forget', id),
+  listConfirms: () => ipcRenderer.invoke('confirms:list'),
+  // Apre la finestra di sistema della conferma: l'interfaccia riceve solo com'è andata.
+  askConfirm: (id: string) => ipcRenderer.invoke('confirms:ask', id),
+  answerPending: (request: unknown) => ipcRenderer.invoke('pending:answer', request),
+  getLoginItem: () => ipcRenderer.invoke('system:login'),
+  setLoginItem: (on: boolean) => ipcRenderer.invoke('system:login-set', on),
+  cleanupAutomations: () => ipcRenderer.invoke('system:cleanup'),
+  // Canali che il processo principale deve ancora registrare (docs/tappa-3-U.md, "Per i collegamenti").
+  listAutomations: () => ipcRenderer.invoke('automations:list'),
+  saveAutomationOptions: (options: unknown) => ipcRenderer.invoke('automation:options', options),
+  setAutomationEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke('automation:enabled', { id, enabled }),
+  runAutomationNow: (id: string) => ipcRenderer.invoke('automation:run-now', id),
+  pauseAutomations: (paused: boolean) => ipcRenderer.invoke('automations:pause', paused),
+  stopAll: () => ipcRenderer.invoke('runs:stop-all'),
+  queryHistory: (request: unknown) => ipcRenderer.invoke('history:query', request),
+  getRun: (runId: string) => ipcRenderer.invoke('history:run', runId),
+  rerun: (runId: string) => ipcRenderer.invoke('history:rerun', runId),
+  listPending: () => ipcRenderer.invoke('pending:list'),
+  openPanel: (target: unknown) => ipcRenderer.send('panel:open', target),
+  onPanelTarget: (handler: (message: unknown) => void) => listen('panel:target', handler),
+  onAutomationsChanged: (handler: (message: unknown) => void) => listen('automations:changed', handler),
+  onPendingCount: (handler: (message: unknown) => void) => listen('pending:count', handler),
 })
