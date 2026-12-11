@@ -16,7 +16,7 @@ import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
 import { translator } from '../i18n'
 import type { Services } from '../services'
-import { isMac } from '../util'
+import { isMac, stopper } from '../util'
 import { PANEL_TABS, type PanelContext, type PanelTab } from './context'
 import { HistoryTab, type HistoryFocus } from './HistoryTab'
 import { AutomationsTab } from './AutomationsTab'
@@ -67,7 +67,7 @@ export function Panel(props: {
   const timeZone = props.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   useExperience(settings.ui)
   // Un'impostazione cambiata nella finestra del progetto arriva qui già salvata.
-  useEffect(() => services?.onSettingsChanged?.(setSettings), [services])
+  useEffect(() => (typeof services?.onSettingsChanged === 'function' ? stopper(services.onSettingsChanged(setSettings)) : undefined), [services])
 
   useEffect(() => {
     document.title = t('auto.panel.window')

@@ -42,7 +42,7 @@ import {
   type ProfileInfo,
   type Services,
 } from './services'
-import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, usesModel } from './util'
+import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, stopper, usesModel } from './util'
 import { ZONES, ZoneSection, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
 import { describeNode, flatten, Tree } from './zones/Tree'
@@ -172,13 +172,15 @@ export function App(props: {
   }
   // Un'impostazione cambiata nel pannello Automazioni arriva qui già salvata: si prende così com'è.
   useEffect(() => {
-    if (!services?.onSettingsChanged) return
-    return services.onSettingsChanged((next) => {
-      setSettings((s) => {
-        if (next.lang !== s.lang) setProfilesVersion((v) => v + 1)
-        return next
-      })
-    })
+    if (typeof services?.onSettingsChanged !== 'function') return
+    return stopper(
+      services.onSettingsChanged((next) => {
+        setSettings((s) => {
+          if (next.lang !== s.lang) setProfilesVersion((v) => v + 1)
+          return next
+        })
+      }),
+    )
   }, [services])
   const { motion } = useExperience(settings.ui)
   const toggleExperience = () => {
@@ -440,11 +442,13 @@ export function App(props: {
 
   // Durante un'esecuzione il motore legge i server (gli strumenti, le scelte di questo progetto): l'elenco si aggiorna.
   useEffect(() => {
-    if (!services?.onServerSeen) return
-    return services.onServerSeen((projectId, server) => {
-      if (projectId !== project.id) return
-      setMcpServers((list) => (list.some((s) => s.id === server.id) ? list.map((s) => (s.id === server.id ? server : s)) : [...list, server]))
-    })
+    if (typeof services?.onServerSeen !== 'function') return
+    return stopper(
+      services.onServerSeen((projectId, server) => {
+        if (projectId !== project.id) return
+        setMcpServers((list) => (list.some((s) => s.id === server.id) ? list.map((s) => (s.id === server.id ? server : s)) : [...list, server]))
+      }),
+    )
   }, [services, project.id])
 
   // Le scelte sugli strumenti dei server valgono per progetto: si rileggono quando cambia il progetto.
