@@ -46,9 +46,13 @@ describe('avvio all’accesso', () => {
     expect(calls.get).toEqual([{ type: 'agentService', serviceName: MAC_AGENT }])
   })
 
-  it('sul Mac dice quando serve l’approvazione nelle Impostazioni di Sistema, o quando il LaunchAgent manca', () => {
+  it('sul Mac dice quando serve l’approvazione nelle Impostazioni di Sistema', () => {
     expect(createLogin({ app: fakeApp({ status: 'requires-approval' }).app, platform: 'darwin', execPath: 'x' }).get()).toEqual({ on: false, status: 'requires-approval' })
-    expect(createLogin({ app: fakeApp({ status: 'not-found' }).app, platform: 'darwin', execPath: 'x' }).get()).toEqual({ on: false, status: 'unavailable' })
+  })
+
+  it('sul Mac un LaunchAgent mai registrato risulta "not-found": vale spento', () => {
+    expect(createLogin({ app: fakeApp({ status: 'not-found' }).app, platform: 'darwin', execPath: 'x' }).get()).toEqual({ on: false, status: 'off' })
+    expect(createLogin({ app: fakeApp({ status: 'not-registered' }).app, platform: 'darwin', execPath: 'x' }).get()).toEqual({ on: false, status: 'off' })
   })
 
   it('un errore del sistema non ferma Arnia: si dice che non è riuscito', () => {

@@ -70,7 +70,8 @@ export function createLogin({ app, platform, execPath }: LoginDeps) {
         const item = app.getLoginItemSettings(macOptions)
         if (item.status === 'enabled') return { on: true, status: 'enabled' }
         if (item.status === 'requires-approval') return { on: false, status: 'requires-approval' }
-        if (item.status === 'not-found') return { on: false, status: 'unavailable' }
+        // 'not-found' è anche lo stato di un LaunchAgent mai registrato (provato sul pacchetto vero, macOS 26):
+        // vale "spento". Se manca davvero dal pacchetto, lo dice set() con un errore.
         return { on: false, status: 'off' }
       } catch {
         return { on: false, status: 'unavailable' }
