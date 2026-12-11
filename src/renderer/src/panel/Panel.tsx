@@ -23,7 +23,7 @@ import { AutomationsTab } from './AutomationsTab'
 import { PendingTab, queueRows, type QueueRow } from './PendingTab'
 
 /** Ciò che il pannello usa dei servizi dell'interfaccia. */
-export type PanelServices = Pick<Services, 'setSettings' | 'openProject' | 'openRecent' | 'onMenuCommand'> & { automations: AutomationServices }
+export type PanelServices = Pick<Services, 'setSettings' | 'openProject' | 'openRecent' | 'onMenuCommand' | 'onSettingsChanged'> & { automations: AutomationServices }
 
 /** I comandi della tabella unica che valgono anche nel pannello. */
 const PANEL_COMMANDS: readonly CommandId[] = ['automations', 'history', 'approvals', 'stopAll', 'pauseAutomations', 'newAutomation', 'settings', 'nextZone', 'prevZone']
@@ -66,6 +66,8 @@ export function Panel(props: {
   const now = props.now ?? Date.now
   const timeZone = props.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   useExperience(settings.ui)
+  // Un'impostazione cambiata nella finestra del progetto arriva qui già salvata.
+  useEffect(() => services?.onSettingsChanged?.(setSettings), [services])
 
   useEffect(() => {
     document.title = t('auto.panel.window')

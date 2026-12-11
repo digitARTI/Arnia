@@ -1,7 +1,7 @@
 // La sezione Automazioni delle impostazioni (docs/tappa-3.md, decisione 6): avvio all'accesso, continua a
 // finestra chiusa, esecuzioni insieme, conservazione della cronologia, notifiche, e la pulizia prima di
 // disinstallare. L'avvio all'accesso e la pulizia passano dal processo principale, con le sue conferme.
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { HISTORY_DAYS, type HistoryDays, type Settings } from '../../../shared/settings'
 
 /** Le porte che il principale accetta (src/shared/settings.ts): sotto 1024 servono permessi di sistema. */
@@ -24,6 +24,13 @@ export function AutomationSettings(props: {
   const [login, setLogin] = useState<{ on: boolean; status: LoginStatus } | null>(null)
   const [port, setPort] = useState(String(settings.webhookPort))
   const [portError, setPortError] = useState(false)
+  const portField = useRef<HTMLInputElement>(null)
+  // La porta cambiata in un'altra finestra si mostra subito, ma non mentre la persona la sta scrivendo qui.
+  useEffect(() => {
+    if (document.activeElement === portField.current) return
+    setPort(String(settings.webhookPort))
+    setPortError(false)
+  }, [settings.webhookPort])
 
   useEffect(() => {
     let live = true
@@ -116,6 +123,7 @@ export function AutomationSettings(props: {
       <label htmlFor={`${id}-port`}>{t('auto.settings.port')}</label>
       <input
         id={`${id}-port`}
+        ref={portField}
         className="short"
         type="text"
         inputMode="numeric"

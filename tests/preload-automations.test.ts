@@ -96,6 +96,15 @@ describe('preload delle automazioni', () => {
     expect(seen).toHaveLength(3)
   })
 
+  it('le impostazioni cambiate in un’altra finestra arrivano con settings:changed', () => {
+    const seen: unknown[] = []
+    const stop = exposed.onSettingsChanged((s: unknown) => seen.push(s)) as () => void
+    for (const l of listeners.get('settings:changed') ?? []) l({}, { lang: 'en' })
+    stop()
+    for (const l of listeners.get('settings:changed') ?? []) l({}, { lang: 'it' })
+    expect(seen).toEqual([{ lang: 'en' }])
+  })
+
   it('nessuna funzione porta alle risposte delle conferme né al cancello', () => {
     const names = Object.keys(exposed).join(' ')
     expect(names).not.toMatch(/gate|confirmAnswer/i)

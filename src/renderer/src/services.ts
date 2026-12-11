@@ -5,7 +5,7 @@ import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpRes
 import type { ChatResult } from '../../shared/openai'
 import type { Origin } from '../../shared/policy'
 import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
-import type { Settings } from '../../shared/settings'
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings'
 import type { AutomationServices } from './automations/api'
 import { automationServices, type AutomationBridge } from './automations/bridge'
 
@@ -79,6 +79,8 @@ export interface Services {
   setDraft(draft: Draft | null): void
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
+  /** Le impostazioni cambiate in un'altra finestra, intere e già salvate. Manca nelle prove che non lo usano. */
+  onSettingsChanged?(handler: (settings: Settings) => void): () => void
   listProfiles(): Promise<ProfileInfo[]>
   /** Senza id crea un servizio; con id ne cambia nome, indirizzo o chiave. */
   saveProfile(input: { id?: string; name?: string; baseUrl?: string; key?: string }): Promise<SaveProfileResult>
@@ -132,7 +134,8 @@ export interface ToolFailure {
   message: string
 }
 
-interface Bridge extends Omit<Services, 'chat' | 'startRun'> {
+interface Bridge extends Omit<Services, 'chat' | 'startRun' | 'onSettingsChanged'> {
+  onSettingsChanged?(handler: (message: unknown) => void): () => void
   chat(
     request: ModelCall & { requestId: string },
     onDelta: (text: string) => void,
@@ -217,6 +220,15 @@ export function bridgeServices(): Services | null {
     setDraft: (draft) => bridge.setDraft(draft),
     getSettings: () => bridge.getSettings(),
     setSettings: (patch) => bridge.setSettings(patch),
+    // Si fida solo di ciò che mergeSettings riconosce: un messaggio storto non cambia niente.
+    ...(typeof bridge.onSettingsChanged === 'function'
+      ? {
+          onSettingsChanged: (handler: (settings: Settings) => void) =>
+            bridge.onSettingsChanged!((message) => {
+              if (typeof message === 'object' && message !== null) handler(mergeSettings(DEFAULT_SETTINGS, message))
+            }),
+        }
+      : {}),
     listProfiles: () => bridge.listProfiles(),
     saveProfile: (input) => bridge.saveProfile(input),
     removeProfile: (id) => bridge.removeProfile(id),

@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('arnia', {
   setDraft: (draft: unknown) => ipcRenderer.send('draft:set', draft),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch: unknown) => ipcRenderer.invoke('settings:set', patch),
+  // Un'impostazione cambiata in un'altra finestra (l'editor o il pannello): arriva qui già salvata.
+  onSettingsChanged: (handler: (message: unknown) => void) => listen('settings:changed', handler),
   listProfiles: () => ipcRenderer.invoke('profiles:list'),
   saveProfile: (input: unknown) => ipcRenderer.invoke('profiles:save', input),
   removeProfile: (id: string) => ipcRenderer.invoke('profiles:remove', id),

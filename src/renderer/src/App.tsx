@@ -170,6 +170,16 @@ export function App(props: {
     // I nomi dei servizi predefiniti dipendono dalla lingua: si rileggono dopo il cambio.
     void services?.setSettings(patch).then(() => patch.lang && setProfilesVersion((v) => v + 1))
   }
+  // Un'impostazione cambiata nel pannello Automazioni arriva qui già salvata: si prende così com'è.
+  useEffect(() => {
+    if (!services?.onSettingsChanged) return
+    return services.onSettingsChanged((next) => {
+      setSettings((s) => {
+        if (next.lang !== s.lang) setProfilesVersion((v) => v + 1)
+        return next
+      })
+    })
+  }, [services])
   const { motion } = useExperience(settings.ui)
   const toggleExperience = () => {
     const ui = settings.ui === 'visual' ? 'essential' : 'visual'

@@ -112,3 +112,18 @@ test('il pannello vero: due automazioni del motore, un file e un webhook le fann
   // Spenta, il webhook non accetta più: era l'unica, quindi il motore chiude anche la porta (0 = rifiutata).
   await expect.poll(async () => [0, 404].includes(await invia('Ordine 13', chiave))).toBe(true)
 })
+
+test('un’impostazione cambiata nel pannello arriva subito alla finestra del progetto, e viceversa', async () => {
+  arnia = await avviaArnia()
+  const { app, page } = arnia
+  const attesa = app.waitForEvent('window')
+  await page.evaluate(() => (window as unknown as { arnia: { openPanel(t: unknown): void } }).arnia.openPanel({ view: 'automations' }))
+  const pannello = await attesa
+  await expect(pannello.getByRole('heading', { level: 1, name: 'Automazioni' })).toBeVisible()
+
+  await ponte(pannello, 'setSettings', { theme: 'dark' })
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  await ponte(page, 'setSettings', { lang: 'en' })
+  await expect(pannello.getByRole('heading', { level: 1, name: 'Automations' })).toBeVisible()
+  await ponte(page, 'setSettings', { lang: 'system', theme: 'system' })
+})
