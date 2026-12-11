@@ -114,7 +114,7 @@ describe('il processo del motore', () => {
     const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
     const main = new FakeMain(userData)
     try {
-      expect(await main.hello(userData)).toEqual({ schema: 1, recovering: false })
+      expect(await main.hello(userData)).toEqual({ schema: 2, recovering: false })
       expect(await main.request({ type: 'ping' })).toEqual({ pong: true })
       const asked = model.richieste.length
       expect(await start(main, 'r1')).toEqual({ ok: true, kept: [] })
@@ -252,7 +252,7 @@ describe('il processo del motore, ripresa delle automazioni', () => {
 
       main = new FakeMain(userData)
       main.onTool = writing(main, folder, written)
-      expect(await main.hello(userData)).toEqual({ schema: 1, recovering: true })
+      expect(await main.hello(userData)).toEqual({ schema: 2, recovering: true })
       // Nessun nuovo tentativo da solo: una domanda sull'effetto sconosciuto.
       expect(await answerFirst(main, 'unknown-effect', 'redo')).toEqual({ ok: true })
       expect(await main.until((m) => m.type === 'run.ended')).toMatchObject({ outcome: 'done' })
@@ -282,7 +282,7 @@ describe('il processo del motore, ripresa delle automazioni', () => {
 
       main = new FakeMain(userData)
       main.onTool = writing(main, folder, written)
-      expect(await main.hello(userData)).toEqual({ schema: 1, recovering: true })
+      expect(await main.hello(userData)).toEqual({ schema: 2, recovering: true })
       expect(await answerFirst(main, 'review', { approved: true, text: 'Va bene' })).toEqual({ ok: true })
       expect(await main.until((m) => m.type === 'run.ended')).toMatchObject({ outcome: 'done' })
       expect(model.richieste.length).toBe(asked)

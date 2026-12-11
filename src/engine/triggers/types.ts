@@ -38,9 +38,18 @@ export interface TriggerContext {
   clock: Clock
   /** Lo stato dell'innesco in `trigger_state`. */
   state: { get(): unknown; set(value: unknown): void }
-  /** Vero se la chiave è già stata vista (`trigger_seen`); la registra in modo atomico. */
+  /**
+   * Vero se la chiave è già stata vista (`trigger_seen`). Non la registra: la registra `fire`, nella stessa transazione
+   * dell'esecuzione. Così un arresto tra il controllo e la partenza non fa perdere niente.
+   */
   seen(key: string): boolean
-  /** Fa partire un'esecuzione, passando dal distributore. `dedupKey` evita i doppioni. */
+  /**
+   * Un elenco di base per chiave (`trigger_entries`), per gli inneschi che ne hanno uno grande (la cartella): ogni
+   * cambiamento scrive le sue righe, non tutto l'elenco. `write` con `replace` lo ricomincia da capo.
+   * Se manca (prove), l'innesco tiene l'elenco solo in memoria.
+   */
+  entries?: { all(): Map<string, string>; write(changes: Iterable<[string, string | null]>, replace?: boolean): void }
+  /** Fa partire un'esecuzione, passando dal distributore. `dedupKey` evita i doppioni e diventa una chiave vista. */
   fire(payload: TriggerPayload, dedupKey: string | null): void
   /** L'automazione va in errore, con notifica. */
   fail(code: string, detail: string): void

@@ -502,7 +502,16 @@ export class Store {
     status: 'queued' | 'skipped' | 'refused'
     detail?: string
     at: number
+    /** La chiave vista dell'innesco (`trigger_seen`): si registra nella stessa transazione dell'esecuzione. */
+    seenKey?: string
   }): boolean {
+    if (run.seenKey !== undefined) {
+      const { seenKey, ...rest } = run
+      return this.transaction(() => {
+        this.markSeen(run.automationId, seenKey, run.at)
+        return this.insertAutomationRun(rest)
+      })
+    }
     const result = this.db
       .prepare(
         "INSERT OR IGNORE INTO runs (id, kind, automation_id, snapshot_hash, project_name, trigger_json, dedup_key, status, detail, queued_at, ended_at) VALUES (?, 'automation', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -711,10 +720,64 @@ export class Store {
       .run(automationId, JSON.stringify(value ?? null))
   }
 
-  /** Registra la chiave; vero se era già stata vista. */
-  seen(automationId: string, key: string, at: number): boolean {
-    return Number(this.db.prepare('INSERT OR IGNORE INTO trigger_seen (automation_id, key, at) VALUES (?, ?, ?)').run(automationId, key, at).changes) === 0
+  /** Vero se la chiave è già stata vista. Non la registra: la registra il distributore insieme all'esecuzione. */
+  seen(automationId: string, key: string): boolean {
+    return this.db.prepare('SELECT 1 FROM trigger_seen WHERE automation_id = ? AND key = ?').get(automationId, key) !== undefined
   }
+
+  /** Registra una chiave vista (se c'era già non cambia nulla). */
+  markSeen(automationId: string, key: string, at: number): void {
+    this.db.prepare('INSERT OR IGNORE INTO trigger_seen (automation_id, key, at) VALUES (?, ?, ?)').run(automationId, key, at)
+  }
+
+  /** L'elenco di base di un innesco (`trigger_entries`): chiave → valore. */
+  triggerEntries(automationId: string): Map<string, string> {
+    const rows = this.db.prepare('SELECT key, value FROM trigger_entries WHERE automation_id = ?').all(automationId) as { key: string; value: string }[]
+    return new Map(rows.map((r) => [r.key, r.value]))
+  }
+
+  /**
+   * Cambia l'elenco di base di un innesco in una transazione: ogni coppia scrive la chiave, o la toglie con null.
+   * `replace`: prima toglie tutto (elenco nuovo). Così un file cambiato scrive una riga, non tutto l'elenco.
+   */
+  writeTriggerEntries(automationId: string, changes: Iterable<[string, string | null]>, replace = false): void {
+    const set = this.db.prepare('INSERT INTO trigger_entries (automation_id, key, value) VALUES (?, ?, ?) ON CONFLICT (automation_id, key) DO UPDATE SET value = excluded.value')
+    const remove = this.db.prepare('DELETE FROM trigger_entries WHERE automation_id = ? AND key = ?')
+    this.transaction(() => {
+      if (replace) this.db.prepare('DELETE FROM trigger_entries WHERE automation_id = ?').run(automationId)
+      for (const [key, value] of changes) {
+        if (value === null) remove.run(automationId, key)
+        else set.run(automationId, key, value)
+      }
+    })
+  }
+
+  // Eventi del sistema (voce 15): sospensione, risveglio, fuso, avvio e chiusura del motore.
+
+  addSystemEvent(event: 'suspend' | 'resume' | 'timezone' | 'start' | 'stop', detail: string | null, at: number): void {
+    this.db.prepare('INSERT INTO system_events (at, event, detail) VALUES (?, ?, ?)').run(at, event, detail === null ? null : detail.slice(0, 200))
+  }
+
+  /** Gli eventi del sistema dal più recente, tra `from` e `to` compresi. */
+  systemEvents(filter: { from?: number; to?: number; limit?: number }): { at: number; event: string; detail: string | null }[] {
+    return this.db
+      .prepare('SELECT at, event, detail FROM system_events WHERE at >= ? AND at <= ? ORDER BY at DESC, rowid DESC LIMIT ?')
+      .all(filter.from ?? 0, filter.to ?? Number.MAX_SAFE_INTEGER, filter.limit ?? 100) as { at: number; event: string; detail: string | null }[]
+  }
+
+  // La memoria delle Conversazioni (voce 9): per codice di conversazione e per modulo.
+
+  memoryOf(conversationId: string, key: string): string | null {
+    const row = this.db.prepare('SELECT messages_json FROM conversation_memory WHERE conversation_id = ? AND key = ?').get(conversationId, key) as { messages_json: string } | undefined
+    return row?.messages_json ?? null
+  }
+
+  setMemory(conversationId: string, key: string, json: string, at: number): void {
+    this.db
+      .prepare('INSERT INTO conversation_memory (conversation_id, key, messages_json, at) VALUES (?, ?, ?, ?) ON CONFLICT (conversation_id, key) DO UPDATE SET messages_json = excluded.messages_json, at = excluded.at')
+      .run(conversationId, key, json, at)
+  }
+
 
   // Meta: pausa globale, avvisi già dati, ultima manutenzione.
 
@@ -753,10 +816,15 @@ export class Store {
     return Number(result.changes)
   }
 
-  /** Le copie dei progetti che nessuna esecuzione né automazione usa più, e le chiavi viste prima di `before`. */
+  /**
+   * Le copie dei progetti che nessuna esecuzione né automazione usa più, e prima di `before`: le chiavi viste, gli
+   * eventi del sistema e la memoria delle conversazioni non più usate.
+   */
   pruneLeftovers(seenBefore: number): void {
     this.db.prepare('DELETE FROM snapshots WHERE hash NOT IN (SELECT snapshot_hash FROM runs WHERE snapshot_hash IS NOT NULL) AND hash NOT IN (SELECT snapshot_hash FROM automations)').run()
     this.db.prepare('DELETE FROM trigger_seen WHERE at < ?').run(seenBefore)
+    this.db.prepare('DELETE FROM system_events WHERE at < ?').run(seenBefore)
+    this.db.prepare('DELETE FROM conversation_memory WHERE at < ?').run(seenBefore)
   }
 
   vacuum(): void {

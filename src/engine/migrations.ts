@@ -159,8 +159,40 @@ CREATE TABLE trigger_seen (
 CREATE INDEX trigger_seen_at ON trigger_seen (at);
 `
 
+/**
+ * Versione 2 (docs/tappa-3-rifiniture-motore.md):
+ * - `trigger_entries`: l'elenco di base dell'innesco su cartella, una riga per file, invece di tutto l'elenco nel JSON
+ *   di `trigger_state` riscritto a ogni file (voce 6);
+ * - `system_events`: sospensioni, risvegli, cambi di fuso, avvio e chiusura del motore (voce 15);
+ * - `conversation_memory`: la memoria delle Conversazioni, che prima si perdeva a ogni riavvio del motore (voce 9).
+ */
+const V2 = `
+CREATE TABLE trigger_entries (
+  automation_id TEXT NOT NULL REFERENCES automations (id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (automation_id, key)
+) WITHOUT ROWID;
+
+CREATE TABLE system_events (
+  at INTEGER NOT NULL,
+  event TEXT NOT NULL CHECK (event IN ('suspend', 'resume', 'timezone', 'start', 'stop')),
+  detail TEXT
+);
+CREATE INDEX system_events_at ON system_events (at);
+
+CREATE TABLE conversation_memory (
+  conversation_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  messages_json TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (conversation_id, key)
+);
+CREATE INDEX conversation_memory_at ON conversation_memory (at);
+`
+
 /** Le migrazioni in ordine: la posizione n porta l'archivio dalla versione n alla n + 1. */
-export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1)]
+export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1), (db) => db.exec(V2)]
 
 /** La versione dello schema che questo codice conosce. */
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -5,10 +5,11 @@
 //    Un file scritto a metà quindi non parte. Dopo 10 minuti di cambiamenti si annota, e si continua ad aspettare.
 // 3. Si ignorano nascosti, file di sistema, temporanei, collegamenti simbolici e cartelle; poi il filtro dei tipi.
 // 4. Chiave `file:<percorso relativo>|<dimensione>|<data>|<sha256>` in `trigger_seen`: lo stesso file non parte due volte,
-//    neanche dopo un riavvio. La stessa chiave va al distributore come `dedupKey`.
+//    neanche dopo un riavvio. `seen` la controlla soltanto; la registra il distributore con l'esecuzione (`dedupKey`),
+//    nella stessa transazione, così un arresto tra il controllo e la partenza non perde il file.
 // 5. Le scritture dell'automazione stessa (percorso e impronta dal diario degli effetti) non la fanno ripartire.
 // 6. A ogni avvio, e con `rescan()` dopo il risveglio, si confronta la cartella con l'elenco di base in
-//    `trigger_state`: i file arrivati con Arnia spenta seguono la regola delle esecuzioni saltate, uno per file.
+//    `trigger_entries` (una riga per file, scritta solo quando cambia): i file arrivati con Arnia spenta seguono la regola delle esecuzioni saltate, uno per file.
 // 7. Al massimo 30 file al minuto: gli altri aspettano in fila, e nessuno si perde.
 //
 // Il contenuto del file è un dato non fidato: arriva nell'involucro `<file>` di `wrapUntrusted` (docs/tappa-3-S.md).
@@ -133,21 +134,32 @@ type Sig = [number, number]
 const sigOf = (st: Stats): Sig => [st.size, Math.round(st.mtimeMs)]
 const sameSig = (a: Sig | undefined | null, b: Sig) => !!a && a[0] === b[0] && a[1] === b[1]
 
+/**
+ * Lo stato in `trigger_state`: solo la cartella e "anche nelle sottocartelle" (se cambiano, l'elenco di base riparte
+ * da capo). L'elenco di base sta in `trigger_entries`, una riga per file (`ctx.entries`): un file cambiato scrive una
+ * riga, non tutto l'elenco. La versione 1 aveva l'elenco qui dentro: si sposta alla prima lettura.
+ */
 interface State {
-  v: 1
-  /** La cartella e "anche nelle sottocartelle": se cambiano, l'elenco di base riparte da capo. */
+  v: 2
   scope: string
-  files: Record<string, Sig>
 }
 
-function readState(value: unknown): State | null {
+function readState(value: unknown): { scope: string; legacy: Map<string, Sig> | null } | null {
   if (!value || typeof value !== 'object') return null
-  const s = value as Partial<State>
-  if (s.v !== 1 || typeof s.scope !== 'string' || !s.files || typeof s.files !== 'object') return null
-  const files: Record<string, Sig> = {}
-  for (const [rel, sig] of Object.entries(s.files))
-    if (Array.isArray(sig) && sig.length === 2 && sig.every((n) => typeof n === 'number')) files[rel] = [sig[0], sig[1]]
-  return { v: 1, scope: s.scope, files }
+  const s = value as { v?: unknown; scope?: unknown; files?: unknown }
+  if (typeof s.scope !== 'string') return null
+  if (s.v === 2) return { scope: s.scope, legacy: null }
+  if (s.v !== 1 || !s.files || typeof s.files !== 'object') return null
+  const legacy = new Map<string, Sig>()
+  for (const [rel, sig] of Object.entries(s.files as Record<string, unknown>))
+    if (Array.isArray(sig) && sig.length === 2 && sig.every((n) => typeof n === 'number')) legacy.set(rel, [sig[0], sig[1]])
+  return { scope: s.scope, legacy }
+}
+
+const encodeSig = (sig: Sig) => `${sig[0]}:${sig[1]}`
+function decodeSig(value: string): Sig | null {
+  const [size, mtime] = value.split(':').map(Number)
+  return Number.isFinite(size) && Number.isFinite(mtime) ? [size, mtime] : null
 }
 
 interface Watched {
@@ -262,6 +274,8 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
   let ctx: TriggerContext | null = null
   let config: FileConfig | null = null
   let state: State | null = null
+  /** L'elenco di base in memoria; ogni cambiamento va anche in `ctx.entries`. */
+  let files = new Map<string, Sig>()
   let watcher: FSWatcher | null = null
   /** Cambia a ogni stop: le letture ancora in corso di un innesco fermato non fanno più niente. */
   let generation = 0
@@ -280,6 +294,14 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
   }
 
   const save = () => ctx?.state.set(state)
+  /** Scrive nell'archivio solo le righe cambiate (null: tolta), in una transazione. */
+  const persist = (changes: [string, Sig | null][], replace = false) => {
+    if (changes.length === 0 && !replace) return
+    ctx?.entries?.write(
+      changes.map(([rel, sig]) => [rel, sig === null ? null : encodeSig(sig)]),
+      replace,
+    )
+  }
   const now = () => ctx?.clock.now() ?? 0
 
   const halt = () => {
@@ -308,19 +330,19 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
 
   const forget = (rel: string) => {
     if (!state) return
-    let changed = false
-    for (const key of Object.keys(state.files))
+    const gone: [string, null][] = []
+    for (const key of files.keys())
       if (key === rel || key.startsWith(rel + sep)) {
-        delete state.files[key]
-        changed = true
+        files.delete(key)
+        gone.push([key, null])
       }
-    if (changed) save()
+    persist(gone)
   }
 
   const remember = (rel: string, sig: Sig) => {
     if (!state) return
-    state.files[rel] = sig
-    save()
+    files.set(rel, sig)
+    persist([[rel, sig]])
   }
 
   const drop = (w: Watched) => {
@@ -359,33 +381,35 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
       return
     }
     if (gen !== generation || !ctx || !config || !state) return
-    const files = state.files
     // I file spariti escono dall'elenco di base.
-    let removed = false
-    for (const rel of Object.keys(files))
+    const changes: [string, Sig | null][] = []
+    for (const rel of [...files.keys()])
       if ((from === '' || rel.startsWith(from + sep)) && !current.has(rel)) {
-        delete files[rel]
-        removed = true
+        files.delete(rel)
+        changes.push([rel, null])
       }
     const candidates: string[] = []
     for (const [rel, sig] of current) {
-      const base = files[rel]
+      const base = files.get(rel)
       if (sameSig(base, sig)) continue
       if (!wanted(config, rel) || (base && config.when === 'new')) {
-        files[rel] = sig
-        removed = true
+        files.set(rel, sig)
+        changes.push([rel, sig])
         continue
       }
       candidates.push(rel)
     }
     const offline = mode !== 'event'
     if (offline && ctx.automation.missed === 'skip' && candidates.length > 0) {
-      for (const rel of candidates) files[rel] = current.get(rel)!
-      save()
+      for (const rel of candidates) {
+        files.set(rel, current.get(rel)!)
+        changes.push([rel, current.get(rel)!])
+      }
+      persist(changes)
       options.note?.(ctx.automation, { kind: 'skipped', count: candidates.length, text: texts().skipped(candidates.length) })
       return
     }
-    if (removed) save()
+    persist(changes)
     for (const rel of candidates) track(rel, offline, 0)
   }
 
@@ -445,7 +469,7 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
     }
     if (!st.isFile() || !wanted(config, w.rel)) return drop(w)
     const sig = sigOf(st)
-    const base = state.files[w.rel]
+    const base = files.get(w.rel)
     if (sameSig(base, sig)) return drop(w)
     if (base && config.when === 'new') {
       drop(w)
@@ -510,7 +534,7 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
     if (hash && options.ownWrite?.(path, hash)) return remember(w.rel, sig)
     const key = `file:${w.rel.split(sep).join('/')}|${sig[0]}|${sig[1]}|${hash ?? '-'}`
     if (queue.some((q) => q.key === key)) return
-    queue.push({ rel: w.rel, sig, key, event: state.files[w.rel] ? 'changed' : 'new', recovered: w.recovered })
+    queue.push({ rel: w.rel, sig, key, event: files.has(w.rel) ? 'changed' : 'new', recovered: w.recovered })
     await pump()
   }
 
@@ -603,12 +627,25 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
         return
       }
       if (saved && saved.scope === scope) {
-        state = saved
+        state = { v: 2, scope }
+        if (saved.legacy) {
+          // L'elenco della versione 1 passa in `trigger_entries`, una volta sola.
+          files = new Map(saved.legacy)
+          persist([...files], true)
+          save()
+        } else {
+          files = new Map()
+          for (const [rel, value] of context.entries?.all() ?? []) {
+            const sig = decodeSig(value)
+            if (sig) files.set(rel, sig)
+          }
+        }
         await keep(reconcile('', 'startup'))
         return
       }
       // Nuova, o cartella cambiata: si riparte da capo, senza recuperi.
-      state = { v: 1, scope, files: {} }
+      state = { v: 2, scope }
+      files = new Map()
       const current = new Map<string, Sig>()
       try {
         await walk(config.folder, '', config.recursive, current)
@@ -617,9 +654,10 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
         return
       }
       if (gen !== generation || !ctx || !config) return
-      for (const [rel, sig] of current) if (config.existing === 'ignore' || !wanted(config, rel)) state.files[rel] = sig
+      for (const [rel, sig] of current) if (config.existing === 'ignore' || !wanted(config, rel)) files.set(rel, sig)
+      persist([...files], true)
       save()
-      for (const rel of current.keys()) if (!(rel in state.files)) track(rel, false, 0)
+      for (const rel of current.keys()) if (!files.has(rel)) track(rel, false, 0)
     },
     async stop() {
       halt()

@@ -2,7 +2,7 @@
 // L'innesco "Su cartella" (docs/tappa-3.md, 5.2; docs/tappa-3-C.md) con cartelle temporanee vere e fs.watch vero,
 // e un orologio finto per l'attesa di stabilità e la raffica. Nessuna doppia esecuzione; scritture proprie ignorate.
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { EventEmitter } from 'node:events'
 import { basename, join } from 'node:path'
@@ -91,24 +91,46 @@ interface Harness {
   clock: FakeClock
   fired: { payload: TriggerPayload; key: string | null }[]
   fails: { code: string; detail: string }[]
-  /** Come `trigger_state` e `trigger_seen`: sopravvivono a un riavvio dell'innesco. */
-  store: { state: unknown; seen: Set<string> }
+  /** Come `trigger_state`, `trigger_entries` e `trigger_seen`: sopravvivono a un riavvio dell'innesco. */
+  store: Store
 }
 
-function harness(def: AutomationDef, store: Harness['store'] = { state: undefined, seen: new Set() }, clock = new FakeClock()): Harness {
+interface Store {
+  state: unknown
+  seen: Set<string>
+  entries?: Map<string, string>
+  /** Quante righe di `trigger_entries` ha scritto ogni `write`. */
+  writes?: number[]
+}
+
+function harness(def: AutomationDef, store: Store = { state: undefined, seen: new Set() }, clock = new FakeClock()): Harness {
   const fired: Harness['fired'] = []
   const fails: Harness['fails'] = []
+  store.entries ??= new Map()
+  store.writes ??= []
   const ctx: TriggerContext = {
     automation: def,
     clock,
     state: { get: () => store.state, set: (v) => (store.state = structuredClone(v)) },
-    // Come Store.seen: vero se c'era già, e la registra.
-    seen: (key) => {
-      if (store.seen.has(key)) return true
-      store.seen.add(key)
-      return false
+    // Come Store.seen: vero se c'era già. Non la registra: la registra fire, come il distributore con l'esecuzione.
+    seen: (key) => store.seen.has(key),
+    entries: {
+      all: () => new Map(store.entries),
+      write: (changes, replace) => {
+        if (replace) store.entries!.clear()
+        let n = 0
+        for (const [key, value] of changes) {
+          n++
+          if (value === null) store.entries!.delete(key)
+          else store.entries!.set(key, value)
+        }
+        store.writes!.push(n)
+      },
     },
-    fire: (payload, key) => fired.push({ payload, key }),
+    fire: (payload, key) => {
+      if (key !== null) store.seen.add(key)
+      fired.push({ payload, key })
+    },
     fail: (code, detail) => fails.push({ code, detail }),
   }
   return { ctx, clock, fired, fails, store }
@@ -439,7 +461,7 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
   it('i file arrivati con Arnia spenta: uno per file con "recupera", e nessun doppione al riavvio', async () => {
     const dir = folder()
     writeFileSync(join(dir, 'prima.txt'), 'c’era già')
-    const store = { state: undefined as unknown, seen: new Set<string>() }
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
     const first = await started(automation(config(dir, { when: 'new-or-changed' })), {}, harness(automation(config(dir, { when: 'new-or-changed' })), store))
     await first.trigger.stop()
     // Arnia spenta: arrivano due file e uno cambia.
@@ -465,9 +487,10 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
   it('un riavvio a metà, dopo l’esecuzione e prima di salvare lo stato, non la ripete', async () => {
     const dir = folder()
     const def = automation(config(dir))
-    const store = { state: undefined as unknown, seen: new Set<string>() }
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
     const first = await started(def, {}, harness(def, store))
     const saved = structuredClone(store.state)
+    const savedEntries = new Map(store.entries)
     writeFileSync(join(dir, 'a.txt'), 'a')
     await until(() => first.trigger.tracking().includes('a.txt'))
     await pass(first.h, first.trigger, 3000)
@@ -475,6 +498,7 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
     await first.trigger.stop()
     // Lo stato torna a prima del file, come se il motore si fosse fermato prima di salvarlo.
     store.state = saved
+    store.entries = savedEntries
     const again = await started(def, {}, harness(def, store))
     await pass(again.h, again.trigger, 4000)
     expect(again.h.fired).toHaveLength(0)
@@ -483,7 +507,7 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
   it('con "salta" i file arrivati con Arnia spenta non partono, e si annota quanti erano', async () => {
     const dir = folder()
     const def = automation(config(dir), 'skip')
-    const store = { state: undefined as unknown, seen: new Set<string>() }
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
     const first = await started(def, {}, harness(def, store))
     await first.trigger.stop()
     writeFileSync(join(dir, 'uno.txt'), '1')
@@ -505,7 +529,7 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
     const dir = folder()
     const dir2 = folder()
     writeFileSync(join(dir2, 'esistente.txt'), 'x')
-    const store = { state: undefined as unknown, seen: new Set<string>() }
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
     const first = await started(automation(config(dir)), {}, harness(automation(config(dir)), store))
     await first.trigger.stop()
     const def = automation(config(dir2))
@@ -531,11 +555,11 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
   it('al risveglio (rescan) trova i file che fs.watch non ha riferito', async () => {
     const dir = folder()
     const def = automation(config(dir))
-    const store = { state: undefined as unknown, seen: new Set<string>() }
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
     const { h, trigger } = await started(def, {}, harness(def, store))
     await trigger.stop()
     writeFileSync(join(dir, 'perso.txt'), 'arrivato durante la sospensione')
-    const again = await started(def, {}, harness(def, { state: store.state, seen: store.seen }, h.clock))
+    const again = await started(def, {}, harness(def, store, h.clock))
     await pass(again.h, again.trigger, 3000)
     expect(again.h.fired.map((f) => f.payload.fields.nome)).toEqual(['perso.txt'])
     await again.trigger.rescan()
@@ -592,5 +616,66 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
     await pass(h, trigger, 4000)
     expect(h.fired).toHaveLength(0)
     expect(h.clock.timers.size).toBe(0)
+  })
+})
+
+describe('innesco su cartella: le rifiniture del motore (voci 5 e 6)', () => {
+  it('un arresto tra il controllo della chiave e la partenza non fa perdere il file: al riavvio parte', async () => {
+    const dir = folder()
+    const def = automation(config(dir))
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
+    const h = harness(def, store)
+    const first = await started(def, {}, h)
+    // Il motore si ferma subito dopo seen, prima di fire (per esempio durante la lettura del testo).
+    const check = h.ctx.seen
+    let checked = 0
+    h.ctx.seen = (key) => {
+      checked++
+      const answer = check(key)
+      void first.trigger.stop()
+      return answer
+    }
+    writeFileSync(join(dir, 'fattura.txt'), 'da smistare')
+    await until(() => first.trigger.tracking().includes('fattura.txt'))
+    await pass(first.h, first.trigger, 3000)
+    expect(checked).toBe(1)
+    expect(first.h.fired).toHaveLength(0)
+    // Al riavvio il file è ancora da fare: la chiave non è stata registrata dal solo controllo.
+    const again = await started(def, {}, harness(def, store))
+    await pass(again.h, again.trigger, 4000)
+    expect(again.h.fired.map((f) => [f.payload.fields.nome, f.payload.fields.recuperata])).toEqual([['fattura.txt', 'sì']])
+  })
+
+  it('lo stato non si riscrive tutto a ogni file: un file nuovo scrive una riga, non l’elenco intero', async () => {
+    const dir = folder()
+    for (let i = 0; i < 200; i++) writeFileSync(join(dir, `vecchio-${i}.txt`), String(i))
+    const def = automation(config(dir))
+    const store: Store = { state: undefined as unknown, seen: new Set<string>() }
+    const { h, trigger } = await started(def, {}, harness(def, store))
+    // Al primo avvio l'elenco di base si scrive una volta, intero; trigger_state tiene solo la cartella.
+    expect(store.writes).toEqual([200])
+    expect(store.state).toEqual({ v: 2, scope: JSON.stringify({ folder: dir, recursive: true }) })
+    writeFileSync(join(dir, 'nuovo.txt'), 'n')
+    await until(() => trigger.tracking().includes('nuovo.txt'))
+    await pass(h, trigger, 3000)
+    expect(h.fired).toHaveLength(1)
+    expect(store.writes).toEqual([200, 1])
+    expect(store.entries!.size).toBe(201)
+  })
+
+  it('lo stato della versione 1 (l’elenco nel JSON) passa alle righe senza far partire niente', async () => {
+    const dir = folder()
+    writeFileSync(join(dir, 'a.txt'), 'a')
+    const sig = (name: string) => {
+      const st = lstatSync(join(dir, name))
+      return [st.size, Math.round(st.mtimeMs)]
+    }
+    const def = automation(config(dir))
+    const store: Store = { state: { v: 1, scope: JSON.stringify({ folder: dir, recursive: true }), files: { 'a.txt': sig('a.txt') } }, seen: new Set<string>() }
+    const { h, trigger } = await started(def, {}, harness(def, store))
+    await pass(h, trigger, 3000)
+    expect(h.fired).toHaveLength(0)
+    expect(store.state).toEqual({ v: 2, scope: JSON.stringify({ folder: dir, recursive: true }) })
+    expect([...store.entries!.keys()]).toEqual(['a.txt'])
   })
 })

@@ -20,6 +20,7 @@ import { replayChat } from './replay'
 import { pruneArchive, retentionDays } from './retention'
 import { dayKey, spendGuard } from './spend'
 import { executeRun, memoryOf, resumePlan, type RunPorts } from './runner'
+import { SCHEMA_VERSION } from './migrations'
 import { openStore, type EffectRow, type RunRow, type Store } from './store'
 import { loginFromSecret, testLogin } from './mail/account'
 import { checkAddress } from '../shared/mail'
@@ -359,7 +360,7 @@ export class Engine {
 
   /** Apre l'archivio e fa la ripresa (4.3): le esecuzioni a mano diventano interrotte, le automazioni ripartono. */
   private open(userData: string): { schema: number | 'newer'; recovering: boolean } {
-    if (this.store) return { schema: 1, recovering: false }
+    if (this.store) return { schema: SCHEMA_VERSION, recovering: false }
     let schema: number | 'newer' = 1
     try {
       const opened = openStore(this.deps.archive ?? join(userData, 'archivio.db'), { now: this.now })
@@ -415,7 +416,7 @@ export class Engine {
       automations.startAll()
     })
     this.tick()
-    return { schema: durable ? schema : schema === 'newer' ? 'newer' : 1, recovering: plan.resume.length > 0 }
+    return { schema: durable ? schema : schema === 'newer' ? 'newer' : SCHEMA_VERSION, recovering: plan.resume.length > 0 }
   }
 
   /** Il battito interno: tempo rimasto, domande scadute, manutenzione dell'archivio una volta al giorno. */

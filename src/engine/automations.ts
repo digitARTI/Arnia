@@ -491,10 +491,20 @@ export class Automations {
             if (open()) this.store.setTriggerState(automationId, value)
           },
         },
-        // Chiuso: "già vista", così l'innesco non parte.
-        seen: (key) => (open() ? this.store.seen(automationId, key, this.now()) : true),
+        // Chiuso: "già vista", così l'innesco non parte. Il controllo non registra: registra `fire`.
+        seen: (key) => (open() ? this.store.seen(automationId, key) : true),
+        entries: {
+          all: () => (this.closed ? new Map() : this.store.triggerEntries(automationId)),
+          write: (changes, replace) => {
+            if (open()) this.store.writeTriggerEntries(automationId, changes, replace)
+          },
+        },
         fire: (payload, dedupKey) => {
-          if (open()) void this.dispatch(automationId, payload, dedupKey)
+          if (!open()) return
+          // La chiave diventa "vista" con l'esecuzione, nella stessa transazione: un arresto in mezzo non la perde.
+          const result = this.dispatch(automationId, payload, dedupKey, false, true)
+          // Non partita (in pausa, spenta, limiti, concorrenza): vista lo stesso, come prima, così non riparte al giro dopo.
+          if (dedupKey !== null && !result.ok && result.code !== 'duplicate') this.store.markSeen(automationId, dedupKey, this.now())
         },
         fail: (code, detail) => {
           if (open()) this.fail(automationId, code, detail)
@@ -554,8 +564,8 @@ export class Automations {
     return this.dispatch(automationId, { fields: {}, untrusted: false }, null, true)
   }
 
-  /** Riceve ogni `fire` di un innesco. */
-  dispatch(automationId: string, payload: TriggerPayload, dedupKey: string | null, byHand = false): DispatchResult {
+  /** Riceve ogni `fire` di un innesco. `markSeen`: la chiave diventa vista insieme all'esecuzione in fila. */
+  dispatch(automationId: string, payload: TriggerPayload, dedupKey: string | null, byHand = false, markSeen = false): DispatchResult {
     const row = this.store.automationOf(automationId)
     if (!row) return { ok: false, code: 'unknown-automation' }
     if (!byHand && this.paused()) return { ok: false, code: 'paused' }
@@ -598,7 +608,8 @@ export class Automations {
     }
 
     const runId = randomUUID()
-    if (!this.store.insertAutomationRun({ ...base, id: runId, dedupKey, status: 'queued' })) return { ok: false, code: 'duplicate' }
+    const seenKey = markSeen && dedupKey !== null ? { seenKey: dedupKey } : {}
+    if (!this.store.insertAutomationRun({ ...base, id: runId, dedupKey, status: 'queued', ...seenKey })) return { ok: false, code: 'duplicate' }
     this.store.markFired(automationId, at)
     this.deps.changed()
     this.pump()

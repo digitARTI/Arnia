@@ -4,19 +4,19 @@ import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { SCHEMA_VERSION } from '../src/engine/migrations'
+import { MIGRATIONS, SCHEMA_VERSION } from '../src/engine/migrations'
 import { openStore, type Store } from '../src/engine/store'
 
 const folder = () => mkdtempSync(join(tmpdir(), 'arnia-archivio-'))
 const project = (id = 'p1', name = 'Riepilogo') => ({ format: 'arnia.project', id, name, modules: [] })
 
-const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen']
+const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen', 'trigger_entries', 'system_events', 'conversation_memory']
 
 describe('apertura e schema', () => {
-  it('in memoria crea lo schema completo della versione 1', () => {
+  it('in memoria crea lo schema completo della versione 2', () => {
     const opened = openStore(':memory:')
     expect(opened.schema).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(1)
+    expect(SCHEMA_VERSION).toBe(2)
     expect(opened.store!.tables()).toEqual(expect.arrayContaining(TABLES))
     opened.store!.close()
   })
@@ -28,7 +28,7 @@ describe('apertura e schema', () => {
     opened.store!.close()
     // Riaperto, la versione resta e non si fa una copia: nessuna migrazione.
     const again = openStore(join(dir, 'archivio.db'))
-    expect(again.schema).toBe(1)
+    expect(again.schema).toBe(2)
     again.store!.close()
     expect(readdirSync(dir).filter((f) => f.startsWith('archivio-prima'))).toEqual([])
   })
@@ -51,9 +51,25 @@ describe('apertura e schema', () => {
     db.exec('CREATE TABLE vecchia (x)')
     db.close()
     const opened = openStore(file)
-    expect(opened.schema).toBe(1)
+    expect(opened.schema).toBe(2)
     opened.store!.close()
-    expect(existsSync(join(dir, 'archivio-prima-v1.db'))).toBe(true)
+    expect(existsSync(join(dir, 'archivio-prima-v2.db'))).toBe(true)
+  })
+
+  it('un archivio della versione 1 passa alla 2 tenendo i dati, con una copia prima', () => {
+    const dir = folder()
+    const file = join(dir, 'archivio.db')
+    const db = new DatabaseSync(file)
+    MIGRATIONS[0]({ exec: (sql) => db.exec(sql) })
+    db.exec('PRAGMA user_version = 1')
+    db.exec("INSERT INTO meta (key, value) VALUES ('paused', '1')")
+    db.close()
+    const opened = openStore(file)
+    expect(opened.schema).toBe(2)
+    expect(opened.store!.meta('paused')).toBe('1')
+    expect(opened.store!.tables()).toEqual(expect.arrayContaining(['trigger_entries', 'system_events', 'conversation_memory']))
+    opened.store!.close()
+    expect(existsSync(join(dir, 'archivio-prima-v2.db'))).toBe(true)
   })
 
   it('un archivio rovinato si mette da parte e si riparte, dicendolo', () => {
@@ -61,7 +77,7 @@ describe('apertura e schema', () => {
     const file = join(dir, 'archivio.db')
     writeFileSync(file, 'questo non è un database SQLite '.repeat(200))
     const opened = openStore(file, { now: () => Date.UTC(2026, 11, 10) })
-    expect(opened.schema).toBe(1)
+    expect(opened.schema).toBe(2)
     expect(opened.recovered).toBe('broken')
     expect(readdirSync(dir)).toContain('archivio-rotto-2026-12-10.db')
     opened.store!.close()
@@ -148,5 +164,93 @@ describe('esecuzioni ed eventi', () => {
     store.appendEvent('r1', 0, { type: 'done' }, 2)
     store.deleteRun('r1')
     expect(store.eventsOf('r1')).toEqual([])
+  })
+})
+
+describe('rifiniture del motore: chiavi viste, elenco di base, eventi del sistema, memoria', () => {
+  const automationRow = (id: string, hash: string) => ({
+    id,
+    name: 'Cartella',
+    project_id: 'p1',
+    snapshot_hash: hash,
+    source_path: null,
+    trigger_kind: 'file' as const,
+    trigger_json: '{}',
+    inputs_json: '{}',
+    missed: 'catch-up' as const,
+    concurrency: 'queue' as const,
+    max_parallel: 1,
+    ask_effects: 1,
+    notify_json: '{}',
+    day_cap_usd: null,
+    month_cap_usd: null,
+    max_runs_day: 100,
+    pending_hours: 72,
+    enabled: 1,
+    state: 'ok' as const,
+    state_detail: null,
+    next_due: null,
+    last_fired: null,
+    ledger: 'firma',
+    created_at: 1,
+    updated_at: 1,
+  })
+  function opened() {
+    const store = openStore(':memory:').store!
+    const hash = store.saveSnapshot(project() as never)
+    store.saveAutomation(automationRow('a1', hash))
+    return { store, hash }
+  }
+
+  it('seen controlla senza registrare; la chiave si registra con l’esecuzione in fila, nella stessa transazione', () => {
+    const { store, hash } = opened()
+    expect(store.seen('a1', 'file:a.txt|1|2|x')).toBe(false)
+    expect(store.seen('a1', 'file:a.txt|1|2|x')).toBe(false)
+    const run = { id: 'r1', automationId: 'a1', snapshotHash: hash, projectName: 'P', trigger: {}, dedupKey: 'file:a.txt|1|2|x', status: 'queued' as const, at: 5, seenKey: 'file:a.txt|1|2|x' }
+    expect(store.insertAutomationRun(run)).toBe(true)
+    expect(store.seen('a1', 'file:a.txt|1|2|x')).toBe(true)
+    // Un doppione non entra, e la chiave resta vista.
+    expect(store.insertAutomationRun({ ...run, id: 'r2' })).toBe(false)
+    expect(store.seen('a1', 'file:a.txt|1|2|x')).toBe(true)
+    store.close()
+  })
+
+  it('l’elenco di base si scrive a righe, si ricomincia con replace e sparisce con l’automazione', () => {
+    const { store } = opened()
+    store.writeTriggerEntries('a1', [['a.txt', '1:2'], ['b.txt', '3:4']], true)
+    store.writeTriggerEntries('a1', [['a.txt', null], ['c.txt', '5:6']])
+    expect(store.triggerEntries('a1')).toEqual(new Map([['b.txt', '3:4'], ['c.txt', '5:6']]))
+    store.writeTriggerEntries('a1', [['d.txt', '7:8']], true)
+    expect(store.triggerEntries('a1')).toEqual(new Map([['d.txt', '7:8']]))
+    store.removeAutomation('a1')
+    expect(store.triggerEntries('a1').size).toBe(0)
+    store.close()
+  })
+
+  it('gli eventi del sistema si leggono dal più recente, nel periodo, e la pulizia toglie i vecchi', () => {
+    const { store } = opened()
+    store.addSystemEvent('suspend', null, 10)
+    store.addSystemEvent('resume', null, 20)
+    store.addSystemEvent('timezone', 'Asia/Tokyo', 30)
+    expect(store.systemEvents({})).toEqual([
+      { at: 30, event: 'timezone', detail: 'Asia/Tokyo' },
+      { at: 20, event: 'resume', detail: null },
+      { at: 10, event: 'suspend', detail: null },
+    ])
+    expect(store.systemEvents({ from: 15, to: 25 })).toEqual([{ at: 20, event: 'resume', detail: null }])
+    expect(store.systemEvents({ limit: 1 })).toHaveLength(1)
+    store.pruneLeftovers(25)
+    expect(store.systemEvents({}).map((e) => e.at)).toEqual([30])
+    store.close()
+  })
+
+  it('la memoria di una conversazione resta per codice e per modulo', () => {
+    const { store } = opened()
+    expect(store.memoryOf('c1', 'm1')).toBeNull()
+    store.setMemory('c1', 'm1', '[1]', 5)
+    store.setMemory('c1', 'm1', '[1,2]', 6)
+    expect(store.memoryOf('c1', 'm1')).toBe('[1,2]')
+    expect(store.memoryOf('c2', 'm1')).toBeNull()
+    store.close()
   })
 })
