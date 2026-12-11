@@ -20,6 +20,16 @@ export function readAutomations(reply: unknown, known: AutomationsState): Automa
   return { active, paused: typeof body.paused === 'boolean' ? body.paused : known.paused }
 }
 
+/** Le esecuzioni delle automazioni in corso, dalla risposta a automations.list: servono alla domanda all'uscita. */
+export function runningAutomations(reply: unknown): number {
+  const items = (typeof reply === 'object' && reply !== null ? (reply as { items?: unknown }).items : null) ?? []
+  if (!Array.isArray(items)) return 0
+  return items.reduce<number>((sum, item) => {
+    const n = (item as { running?: unknown } | null)?.running
+    return sum + (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0)
+  }, 0)
+}
+
 export interface LifecycleDeps {
   app: { quit(): void }
   /** "Alla chiusura della finestra continua a lavorare": accesa di default (decisione 11.6). */

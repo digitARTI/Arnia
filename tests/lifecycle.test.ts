@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La vita dell'app (docs/tappa-3.md, 6.2–6.3): finestra chiusa, uscita, seconda istanza, avvio all'accesso.
-import { automationIdsOf, cleanup, createLifecycle, readAutomations, registerSystemChannels, type AutomationsState, type LifecycleDeps } from '../src/main/lifecycle'
+import { automationIdsOf, cleanup, createLifecycle, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState, type LifecycleDeps } from '../src/main/lifecycle'
 
 function setup(over: Partial<{ keep: boolean; automations: AutomationsState; running: number; confirm: boolean; windowsClose: boolean }> = {}) {
   const log: string[] = []
@@ -223,5 +223,14 @@ describe('canali per le Impostazioni', () => {
     expect(handlers.get('system:login-set')!({}, true)).toEqual({ ok: true })
     expect(set).toEqual([true])
     expect(await handlers.get('system:cleanup')!({})).toEqual({ ok: false, code: 'cancelled' })
+  })
+})
+
+describe('esecuzioni delle automazioni in corso, per la domanda all’uscita (R → Y)', () => {
+  it('somma `running` delle voci di automations.list; una risposta strana vale zero', () => {
+    expect(runningAutomations({ items: [{ id: 'a', running: 2 }, { id: 'b', running: 0 }, { id: 'c', running: 1 }], paused: false })).toBe(3)
+    for (const reply of [null, 'x', { items: 'no' }, { items: [{ id: 'a', running: -4 }, { id: 'b', running: 'tre' }, null] }]) {
+      expect(runningAutomations(reply)).toBe(0)
+    }
   })
 })

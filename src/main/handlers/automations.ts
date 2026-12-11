@@ -9,7 +9,7 @@ import type { Lang } from '../../shared/modules'
 import { sanitizeProject } from '../../shared/policy'
 import { powerLines } from '../../shared/powers'
 import { loadProject, type Project } from '../../shared/project'
-import { askAnswer, automationOptions } from '../../shared/protocol'
+import { askAnswer, automationOptions, historyFilter } from '../../shared/protocol'
 import { describe, parseRule } from '../../shared/schedule'
 import { canonical, sha256, type Confirmation, type ToolGate } from '../gate'
 import type { AutomationGrant, Grants } from '../grants'
@@ -26,6 +26,8 @@ export interface AutomationHandlerDeps {
   }
   /** La coda delle conferme è cambiata: l'icona ricalcola "Approvazioni in attesa (n)" (pacchetto Y). */
   queueChanged?(): void
+  /** Le automazioni sono cambiate per mano della persona (pausa, accesa o spenta): l'icona richiede l'elenco. */
+  automationsChanged?(): void
 }
 
 export const TRIGGER_KINDS = ['schedule', 'file', 'webhook', 'email'] as const
@@ -44,6 +46,9 @@ const activation = z.strictObject({
   options: automationOptions.optional(),
 })
 const effects = z.strictObject({ id: code, on: z.boolean() })
+const historyQuery = z.strictObject({ filter: historyFilter, cursor: z.string().min(1).max(200).optional(), limit: z.number().int().min(1).max(100).optional() })
+
+const INVALID = { ok: false as const, code: 'invalid' }
 const pendingAnswer = z.strictObject({ pendingId: code, answer: askAnswer })
 const beginMessage = z.looseObject({ runId: code, project: z.unknown(), automationId: code, web: z.looseObject({ readLocal: z.boolean() }).optional() })
 const authorizeMessage = z.looseObject({ runId: code, requestId: code, request: z.record(z.string(), z.unknown()) })
@@ -85,7 +90,54 @@ function snapshotOf(raw: unknown): Project | null {
 export function createAutomationHandlers(deps: AutomationHandlerDeps) {
   const { gate, grants, engine } = deps
 
+  /** Una richiesta al motore per il pannello: un motore fermo o lento risponde con un codice, non resta appeso. */
+  const ask = async (type: string, body: Record<string, unknown> = {}): Promise<unknown> => {
+    try {
+      return await engine.request(type, body, 30_000)
+    } catch (error) {
+      const failure = (error as { code?: unknown } | null)?.code
+      return { ok: false, code: failure === 'timeout' ? 'timeout' : 'engine-stopped' }
+    }
+  }
+
   return {
+    // --- Il pannello delle automazioni (pacchetto U): nessun permesso passa di qui, solo il motore ---------------
+
+    'automations:list': () => ask('automations.list'),
+
+    /** Metti in pausa o riprendi tutte le automazioni (anche dal menu dell'icona). */
+    'automations:pause': async (paused: unknown) => {
+      if (typeof paused !== 'boolean') return INVALID
+      engine.send('automations.pause', { paused })
+      deps.automationsChanged?.()
+      return { ok: true }
+    },
+
+    /** Accendere un'automazione già consentita non chiede: il motore la esegue solo con la copia registrata (gateBegin). */
+    'automation:enabled': async (raw: unknown) => {
+      const parsed = effects.safeParse(raw)
+      if (!parsed.success) return INVALID
+      const reply = await ask('automation.setEnabled', { automationId: parsed.data.id, enabled: parsed.data.on })
+      deps.automationsChanged?.()
+      return reply
+    },
+
+    /** "Esegui ora". */
+    'automation:run-now': (id: unknown) => (code.safeParse(id).success ? ask('automation.runNow', { automationId: id as string }) : Promise.resolve(INVALID)),
+
+    /** "Ferma tutto" dall'interfaccia (decisione 11.7): anche le esecuzioni a mano; le automazioni vanno in pausa. */
+    'runs:stop-all': () => ask('runs.stopAll'),
+
+    'history:query': (raw: unknown) => {
+      const parsed = historyQuery.safeParse(raw)
+      return parsed.success ? ask('history.query', parsed.data) : Promise.resolve(INVALID)
+    },
+
+    'history:run': (runId: unknown) => (code.safeParse(runId).success ? ask('history.run', { runId: runId as string }) : Promise.resolve(INVALID)),
+
+    /** Le domande di contenuto in coda. Le conferme di sicurezza sono in confirms:list. */
+    'pending:list': () => ask('pending.list'),
+
     /**
      * Attivare un'automazione, o aggiornarne la copia o l'innesco: sempre con la finestra di sistema.
      * Uno script nell'interfaccia può proporla, non attivarla.

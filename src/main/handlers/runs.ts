@@ -30,6 +30,11 @@ export function setEngineNotices(next: Partial<EngineNotices>): void {
   Object.assign(engineNotices, next)
 }
 
+/** Le automazioni sono cambiate per una scelta fatta nel principale (pausa, accesa, spenta): l'icona si aggiorna. */
+export function automationsChangedHere(): void {
+  engineNotices.automationsChanged()
+}
+
 /** Il motore si è fermato troppe volte (engine-host.ts, onGiveUp): lo si dice alla persona. */
 export function engineGaveUp(): void {
   engineNotices.gaveUp()

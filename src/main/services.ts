@@ -14,9 +14,9 @@ import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
 import { ToolGate } from './gate'
 import { Grants } from './grants'
-import { createAutomationHandlers } from './handlers/automations'
-import { createRunHandlers, engineGaveUp } from './handlers/runs'
-import { createToolHandlers } from './handlers/tools'
+import { createAutomationHandlers, type AutomationHandlers } from './handlers/automations'
+import { automationsChangedHere, createRunHandlers, engineGaveUp } from './handlers/runs'
+import { createToolHandlers, type ToolHandlers } from './handlers/tools'
 import { knowledge } from './knowledge'
 import { McpHub, McpStore } from './mcp'
 import { buildMenu } from './menu'
@@ -56,6 +56,8 @@ export interface Services {
   running(): number
   /** Le impostazioni sono cambiate (anche la lingua). */
   onSettings(listener: () => void): void
+  /** Solo fuori dal pacchetto: i gestori, per le prove end-to-end (index.ts li espone). */
+  prove?: { automations: AutomationHandlers; tools: ToolHandlers }
 }
 
 let registered: Services | null = null
@@ -251,7 +253,16 @@ export function registerServices(): Services {
     send: (type: string, body?: Record<string, unknown>) => engineRef.current?.send(type, body),
   }
   // Le automazioni (pacchetto S): registro consentito, gate.begin e gate.authorize, coda delle conferme, verdetti.
-  const automations = createAutomationHandlers({ gate, grants, confirm, lang: () => lang, engine: engineCalls })
+  const automations = createAutomationHandlers({
+    gate,
+    grants,
+    confirm,
+    lang: () => lang,
+    engine: engineCalls,
+    // Il numero dell'icona somma le conferme in coda e le domande del motore (runs.queueChanged).
+    queueChanged: () => runs.queueChanged(),
+    automationsChanged: automationsChangedHere,
+  })
   const runs = createRunHandlers({
     tools,
     gate,
@@ -303,6 +314,16 @@ export function registerServices(): Services {
   ipcMain.handle('confirms:list', () => automations['confirms:list']())
   ipcMain.handle('confirms:ask', (_event, id: unknown) => automations['confirms:ask'](id))
   ipcMain.handle('pending:answer', (_event, req: unknown) => automations['pending:answer'](req))
+  // Il pannello delle automazioni (pacchetto U): elenco, pausa, accesa o spenta, "Esegui ora", Ferma tutto,
+  // cronologia e domande in coda. Nessuno di questi canali dà un permesso: li decide il principale (sopra).
+  ipcMain.handle('automations:list', () => automations['automations:list']())
+  ipcMain.handle('automations:pause', (_event, paused: unknown) => automations['automations:pause'](paused))
+  ipcMain.handle('automation:enabled', (_event, req: unknown) => automations['automation:enabled'](req))
+  ipcMain.handle('automation:run-now', (_event, id: unknown) => automations['automation:run-now'](id))
+  ipcMain.handle('runs:stop-all', () => automations['runs:stop-all']())
+  ipcMain.handle('history:query', (_event, req: unknown) => automations['history:query'](req))
+  ipcMain.handle('history:run', (_event, runId: unknown) => automations['history:run'](runId))
+  ipcMain.handle('pending:list', () => automations['pending:list']())
 
   setWindowHooks({
     onClose: files.onClose,
@@ -321,6 +342,7 @@ export function registerServices(): Services {
     lang: () => lang,
     running: () => broker.all().length,
     onSettings: (listener) => void settingsListeners.push(listener),
+    ...(app.isPackaged ? {} : { prove: { automations, tools } }),
   }
   return registered
 }

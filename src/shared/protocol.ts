@@ -108,7 +108,8 @@ export const automationOptions = z.strictObject({
 })
 export type AutomationOptions = z.infer<typeof automationOptions>
 
-const historyFilter = z.strictObject({
+/** Il filtro della cronologia: lo stesso per il motore e per il canale dell'interfaccia. */
+export const historyFilter = z.strictObject({
   automationId: code.optional(),
   status: code.optional(),
   from: z.number().optional(),

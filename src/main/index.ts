@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, powerSaveBlocker, session, Tray } from 'electron'
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contentSecurityPolicy } from './csp'
 import { devEnv, devServerUrl } from './dev'
 import { setEngineNotices } from './handlers/runs'
-import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, type AutomationsState } from './lifecycle'
+import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
 import { createLogin, startedInBackground } from './login'
 import { createNotifier, systemNotice, type NoticeTarget } from './notify'
 import { registerServices } from './services'
@@ -81,10 +81,13 @@ function start(): void {
     // Lo stato delle automazioni lo sa il motore. Solo in sviluppo ARNIA_AUTOMAZIONI_ATTIVE lo finge, per le prove.
     const fakeActive = Number(devEnv('ARNIA_AUTOMAZIONI_ATTIVE') ?? NaN)
     let automations: AutomationsState = { active: Number.isFinite(fakeActive) ? fakeActive : 0, paused: false }
+    // Le esecuzioni delle automazioni in corso, per la domanda all'uscita: le dice il motore con automations.list.
+    let automationRuns = 0
     const refresh = async () => {
       try {
         const reply = await engine.request('automations.list', {}, 10_000)
         automations = readAutomations(reply, automations)
+        automationRuns = runningAutomations(reply)
         if (Number.isFinite(fakeActive)) automations = { ...automations, active: Math.max(automations.active, fakeActive) }
       } catch {
         // Motore fermo o lento: si tiene lo stato noto.
@@ -123,6 +126,7 @@ function start(): void {
     })
     services.onSettings(() => tray.refresh())
 
+    let awake: number | null = null
     setEngineNotices({
       notify: (notice) => notifier.engine(notice),
       pendingChanged: (count) => tray.update({ pending: count }),
@@ -130,6 +134,14 @@ function start(): void {
       gaveUp: () => {
         tray.update({ engineDown: true })
         notifier.gaveUp()
+      },
+      // App Nap sul Mac (2.9): mentre il motore lavora, o aspetta un orario vicino, il processo non si addormenta.
+      busy: (on) => {
+        if (on && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension')
+        else if (!on && awake !== null) {
+          powerSaveBlocker.stop(awake)
+          awake = null
+        }
       },
     })
 
@@ -161,7 +173,8 @@ function start(): void {
       app,
       keepRunning: () => (services.settings() as { keepRunningWhenClosed?: unknown }).keepRunningWhenClosed !== false,
       automations: () => automations,
-      running: services.running,
+      // Le esecuzioni a mano (broker) e quelle delle automazioni (motore).
+      running: () => services.running() + automationRuns,
       confirmQuit: (n) => ask(n === 1 ? t().quitOne : t().quit.replace('{n}', String(n)), t().quitDetail, t().quitYes, t().cancel),
       closeWindows: async () => {
         for (const win of BrowserWindow.getAllWindows()) win.close()
@@ -200,6 +213,8 @@ function start(): void {
     app.on('browser-window-created', (_event, win) => win.on('session-end', () => lifecycle.systemShutdown()))
     powerMonitor.on('suspend', () => engine.send('system', { event: 'suspend' }))
     powerMonitor.on('resume', () => engine.send('system', { event: 'resume' }))
+    // Sbloccare lo schermo vale come un risveglio: gli orari controllano subito (O).
+    powerMonitor.on('unlock-screen', () => engine.send('system', { event: 'resume' }))
 
     // Avvio all'accesso e "Togli automazioni e avvio all'accesso": i canali per le Impostazioni.
     registerSystemChannels(ipcMain, {
@@ -213,7 +228,7 @@ function start(): void {
           setLogin: (on) => login.set(on),
           automationIds: async () => automationIdsOf(await engine.request('automations.list', {}, 10_000)),
           disable: async (id) => {
-            const reply = (await engine.request('automation.setEnabled', { id, enabled: false }, 10_000)) as { ok?: unknown }
+            const reply = (await engine.request('automation.setEnabled', { automationId: id, enabled: false }, 10_000)) as { ok?: unknown }
             return reply.ok === true
           },
           deleteArchive: async () => {
@@ -246,6 +261,14 @@ function start(): void {
           automations = { ...automations, ...next }
           tray.update(automations)
         },
+      }
+      // Le automazioni senza il pannello di U: attivare (con ARNIA_CONFERME), autorizzare la cartella (ARNIA_CARTELLA),
+      // coda, cronologia. Solo in sviluppo (e2e/automazioni.spec.ts).
+      ;(globalThis as { arniaAutomazioni?: unknown }).arniaAutomazioni = {
+        ...services.prove,
+        engine,
+        refresh,
+        state: () => ({ ...automations, running: automationRuns }),
       }
     }
   })
