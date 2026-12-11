@@ -31,7 +31,6 @@ describe('dal principale al motore', () => {
     { v, type: 'pending.list', id: 13 },
     { v, type: 'pending.answer', id: 14, pendingId: 'p', answer: 'sì' },
     { v, type: 'confirm.answer', pendingId: 'p', allowed: true },
-    { v, type: 'mcp.discover', id: 15, server: 's1', fresh: true },
     { v, type: 'mail.test', id: 16, accountId: 'm' },
     { v, type: 'system', event: 'resume' },
     { v, type: 'system', event: 'unlock' },
@@ -47,6 +46,8 @@ describe('dal principale al motore', () => {
   })
 
   const invalid: unknown[] = [
+    // La scoperta degli strumenti di un server MCP la fa il principale: il motore non la riceve più.
+    { v, type: 'mcp.discover', id: 15, server: 's1', fresh: true },
     null,
     'hello',
     [],

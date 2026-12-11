@@ -131,9 +131,9 @@ describe('il processo del motore', () => {
       expect(history.run.status).toBe('done')
       expect(history.events.map((e) => e.type)).toContain('output')
       expect(history.events.map((e) => e.type)).not.toContain('delta')
-      // Una richiesta non valida riceve bad-message; una di un pacchetto successivo, not-implemented.
+      // Una richiesta non valida riceve bad-message; anche mcp.discover, che non fa più parte del protocollo.
       expect(await main.request({ type: 'run.start', runId: '' })).toEqual({ ok: false, code: 'bad-message' })
-      expect(await main.request({ type: 'mcp.discover', server: 'a', fresh: false })).toEqual({ ok: false, code: 'not-implemented' })
+      expect(await main.request({ type: 'mcp.discover', server: 'a', fresh: false })).toEqual({ ok: false, code: 'bad-message' })
       // La coda delle domande: quella di r1 ha avuto risposta, nessuna resta aperta.
       expect(await main.request({ type: 'pending.list' })).toEqual({ items: [] })
     } finally {

@@ -325,9 +325,11 @@ export class Engine {
       }
       case 'history.rerun':
         return this.reply(message.id, this.automations?.rerun(message.runId) ?? { ok: false, code: 'no-archive' })
-      default:
-        // Richieste di pacchetti successivi: si risponde che non ci sono ancora.
-        return this.reply(message.id, { ok: false, code: 'not-implemented' })
+      default: {
+        // Ogni richiesta del protocollo ha il suo caso: qui non arriva niente (il compilatore lo controlla).
+        const unexpected: never = message
+        return unexpected
+      }
     }
   }
 
