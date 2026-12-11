@@ -74,9 +74,11 @@ export class Rig {
       send: (raw) => this.receive(raw as Message),
       clock,
       archive,
-      streamChat: (async (req: { messages: ModelCall['messages']; model: string }, onDelta: (t: string) => void) => {
+      streamChat: (async (req: { messages: ModelCall['messages']; model: string }, onDelta: (t: string) => void, signal?: AbortSignal) => {
         this.modelCalls += 1
-        const result = await this.script(req, this.modelCalls)
+        // Come il servizio vero: una richiesta fermata finisce subito.
+        const stopped = new Promise<never>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+        const result = await Promise.race([this.script(req, this.modelCalls), stopped])
         if (result.text) onDelta(result.text)
         return result
       }) as never,
