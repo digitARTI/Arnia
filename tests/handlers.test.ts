@@ -319,10 +319,13 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     const s = automations()
     const free = project({ writeFiles: true, confirmWrites: 'always' })
     await s.activate(free)
-    await s.handlers['automation:effects']({ id: 'auto', on: false })
     s.grants.addFolder('progetto', '/lavoro')
-    s.handlers.gateBegin({ runId: 'r', project: free, automationId: 'auto' })
     const request = { name: 'write_file', args: { path: 'a.txt', content: 'ciao' }, folder: '/lavoro', path: ['agente'], inner: false, site: 'agente#1' }
+    // Accese di default: "Scrivi senza chiedere" non basta.
+    s.handlers.gateBegin({ runId: 'prima', project: free, automationId: 'auto' })
+    expect(await s.handlers.gateAuthorize({ runId: 'prima', requestId: 'q', request })).toMatchObject({ code: 'needs-confirm' })
+    await s.handlers['automation:effects']({ id: 'auto', on: false })
+    s.handlers.gateBegin({ runId: 'r', project: free, automationId: 'auto' })
     expect(await s.handlers.gateAuthorize({ runId: 'r', requestId: 'q', request })).toEqual({ ok: true })
   })
 
