@@ -114,7 +114,7 @@ Se le righe arrivano in Cronologia o nel Registro del pannello:
 
 - Annunci con l'annunciatore che c'era: Impostazioni (account tolto, errore), Registro (ripresa). Nessun annuncio per ciò che arriva da un'altra finestra o dal motore senza che la persona l'abbia chiesto, per i motivi scritti sopra.
 - Fuoco: nella sezione Account di posta sempre su un controllo che esiste ancora; il campo della porta dei webhook non si cambia sotto il fuoco.
-- axe senza violazioni (prove automatiche) nella sezione Account di posta e nella Cronologia con la frase della pulizia, nelle due esperienze.
+- axe senza violazioni nelle prove automatiche: la Cronologia con la frase della pulizia nelle due esperienze; la sezione Account di posta una volta (non ha nulla che cambi tra le esperienze).
 
 ## Verifiche fatte (Mac, Node 24.21.0)
 
@@ -123,7 +123,7 @@ Se le righe arrivano in Cronologia o nel Registro del pannello:
 - `npm run build`: riuscita.
 - `npm run lint`: 158 errori e 1 avviso, come prima. Nel worktree mancava `tools/lint/node_modules`: collegamento temporaneo a quello del checkout principale, poi tolto.
 - `npm run e2e`: 35 passate, 1 saltata (`e2e/pacchetto.spec.ts`, il pacchetto costruito: si salta quando non c'è, come prima). Nuova: `e2e/pannello-vero.spec.ts`, "un'impostazione cambiata nel pannello arriva subito alla finestra del progetto, e viceversa", con il principale vero e due finestre.
-- **Schermate** della sezione "Account di posta" nelle Impostazioni, con l'app vera in sviluppo e un account salvato: esperienza visiva ed essenziale, in chiaro e in scuro. La riga va a capo bene, "Togli" resta allineato a destra, nessun colore nuovo. La domanda di conferma e la frase della Cronologia sono provate con axe nelle prove automatiche, nelle due esperienze, ma non guardate in una schermata.
+- **Schermate** della sezione "Account di posta" nelle Impostazioni, con l'app vera in sviluppo e un account salvato: esperienza visiva ed essenziale, in chiaro e in scuro. La riga va a capo bene, "Togli" resta allineato a destra, nessun colore nuovo. La domanda di conferma e la frase della Cronologia sono provate con axe nelle prove automatiche, ma non guardate in una schermata.
 
 ## Limiti onesti
 
