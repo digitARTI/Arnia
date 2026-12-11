@@ -19,7 +19,7 @@ Che cosa è stato fatto dei pacchetti **H. Riserva** (voce 3.13) e **T. Template
 - Mai per un errore fatale, né quando l'esecuzione è già divergente.
 - La riserva ha i suoi tentativi. Si passa alla riserva una volta sola per modulo: se fallisce anche lei, l'errore resta.
 
-**La riserva non ha campi di prezzo.** Il pacchetto chiedeva tre campi. Per questo la riserva conta come gratuita: una riserva *sul computer* gira anche al limite di spesa, perché non costa. Una riserva *in rete* sotto un limite di spesa non avrebbe un prezzo da contare: compare in Problemi (`backup-no-price`, "la riserva … non ha un prezzo"), così la persona lo vede prima di eseguire. Una chiamata gratuita non fa scattare di nuovo il limite del progetto (`spend` salta il controllo quando il costo è 0).
+**La riserva non ha campi di prezzo** (vero alla consegna di H; dopo la decisione 7 dell'11 dicembre 2026 li ha, vedi sotto). Il pacchetto chiedeva tre campi. Per questo la riserva conta come gratuita: una riserva *sul computer* gira anche al limite di spesa, perché non costa. Una riserva *in rete* sotto un limite di spesa non avrebbe un prezzo da contare: compare in Problemi (`backup-no-price`, "la riserva … non ha un prezzo"), così la persona lo vede prima di eseguire. Una chiamata gratuita non fa scattare di nuovo il limite del progetto (`spend` salta il controllo quando il costo è 0).
 
 **Ripresa (pacchetto R).** Una chiamata fermata dal limite di spesa ora si scrive in `llm_calls` come fallita (`max-cost`, con la causa) prima di lanciare l'errore. Alla ripresa `replayChat` la ritrova e rifà lo stesso percorso: si passa alla riserva di nuovo, senza una seconda chiamata al servizio principale. La chiamata alla riserva ha un suo `request_hash` (profilo e modello sono nella chiave), quindi si rigioca anche lei senza ripagare.
 
@@ -130,7 +130,7 @@ Da copiare in `docs/prove-manuali.md` (che è della sessione P: qui non si tocca
 
 ## Limiti e cose da sapere
 
-- La riserva conta come gratuita. Se serve contare la spesa anche sulla riserva, vanno aggiunti i suoi campi di prezzo (oggi non ci sono, apposta: il pacchetto ne chiedeva tre).
+- ~~La riserva conta come gratuita.~~ Superato dalla decisione 7 dell'11 dicembre 2026 (`docs/tappa-3.md`, sezione 12): la riserva ha i campi facoltativi *Prezzo di ingresso* e *Prezzo di uscita* della riserva, e la sua spesa conta per i limiti.
 - *Salva bozza email* funziona solo in un'automazione su nuova email: usa quella casella. Eseguito a mano (F5) finisce con un errore che lo spiega (`no-account`).
 - Lo Smistamento osserva la cartella senza sottocartelle. Con l'innesco ricorsivo lo spostamento non fa ripartire l'automazione (`ownWrite`), ma i file già nelle sottocartelle sarebbero file nuovi da smistare.
 - Il campo `rispondi_a` è vuoto quando il mittente non è uno solo o non ha un indirizzo valido: la bozza allora non parte, e l'errore lo dice.
