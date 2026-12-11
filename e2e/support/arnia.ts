@@ -177,3 +177,8 @@ export async function esegui(page: Page, risposta: string): Promise<void> {
 }
 
 export const FINE = /^Esecuzione (terminata|interrotta|fermata)/
+
+/** Aspetta che le animazioni e le transizioni in corso nella pagina finiscano (quelle infinite non ci sono). */
+export async function finiteLeAnimazioni(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))))
+}

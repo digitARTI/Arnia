@@ -8,12 +8,16 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { avviaArnia, chiudiArnia, ROOT, type Arnia } from './support/arnia'
+import { avviaArnia, chiudiArnia, finiteLeAnimazioni, ROOT, type Arnia } from './support/arnia'
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 const SCHERMATE = join(ROOT, 'test-results', 'schermate-automazioni')
 
 async function controlla(page: Page, dove: string) {
+  // Una finestra che sta ancora comparendo (animazione di opacità) lascia vedere la scena sfumata dietro: axe segna
+  // il contrasto di tutto il testo come incerto, e nella Guida rapida non resta nessun elemento controllato.
+  // Era la causa della prova che falliva a volte su "contrasto controllato". Si aspetta la fine delle animazioni.
+  await finiteLeAnimazioni(page)
   const risultato = await new AxeBuilder({ page }).setLegacyMode(true).withTags(WCAG).analyze()
   const violazioni = risultato.violations.map((v) => ({ regola: v.id, nodi: v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary?.split('\n')[1]?.trim() ?? ''}`) }))
   expect(violazioni, `violazioni di axe in ${dove}`).toEqual([])

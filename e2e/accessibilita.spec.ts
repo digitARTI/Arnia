@@ -2,7 +2,7 @@
 // qui si calcolano gli stili, quindi si può controllare anche il contrasto dei colori.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { aggiungiServizio, apriProgetto, avviaArnia, chiudiArnia, esegui, FINE, annuncio, MOD, progettoDiProva, type Arnia, scorciatoia } from './support/arnia'
+import { aggiungiServizio, apriProgetto, avviaArnia, chiudiArnia, finiteLeAnimazioni, esegui, FINE, annuncio, MOD, progettoDiProva, type Arnia, scorciatoia } from './support/arnia'
 import { avviaFintoModello, type FintoModello } from './support/finto-modello'
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
@@ -16,6 +16,10 @@ const NOTE: Record<string, string> = {
 }
 
 async function controlla(page: Page, dove: string) {
+  // Una finestra che sta ancora comparendo (animazione di opacità) lascia vedere la scena sfumata dietro: axe segna
+  // il contrasto di tutto il testo come incerto, e nella Guida rapida non resta nessun elemento controllato.
+  // Era la causa della prova che falliva a volte su "contrasto controllato". Si aspetta la fine delle animazioni.
+  await finiteLeAnimazioni(page)
   // Modalità legacy: quella normale apre una pagina nuova, cosa che Electron non consente.
   const risultato = await new AxeBuilder({ page }).setLegacyMode(true).withTags(WCAG).analyze()
   const violazioni = risultato.violations.map((v) => ({
