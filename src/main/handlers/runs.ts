@@ -101,6 +101,25 @@ export function createRunHandlers(deps: RunHandlerDeps) {
   /** Il progetto registrato di un'esecuzione: a mano (broker) o di un'automazione (solo nel cancello). */
   const projectOf = (runId: string) => broker.projectOf(runId) ?? gate.projectFor(runId)
 
+  /** Le voci della coda già annunciate: una notifica per voce, non una per ogni richiesta ripetuta. */
+  const announced = new Set<string>()
+  /**
+   * Una conferma è andata in coda. Per un'automazione la notifica la manda il motore (con le sue caselle); per
+   * un'esecuzione a mano senza finestra aperta la manda il principale, con il nome del progetto, come per le
+   * automazioni. Il clic porta alla coda delle approvazioni.
+   */
+  const confirmQueued = (runId: string, confirmId: string) => {
+    queueChanged()
+    if (announced.has(confirmId) || gate.automationOf(runId) !== null) return
+    const item = gate.queued().find((q) => q.id === confirmId)
+    if (!item || item.automationId) return
+    announced.add(confirmId)
+    // Le voci già risposte non servono più: il ricordo resta piccolo.
+    const open = new Set(gate.queued().map((q) => q.id))
+    for (const id of announced) if (!open.has(id)) announced.delete(id)
+    engineNotices.notify({ kind: 'approval', runId, title: projectOf(runId)?.name ?? '', body: '' })
+  }
+
   return {
     /** "Approvazioni in attesa (n)": le conferme in coda del principale più le domande aperte del motore. */
     queueChanged,
@@ -185,7 +204,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return end(message.runId, message.outcome)
         case 'tool.run': {
           const result = await deps.tools['tool:run']({ ...message.request, runId: message.runId, requestId: message.requestId })
-          if (!result.ok && result.code === 'needs-confirm') queueChanged()
+          if (!result.ok && result.code === 'needs-confirm') confirmQueued(message.runId, result.message)
           return engine.reply(message.id, result.ok ? { ok: true, text: result.text } : { ok: false, code: result.code, message: result.message })
         }
         case 'tool.abort':
@@ -224,8 +243,11 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         }
         case 'gate.begin':
           return engine.reply(message.id, deps.automations ? deps.automations.gateBegin(message) : { ok: false, code: 'not-implemented' })
-        case 'gate.authorize':
-          return engine.reply(message.id, deps.automations ? await deps.automations.gateAuthorize(message) : { ok: false, code: 'not-implemented' })
+        case 'gate.authorize': {
+          const result = deps.automations ? await deps.automations.gateAuthorize(message) : { ok: false as const, code: 'not-implemented' }
+          if (!result.ok && result.code === 'needs-confirm' && 'confirmId' in result) confirmQueued(message.runId, result.confirmId)
+          return engine.reply(message.id, result)
+        }
         case 'gate.end':
           gate.end(message.runId)
           return queueChanged()

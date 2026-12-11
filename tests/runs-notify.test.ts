@@ -61,3 +61,46 @@ describe('messaggi del motore per il sistema', () => {
     expect(parseFromEngine({ v, type: 'pending.changed', count: -1 }).ok).toBe(false)
   })
 })
+
+describe('una conferma in coda per un’esecuzione a mano senza finestra (rifiniture, voce 3)', () => {
+  const got: unknown[] = []
+  beforeEach(() => {
+    got.length = 0
+    setEngineNotices({ notify: (n) => got.push(n), pendingChanged: () => {} })
+  })
+
+  /** Il principale con un cancello finto: la conferma `c1` è in coda per l'esecuzione `r1`. */
+  function setup(automationId: string | null) {
+    const queued = [{ id: 'c1', runId: 'r1', question: { kind: 'write', module: 'Agente', path: 'nota.txt', content: 'x' }, at: 1, ...(automationId ? { automationId } : {}) }]
+    const replies: unknown[] = []
+    const handlers = createRunHandlers({
+      gate: { queued: () => queued, projectFor: () => ({ name: 'Diario' }), automationOf: () => automationId },
+      broker: { projectOf: () => null },
+      tools: { 'tool:run': async () => ({ ok: false, code: 'needs-confirm', message: 'c1' }) },
+      automations: { gateAuthorize: async () => ({ ok: false, code: 'needs-confirm', confirmId: 'c1' }), gateBegin: () => ({ ok: true }) },
+      engine: { alive: true, reply: (_re: number, body: unknown) => replies.push(body), send: () => {}, request: async () => ({}) },
+    } as unknown as RunHandlerDeps)
+    const request = { name: 'write_file', args: { path: 'nota.txt', content: 'x' }, folder: '/dati', path: ['agente'] }
+    return { handlers, replies, request }
+  }
+
+  it('dà una notifica di approvazione con il nome del progetto, una volta sola per voce', async () => {
+    const { handlers, replies, request } = setup(null)
+    await handlers.engineMessage({ v, type: 'tool.run', id: 1, runId: 'r1', requestId: 'q1', request })
+    await handlers.engineMessage({ v, type: 'tool.run', id: 2, runId: 'r1', requestId: 'q2', request })
+    expect(replies).toHaveLength(2)
+    expect(got).toEqual([{ kind: 'approval', runId: 'r1', title: 'Diario', body: '' }])
+  })
+
+  it('anche per Sposta file e Salva bozza (gate.authorize)', async () => {
+    const { handlers, request } = setup(null)
+    await handlers.engineMessage({ v, type: 'gate.authorize', id: 1, runId: 'r1', requestId: 'q1', request })
+    expect(got).toEqual([{ kind: 'approval', runId: 'r1', title: 'Diario', body: '' }])
+  })
+
+  it('per un’automazione no: la notifica la manda già il motore, con le caselle dell’automazione', async () => {
+    const { handlers, request } = setup('a1')
+    await handlers.engineMessage({ v, type: 'tool.run', id: 1, runId: 'r1', requestId: 'q1', request })
+    expect(got).toEqual([])
+  })
+})
