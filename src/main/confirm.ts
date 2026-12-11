@@ -9,6 +9,20 @@ import { notifyIfAway } from './notify'
 /** Quanto testo mostrare in una conferma. */
 const clip = (text: string, max = 1500) => (text.length > max ? `${text.slice(0, max)}…` : text)
 
+const bullets = (lines: string[]) => lines.map((line) => `- ${line}`).join('\n')
+
+/** I testi delle conferme delle automazioni (pacchetto S): attivare, spegnere le domande, "Approvato". */
+function automationMessage(texts: Texts, q: Extract<Confirmation, { kind: 'automation' | 'automation-effects' | 'review' }>): [string, string] {
+  if (q.kind === 'automation') {
+    return [
+      fill(texts.automation, q),
+      fill(texts.automationDetail, { trigger: bullets(q.trigger), lines: bullets(q.lines), effects: q.effects ? texts.automationAsks : texts.automationFree }),
+    ]
+  }
+  if (q.kind === 'automation-effects') return [fill(texts.automationEffects, q), texts.automationEffectsDetail]
+  return [texts.review, fill(texts.reviewDetail, { text: clip(q.text, 600) })]
+}
+
 /**
  * Chiede con una finestra di sistema. `parent`: la finestra sopra cui aprirla; senza (nessuna finestra aperta)
  * la finestra di sistema si apre da sola. Solo in sviluppo, ARNIA_CONFERME=si oppure =no risponde da sé.
@@ -37,10 +51,12 @@ export function createConfirm(t: () => Texts, parent: () => BrowserWindow | null
               ? [fill(texts.serverCommand, q), fill(texts.serverCommandDetail, { command: clip(q.command) })]
               : q.kind === 'server-always'
                 ? [fill(texts.serverAlways, q), fill(texts.serverAlwaysDetail, q)]
-                : [fill(texts.consent, q), fill(texts.consentDetail, { lines: q.lines.map((line) => `- ${line}`).join('\n') })]
+                : q.kind === 'consent'
+                  ? [fill(texts.consent, q), fill(texts.consentDetail, { lines: bullets(q.lines) })]
+                  : automationMessage(texts, q)
     if (win && !win.isFocused()) win.flashFrame(true)
     const options = {
-      type: q.kind === 'server-command' || q.kind === 'consent' ? ('warning' as const) : ('question' as const),
+      type: ['server-command', 'consent', 'automation', 'automation-effects'].includes(q.kind) ? ('warning' as const) : ('question' as const),
       message,
       detail,
       buttons: [texts.allow, texts.refuse],

@@ -30,6 +30,12 @@ export type Confirmation =
   | { kind: 'server-always'; project: string; server: string; tool: string; target: string }
   /** La prima esecuzione di un progetto ricevuto: il riepilogo di ciò che può fare. */
   | { kind: 'consent'; project: string; lines: string[] }
+  /** Attivare un'automazione o aggiornarne la copia: nome, innesco in righe, che cosa può fare (2.6, punto 6). */
+  | { kind: 'automation'; name: string; trigger: string[]; lines: string[]; effects: boolean }
+  /** Spegnere "Chiedi prima di ogni azione con effetti esterni" per un'automazione (2.6, punto 4). */
+  | { kind: 'automation-effects'; name: string }
+  /** "Approvato" su un'Approvazione umana di un'automazione: l'inizio del testo approvato (decisione 11.2). */
+  | { kind: 'review'; text: string }
 
 export interface GateDeps {
   grants: Grants
@@ -131,7 +137,7 @@ const MESSAGES: Record<RefusalCode, string> = {
 const refuse = (code: RefusalCode): Refused => ({ ok: false, code, message: MESSAGES[code] })
 
 /** JSON con le chiavi in ordine: la stessa richiesta dà sempre la stessa impronta. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (isRecord(value)) {
     return `{${Object.keys(value)
@@ -143,7 +149,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
 export class ToolGate {
   private runs = new Map<string, Run>()

@@ -1,0 +1,212 @@
+// Le automazioni nel processo principale (docs/tappa-3.md, 2.6, punti 3-6, e decisione 11.2).
+// - Attivarne una chiede una finestra di sistema e registra l'impronta della copia congelata del progetto:
+//   il motore può eseguire solo quella copia (gate.begin).
+// - Le conferme delle loro esecuzioni vanno in coda; la persona sceglie la voce e il principale apre la finestra.
+// - "Approvato" su un'Approvazione umana di un'automazione vale solo dopo una finestra di sistema.
+// Non dipende da Electron: ogni ingresso arriva dall'interfaccia o dal motore ed è trattato come non fidato.
+import { z } from 'zod'
+import type { Lang } from '../../shared/modules'
+import { sanitizeProject } from '../../shared/policy'
+import { powerLines } from '../../shared/powers'
+import { loadProject, type Project } from '../../shared/project'
+import { askAnswer } from '../../shared/protocol'
+import { canonical, sha256, type Confirmation, type ToolGate } from '../gate'
+import type { AutomationGrant, Grants } from '../grants'
+
+export interface AutomationHandlerDeps {
+  gate: ToolGate
+  grants: Grants
+  /** La finestra di sistema del principale. true se la persona consente. */
+  confirm(question: Confirmation): Promise<boolean>
+  lang(): Lang
+  engine: {
+    request(type: string, body: Record<string, unknown>, timeout?: number): Promise<unknown>
+    send(type: string, body?: Record<string, unknown>): void
+  }
+}
+
+export const TRIGGER_KINDS = ['schedule', 'file', 'webhook', 'email'] as const
+/** Solo l'orario non porta dati da fuori: gli altri (e uno sconosciuto) partono come non fidati (2.6, punto 5). */
+const trusted = (trigger: Record<string, unknown>) => trigger.kind === 'schedule'
+
+/** Quanto testo approvato mostrare nella finestra di sistema (decisione 11.2). */
+const REVIEW_PREVIEW = 600
+
+const code = z.string().min(1).max(200).refine((value) => value !== '__proto__' && value !== 'constructor' && value !== 'prototype')
+const activation = z.strictObject({
+  id: code,
+  name: z.string().trim().min(1).max(200),
+  trigger: z.looseObject({ kind: z.enum(TRIGGER_KINDS) }),
+  project: z.unknown(),
+})
+const effects = z.strictObject({ id: code, on: z.boolean() })
+const pendingAnswer = z.strictObject({ pendingId: code, answer: askAnswer })
+const beginMessage = z.looseObject({ runId: code, project: z.unknown(), automationId: code, web: z.looseObject({ readLocal: z.boolean() }).optional() })
+const authorizeMessage = z.looseObject({ runId: code, requestId: code, request: z.record(z.string(), z.unknown()) })
+
+const KIND_WORDS: Record<Lang, Record<(typeof TRIGGER_KINDS)[number], string>> = {
+  it: { schedule: 'A orario', file: 'Su file o cartella', webhook: 'Webhook locale', email: 'Nuova email' },
+  en: { schedule: 'On a schedule', file: 'On a file or folder', webhook: 'Local webhook', email: 'New email' },
+}
+
+/** L'innesco in righe semplici, ricavate dall'innesco vero e non da un testo dell'interfaccia. I segreti non si mostrano. */
+export function triggerLines(trigger: Record<string, unknown>, lang: Lang): string[] {
+  const kind = trigger.kind as (typeof TRIGGER_KINDS)[number]
+  const lines = [KIND_WORDS[lang][kind] ?? String(kind)]
+  for (const [key, value] of Object.entries(trigger)) {
+    if (key === 'kind' || value === undefined) continue
+    const shown = /secret|token|password|key/i.test(key) ? '•••' : typeof value === 'string' ? value : JSON.stringify(value)
+    lines.push(`${key}: ${shown.length > 200 ? `${shown.slice(0, 200)}…` : shown}`)
+  }
+  return lines
+}
+
+/** L'impronta che lega un'automazione alla sua copia ripulita del progetto e al suo innesco. */
+export function automationFingerprint(id: string, project: Project, trigger: Record<string, unknown>): string {
+  return sha256(canonical({ id, project, trigger }))
+}
+
+/** La copia del progetto così come si conserva e si confronta: caricata e ripulita dalle chiavi non dichiarate. */
+function snapshotOf(raw: unknown): Project | null {
+  const loaded = loadProject(raw)
+  return loaded.ok ? sanitizeProject(loaded.project).project : null
+}
+
+export function createAutomationHandlers(deps: AutomationHandlerDeps) {
+  const { gate, grants, engine } = deps
+
+  return {
+    /**
+     * Attivare un'automazione, o aggiornarne la copia o l'innesco: sempre con la finestra di sistema.
+     * Uno script nell'interfaccia può proporla, non attivarla.
+     */
+    'automation:activate': async (raw: unknown): Promise<{ ok: true; ledger: string } | { ok: false; code: string }> => {
+      const parsed = activation.safeParse(raw)
+      if (!parsed.success) return { ok: false, code: 'invalid' }
+      const { id, name, trigger } = parsed.data
+      const project = snapshotOf(parsed.data.project)
+      if (!project) return { ok: false, code: 'invalid' }
+      const confirmEffects = grants.automation(id)?.confirmEffects ?? true
+      const lang = deps.lang()
+      const question: Confirmation = { kind: 'automation', name, trigger: triggerLines(trigger, lang), lines: powerLines(project, lang), effects: confirmEffects }
+      if (!(await deps.confirm(question))) return { ok: false, code: 'refused' }
+      const ledger = automationFingerprint(id, project, trigger)
+      const grant: AutomationGrant = { name, fingerprint: ledger, trigger, confirmEffects }
+      grants.setAutomation(id, grant)
+      try {
+        await engine.request('automation.save', { definition: { id, name, trigger, confirmEffects }, snapshot: project, ledger }, 30_000)
+      } catch {
+        // Il motore fermo: l'automazione è consentita, e il motore la riceverà di nuovo dall'interfaccia.
+        return { ok: false, code: 'engine-stopped' }
+      }
+      return { ok: true, ledger }
+    },
+
+    /** "Chiedi prima di ogni azione con effetti esterni": spegnerla chiede una seconda finestra di sistema. */
+    'automation:effects': async (raw: unknown): Promise<{ ok: true } | { ok: false; code: string }> => {
+      const parsed = effects.safeParse(raw)
+      if (!parsed.success) return { ok: false, code: 'invalid' }
+      const grant = grants.automation(parsed.data.id)
+      if (!grant) return { ok: false, code: 'unknown' }
+      if (!parsed.data.on && !(await deps.confirm({ kind: 'automation-effects', name: grant.name }))) return { ok: false, code: 'refused' }
+      grants.setAutomation(parsed.data.id, { ...grant, confirmEffects: parsed.data.on })
+      return { ok: true }
+    },
+
+    /** Togliere un'automazione: non chiede (va verso la sicurezza), e il motore non la può più eseguire. */
+    'automation:forget': async (id: unknown): Promise<void> => {
+      if (!code.safeParse(id).success) return
+      grants.removeAutomation(id as string)
+      try {
+        await engine.request('automation.remove', { automationId: id as string }, 30_000)
+      } catch {
+        // Il motore fermo: alla prossima gate.begin l'automazione è comunque rifiutata.
+      }
+    },
+
+    /** Il motore registra un'esecuzione di un'automazione: solo con la copia esatta consentita dalla persona. */
+    gateBegin: (raw: unknown): { ok: true } | { ok: false; code: string } => {
+      const parsed = beginMessage.safeParse(raw)
+      if (!parsed.success) return { ok: false, code: 'bad-message' }
+      const { runId, automationId, web } = parsed.data
+      const grant = grants.automation(automationId)
+      const project = snapshotOf(parsed.data.project)
+      // Una sola risposta per ogni differenza: il motore non impara che cosa non torna.
+      if (!grant || !project || automationFingerprint(automationId, project, grant.trigger) !== grant.fingerprint) return { ok: false, code: 'not-allowed' }
+      const begun = gate.begin(project, {
+        runId,
+        kind: 'automation',
+        automationId,
+        confirmEffects: grant.confirmEffects,
+        untrusted: !trusted(grant.trigger),
+        readLocal: web?.readLocal === true,
+      })
+      return begun.ok ? { ok: true } : { ok: false, code: begun.code }
+    },
+
+    /**
+     * Il motore chiede se può usare uno strumento. Il cancello decide come per tool.run; una conferma va in coda
+     * e la risposta dice il codice della voce. Consentito: si conta come usato (lo stato web resta prudente).
+     */
+    gateAuthorize: async (
+      raw: unknown,
+    ): Promise<{ ok: true } | { ok: false; code: 'needs-confirm'; confirmId: string } | { ok: false; code: string; message: string }> => {
+      const parsed = authorizeMessage.safeParse(raw)
+      if (!parsed.success) return { ok: false, code: 'bad-message', message: '' }
+      const result = await gate.authorize({ ...parsed.data.request, runId: parsed.data.runId })
+      if (result.ok) {
+        gate.done(result)
+        return { ok: true }
+      }
+      if (result.code === 'needs-confirm') return { ok: false, code: 'needs-confirm', confirmId: result.message }
+      return { ok: false, code: result.code, message: result.message }
+    },
+
+    /** Le conferme in coda, per il pannello e il menu dell'icona. */
+    'confirms:list': () =>
+      gate.queued().map(({ id, runId, automationId, question, at }) => ({
+        id,
+        runId,
+        ...(automationId ? { automationId } : {}),
+        kind: question.kind,
+        module: 'module' in question ? question.module : '',
+        target:
+          question.kind === 'write' ? question.path : question.kind === 'server-tool' ? `${question.server}/${question.tool}` : question.kind === 'site' ? question.site : '',
+        at,
+      })),
+
+    /**
+     * La persona ha scelto una voce della coda: il principale apre la finestra di sistema e dice la risposta al motore.
+     * L'interfaccia non riceve né dà la risposta: nessun suo canale porta a confirm.answer.
+     */
+    'confirms:ask': async (id: unknown): Promise<{ ok: true; allowed: boolean } | { ok: false }> => {
+      const answered = await gate.answerQueued(id)
+      if (!answered.ok) return { ok: false }
+      engine.send('confirm.answer', { pendingId: id as string, allowed: answered.allowed })
+      return { ok: true, allowed: answered.allowed }
+    },
+
+    /**
+     * Una risposta di contenuto a una domanda in coda (Ingresso, Approvazione umana, passo per passo).
+     * "Approvato", anche dopo una correzione, vale solo dopo una finestra di sistema con l'inizio del testo;
+     * il rifiuto passa senza chiedere (decisione 11.2).
+     */
+    'pending:answer': async (raw: unknown): Promise<{ ok: true } | { ok: false; code: string }> => {
+      const parsed = pendingAnswer.safeParse(raw)
+      if (!parsed.success) return { ok: false, code: 'invalid' }
+      const { pendingId, answer } = parsed.data
+      if (typeof answer === 'object' && answer !== null && answer.approved) {
+        if (!(await deps.confirm({ kind: 'review', text: answer.text.slice(0, REVIEW_PREVIEW) }))) return { ok: false, code: 'refused' }
+      }
+      try {
+        const reply = (await engine.request('pending.answer', { pendingId, answer }, 30_000)) as { ok?: unknown; code?: unknown } | null
+        if (reply && reply.ok === false) return { ok: false, code: typeof reply.code === 'string' ? reply.code : 'failed' }
+      } catch {
+        return { ok: false, code: 'engine-stopped' }
+      }
+      return { ok: true }
+    },
+  }
+}
+
+export type AutomationHandlers = ReturnType<typeof createAutomationHandlers>
