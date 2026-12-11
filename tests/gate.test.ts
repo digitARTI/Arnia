@@ -37,6 +37,7 @@ function setup(policies: Record<string, McpPolicy> = {}) {
   const grants = new Grants(join(dir, 'grants.json'))
   const asked: Confirmation[] = []
   let answer = true
+  let windowOpen = true
   const gate = new ToolGate({
     grants,
     mcp: { knows: (server, tool) => server === 'note' && ['annota', 'leggi'].includes(tool), policy: (server, tool) => policies[`${server}/${tool}`] ?? 'ask' },
@@ -44,8 +45,9 @@ function setup(policies: Record<string, McpPolicy> = {}) {
       asked.push(question)
       return answer
     },
+    windowOpen: () => windowOpen,
   })
-  return { gate, grants, asked, answer: (value: boolean) => (answer = value) }
+  return { gate, grants, asked, answer: (value: boolean) => (answer = value), window: (open: boolean) => (windowOpen = open) }
 }
 
 const write = (runId: string, path: string[], extra: Record<string, unknown> = {}) => ({
@@ -242,19 +244,20 @@ describe('registrazioni per il motore (tappa 3, fondazione)', () => {
     expect(gate.projectOf('dal-motore')).toBe('progetto')
   })
 
-  it('scarta solo le esecuzioni a mano più vecchie, mai quelle delle automazioni', () => {
+  it('non scarta mai un’esecuzione registrata, neanche a mano: in attesa da ore resta (pacchetto S)', () => {
     const { gate } = setup()
+    const waiting = gate.begin(agentProject({}))
+    if (!waiting.ok) throw new Error('non registrata')
     const automation = gate.begin(agentProject({}), { runId: 'automazione', kind: 'automation' })
     expect(automation.ok).toBe(true)
-    const manual: string[] = []
-    for (let i = 0; i < 300; i++) {
-      const r = gate.begin(agentProject({}))
-      if (r.ok) manual.push(r.runId)
-    }
-    expect(manual).toHaveLength(300)
+    let refused = 0
+    for (let i = 0; i < 300; i++) if (!gate.begin(agentProject({})).ok) refused += 1
+    // Pieno: le nuove si rifiutano, le vecchie restano (prima la più vecchia a mano si perdeva).
+    expect(refused).toBe(300 - 254)
+    expect(gate.projectOf(waiting.runId)).toBe('progetto')
     expect(gate.projectOf('automazione')).toBe('progetto')
-    expect(gate.projectOf(manual[0])).toBeNull()
-    expect(gate.projectOf(manual.at(-1)!)).toBe('progetto')
+    gate.end(waiting.runId)
+    expect(gate.begin(agentProject({})).ok).toBe(true)
   })
 
   it('con 256 esecuzioni di automazioni aperte non ne registra altre', () => {
@@ -263,5 +266,205 @@ describe('registrazioni per il motore (tappa 3, fondazione)', () => {
     expect(gate.begin(agentProject({}))).toEqual({ ok: false, code: 'busy' })
     gate.end('a0')
     expect(gate.begin(agentProject({})).ok).toBe(true)
+  })
+})
+
+// Pacchetto S (docs/tappa-3.md, 2.6, punti 3-5): le esecuzioni senza una persona davanti.
+describe('conferme in coda e pre-consenso (2.6, punto 3)', () => {
+  const automation = (gate: ToolGate, config: Record<string, unknown> = { writeFiles: true }, options: Record<string, unknown> = {}, runId = 'auto-1') => {
+    const begun = gate.begin(agentProject(config), { runId, kind: 'automation', ...options })
+    if (!begun.ok) throw new Error('non registrata')
+    return begun.runId
+  }
+
+  it('un’automazione non apre la finestra: la conferma va in coda, e si apre quando la persona sceglie la voce', async () => {
+    const { gate, grants, asked } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const first = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    expect(first).toMatchObject({ ok: false, code: 'needs-confirm' })
+    expect(asked).toEqual([])
+    const confirmId = first.ok ? '' : first.message
+    expect(gate.queued()).toEqual([
+      expect.objectContaining({ id: confirmId, runId, question: { kind: 'write', module: 'Agente', path: 'a.txt', content: 'ciao' } }),
+    ])
+    // La persona sceglie la voce: solo ora la finestra di sistema.
+    expect(await gate.answerQueued(confirmId)).toEqual({ ok: true, runId, allowed: true })
+    expect(asked).toHaveLength(1)
+    expect(gate.queued()).toEqual([])
+    // Il motore ripete la richiesta: il pre-consenso la lascia passare senza chiedere di nuovo.
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: true })
+    expect(asked).toHaveLength(1)
+  })
+
+  it('il pre-consenso vale una volta sola', async () => {
+    const { gate, grants } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const first = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    await gate.answerQueued(first.ok ? '' : first.message)
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: true })
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: false, code: 'needs-confirm' })
+  })
+
+  it('due richieste uguali insieme non usano lo stesso pre-consenso due volte', async () => {
+    const { gate, grants } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const first = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    await gate.answerQueued(first.ok ? '' : first.message)
+    const both = await Promise.all([gate.authorize(write(runId, ['agente'], { site: 'agente#1' })), gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))])
+    expect(both.filter((r) => r.ok)).toHaveLength(1)
+  })
+
+  it('il pre-consenso è legato all’esecuzione, al punto (site) e all’impronta della domanda', async () => {
+    const { gate, grants } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const other = automation(gate, { writeFiles: true }, {}, 'auto-2')
+    const first = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    await gate.answerQueued(first.ok ? '' : first.message)
+    // Un'altra esecuzione con la stessa richiesta.
+    expect(await gate.authorize(write(other, ['agente'], { site: 'agente#1' }))).toMatchObject({ code: 'needs-confirm' })
+    // Un altro punto del progetto.
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#2' }))).toMatchObject({ code: 'needs-confirm' })
+    // Un altro contenuto, anche oltre l'inizio mostrato nella finestra.
+    const long = 'x'.repeat(2000)
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1', args: { path: 'a.txt', content: 'ciao!' } }))).toMatchObject({ code: 'needs-confirm' })
+    const longFirst = await gate.authorize(write(runId, ['agente'], { site: 'agente#3', args: { path: 'a.txt', content: long } }))
+    await gate.answerQueued(longFirst.ok ? '' : longFirst.message)
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#3', args: { path: 'a.txt', content: `${long}y` } }))).toMatchObject({ code: 'needs-confirm' })
+    // Quella consentita passa ancora: le altre non l'hanno consumata.
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: true })
+  })
+
+  it('un rifiuto dalla coda diventa un rifiuto, una volta', async () => {
+    const { gate, grants, answer } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const first = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    answer(false)
+    expect(await gate.answerQueued(first.ok ? '' : first.message)).toEqual({ ok: true, runId, allowed: false })
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: false, code: 'refused' })
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: false, code: 'needs-confirm' })
+  })
+
+  it('la stessa domanda ripetuta resta una voce sola; una voce si apre una volta', async () => {
+    const { gate, grants, asked } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const a = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    const b = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    expect(a).toEqual(b)
+    expect(gate.queued()).toHaveLength(1)
+    const id = a.ok ? '' : a.message
+    const [one, two] = await Promise.all([gate.answerQueued(id), gate.answerQueued(id)])
+    expect([one.ok, two.ok].sort()).toEqual([false, true])
+    expect(asked).toHaveLength(1)
+    expect(await gate.answerQueued('inventata')).toEqual({ ok: false })
+    expect(await gate.answerQueued(42)).toEqual({ ok: false })
+  })
+
+  it('una conferma senza finestra aperta va in coda invece di comparire da sola o essere rifiutata', async () => {
+    const { gate, grants, asked, window } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const run = gate.begin(agentProject({ writeFiles: true }))
+    if (!run.ok) throw new Error('non registrata')
+    window(false)
+    expect(await gate.authorize(write(run.runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: false, code: 'needs-confirm' })
+    expect(asked).toEqual([])
+    expect(gate.queued()).toHaveLength(1)
+    // Con la finestra aperta, un'esecuzione a mano chiede subito, come sempre.
+    window(true)
+    expect(await gate.authorize(write(run.runId, ['agente'], { site: 'agente#2' }))).toMatchObject({ ok: true })
+    expect(asked).toHaveLength(1)
+    // La voce rimasta in coda, scelta dopo, non fa chiedere una seconda volta.
+    await gate.answerQueued(gate.queued()[0].id)
+    expect(asked).toHaveLength(2)
+    expect(await gate.authorize(write(run.runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: true })
+    expect(asked).toHaveLength(2)
+  })
+
+  it('la fine di un’esecuzione toglie le sue voci e i suoi pre-consensi', async () => {
+    const { gate, grants } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const first = await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    const second = await gate.authorize(write(runId, ['agente'], { site: 'agente#2' }))
+    await gate.answerQueued(first.ok ? '' : first.message)
+    gate.end(runId)
+    expect(gate.queued()).toEqual([])
+    expect(await gate.answerQueued(second.ok ? '' : second.message)).toEqual({ ok: false })
+    automation(gate)
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ code: 'needs-confirm' })
+  })
+
+  it('il motore fermato: le registrazioni si tolgono, la coda delle automazioni resta per la ripresa', async () => {
+    const { gate, grants } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const runId = automation(gate)
+    const manual = gate.begin(agentProject({ writeFiles: true }))
+    if (!manual.ok) throw new Error('non registrata')
+    await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))
+    gate.engineStopped()
+    expect(gate.projectOf(runId)).toBeNull()
+    expect(gate.projectOf(manual.runId)).toBeNull()
+    expect(gate.queued().map((q) => q.runId)).toEqual([runId])
+    // Il motore riparte e chiede di nuovo la stessa registrazione.
+    expect(automation(gate)).toBe(runId)
+    const [item] = gate.queued()
+    await gate.answerQueued(item.id)
+    expect(await gate.authorize(write(runId, ['agente'], { site: 'agente#1' }))).toMatchObject({ ok: true })
+  })
+})
+
+describe('approvazioni accese di default nelle automazioni (2.6, punto 4)', () => {
+  it('chiedono anche con "Scrivi senza chiedere" e con "Consenti sempre"', async () => {
+    const { gate, grants } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    grants.setServerTool('progetto', 'note', 'annota', true)
+    const begun = gate.begin(agentProject({ writeFiles: true, readFiles: true, confirmWrites: 'always', servers: ['note'] }), { runId: 'a', kind: 'automation' })
+    if (!begun.ok) throw new Error('non registrata')
+    expect(await gate.authorize(write('a', ['agente'], { site: 's1' }))).toMatchObject({ code: 'needs-confirm' })
+    expect(await gate.authorize({ runId: 'a', name: 'annota', args: {}, folder: '', server: 'note', path: ['agente'], inner: false, site: 's2' })).toMatchObject({ code: 'needs-confirm' })
+    // Leggere non ha effetti esterni: non chiede.
+    expect(await gate.authorize({ runId: 'a', name: 'read_file', args: {}, folder: '/lavoro', path: ['agente'], inner: false })).toMatchObject({ ok: true })
+  })
+
+  it('spente per quell’automazione, valgono le scelte del progetto', async () => {
+    const { gate, grants, asked } = setup()
+    grants.addFolder('progetto', '/lavoro')
+    const begun = gate.begin(agentProject({ writeFiles: true, confirmWrites: 'always' }), { runId: 'a', kind: 'automation', confirmEffects: false })
+    if (!begun.ok) throw new Error('non registrata')
+    expect(await gate.authorize(write('a', ['agente'], { site: 's1' }))).toMatchObject({ ok: true })
+    expect(asked).toEqual([])
+  })
+})
+
+describe('dati degli inneschi non fidati (2.6, punto 5)', () => {
+  const fetch = (runId: string, url: string) => ({ runId, name: 'fetch_url', args: { url }, folder: '', path: ['agente'], inner: false, site: 'agente#1' })
+
+  it('un’esecuzione partita da email, webhook o file chiede prima del primo sito', async () => {
+    const { gate } = setup()
+    gate.begin(agentProject({ web: true }), { runId: 'email', kind: 'automation', untrusted: true })
+    expect(await gate.authorize(fetch('email', 'https://a.example/?q=testo'))).toMatchObject({ code: 'needs-confirm' })
+    expect(gate.queued()[0].question).toEqual({ kind: 'site', module: 'Agente', url: 'https://a.example/?q=testo', site: 'https://a.example' })
+  })
+
+  it('una a orario no; dopo un riavvio vale lo stato più prudente', async () => {
+    const { gate } = setup()
+    gate.begin(agentProject({ web: true }), { runId: 'orario', kind: 'automation' })
+    expect(await gate.authorize(fetch('orario', 'https://a.example/'))).toMatchObject({ ok: true })
+    gate.begin(agentProject({ web: true }), { runId: 'ripresa', kind: 'automation', readLocal: true })
+    expect(await gate.authorize(fetch('ripresa', 'https://a.example/'))).toMatchObject({ code: 'needs-confirm' })
+  })
+
+  it('il sito consentito dalla coda non si chiede di nuovo nella stessa esecuzione', async () => {
+    const { gate } = setup()
+    gate.begin(agentProject({ web: true }), { runId: 'email', kind: 'automation', untrusted: true })
+    const first = await gate.authorize(fetch('email', 'https://a.example/uno'))
+    await gate.answerQueued(first.ok ? '' : first.message)
+    expect(await gate.authorize(fetch('email', 'https://a.example/uno'))).toMatchObject({ ok: true })
+    expect(await gate.authorize({ ...fetch('email', 'https://a.example/due'), site: 'agente#2' })).toMatchObject({ ok: true })
   })
 })

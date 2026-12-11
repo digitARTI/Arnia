@@ -14,6 +14,7 @@ import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
 import { ToolGate } from './gate'
 import { Grants } from './grants'
+import { createAutomationHandlers } from './handlers/automations'
 import { createRunHandlers } from './handlers/runs'
 import { createToolHandlers } from './handlers/tools'
 import { knowledge } from './knowledge'
@@ -181,7 +182,8 @@ export function registerServices(): { engine: EngineHost } {
 
   // Le domande del processo principale: una finestra di sistema, che uno script dell'interfaccia non può simulare.
   const confirm = createConfirm(() => t, currentWindow)
-  const gate = new ToolGate({ grants, mcp: mcpStore, confirm })
+  // Senza una finestra aperta le conferme vanno in coda invece di comparire da sole (pacchetto S).
+  const gate = new ToolGate({ grants, mcp: mcpStore, confirm, windowOpen: () => currentWindow() !== null })
 
   // Solo in sviluppo: una cartella fissa al posto della finestra di sistema, per le prove automatiche.
   const fixedFolder = devEnv('ARNIA_CARTELLA')
@@ -230,6 +232,13 @@ export function registerServices(): { engine: EngineHost } {
   const broker = new Broker()
   // Le funzioni del motore servono ai gestori prima che il motore esista: si legano dopo.
   const engineRef: { current: EngineHost | null } = { current: null }
+  const engineCalls = {
+    request: (type: string, body: Record<string, unknown>, timeout?: number) =>
+      engineRef.current ? engineRef.current.request(type, body, timeout) : Promise.reject({ code: 'engine-stopped' }),
+    send: (type: string, body?: Record<string, unknown>) => engineRef.current?.send(type, body),
+  }
+  // Le automazioni (pacchetto S): registro consentito, gate.begin e gate.authorize, coda delle conferme, verdetti.
+  const automations = createAutomationHandlers({ gate, grants, confirm, lang: () => lang, engine: engineCalls })
   const runs = createRunHandlers({
     tools,
     gate,
@@ -250,6 +259,7 @@ export function registerServices(): { engine: EngineHost } {
       },
     },
     serverName: (id) => mcpStore.get(id)?.name ?? id,
+    automations,
   })
   const engine = new EngineHost({
     spawn: () => utilityProcess.fork(join(__dirname, 'engine.js'), [], { serviceName: 'Arnia motore', stdio: 'inherit' }) as unknown as EngineChild,
@@ -269,6 +279,14 @@ export function registerServices(): { engine: EngineHost } {
   ipcMain.handle('run:start', (event: IpcMainInvokeEvent, request: unknown) => runs['run:start'](senderOf(event.sender), request))
   ipcMain.on('run:answer', (event: IpcMainEvent, answer: unknown) => runs['run:answer'](senderOf(event.sender), answer))
   ipcMain.on('run:stop', (event: IpcMainEvent, runId: unknown) => runs['run:stop'](senderOf(event.sender), runId))
+  // Automazioni (pacchetto S). Il preload li espone con il pacchetto U. Nessuno porta a confirm.answer:
+  // confirms:ask apre la finestra di sistema e la risposta la dà la persona lì.
+  ipcMain.handle('automation:activate', (_event, req: unknown) => automations['automation:activate'](req))
+  ipcMain.handle('automation:effects', (_event, req: unknown) => automations['automation:effects'](req))
+  ipcMain.handle('automation:forget', (_event, id: unknown) => automations['automation:forget'](id))
+  ipcMain.handle('confirms:list', () => automations['confirms:list']())
+  ipcMain.handle('confirms:ask', (_event, id: unknown) => automations['confirms:ask'](id))
+  ipcMain.handle('pending:answer', (_event, req: unknown) => automations['pending:answer'](req))
 
   setWindowHooks({
     onClose: files.onClose,

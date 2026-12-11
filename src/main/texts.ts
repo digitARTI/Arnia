@@ -39,6 +39,15 @@ export const texts = {
     consent: 'Eseguire il progetto {project}?',
     consentDetail: 'Questo progetto non è stato creato né salvato con Arnia su questo computer. Ecco che cosa può fare:\n\n{lines}',
     askNotify: 'Arnia: {module} ti chiede un permesso',
+    // Pacchetto S: automazioni (docs/tappa-3.md, 2.6, punti 4 e 6, e decisione 11.2).
+    automation: 'Attivare l’automazione {name}?',
+    automationDetail: 'Partirà da sola, anche quando non sei davanti al computer.\n\nQuando parte:\n{trigger}\n\nChe cosa può fare:\n{lines}\n\n{effects}',
+    automationAsks: 'Prima di ogni azione con effetti esterni (scrivere un file, usare uno strumento di un server) ti chiederà il permesso, e la domanda aspetterà nelle approvazioni in attesa.',
+    automationFree: 'Attenzione: per questa automazione hai spento le domande prima delle azioni con effetti esterni.',
+    automationEffects: 'Spegnere le domande prima delle azioni dell’automazione {name}?',
+    automationEffectsDetail: 'L’automazione scriverà file e userà gli strumenti dei server senza chiederti nulla, quando il progetto lo permette. Le email, i webhook e i file che riceve potrebbero contenere istruzioni scritte per ingannarla.',
+    review: 'Approvare questo testo in un’automazione?',
+    reviewDetail: 'Il testo proseguirà nel progetto come approvato. Inizio del testo:\n\n{text}',
   },
   en: {
     file: 'File',
@@ -76,6 +85,14 @@ export const texts = {
     consent: 'Run the project {project}?',
     consentDetail: 'This project was not created or saved with Arnia on this computer. This is what it can do:\n\n{lines}',
     askNotify: 'Arnia: {module} is asking your permission',
+    automation: 'Turn on the automation {name}?',
+    automationDetail: 'It will start on its own, even when you are not at the computer.\n\nWhen it starts:\n{trigger}\n\nWhat it can do:\n{lines}\n\n{effects}',
+    automationAsks: 'Before every action with external effects (writing a file, using a server tool) it will ask your permission, and the question will wait in the pending approvals.',
+    automationFree: 'Warning: for this automation you turned off the questions before actions with external effects.',
+    automationEffects: 'Turn off the questions before the actions of the automation {name}?',
+    automationEffectsDetail: 'The automation will write files and use server tools without asking you, when the project allows it. The emails, webhooks and files it receives could contain instructions written to trick it.',
+    review: 'Approve this text in an automation?',
+    reviewDetail: 'The text will continue in the project as approved. Beginning of the text:\n\n{text}',
   },
 } as const
 

@@ -7,6 +7,7 @@ import { parseUiStart, type FromEngine } from '../../shared/protocol'
 import type { ServerTool } from '../../shared/engine'
 import type { Broker, Sender } from '../broker'
 import type { ToolGate } from '../gate'
+import type { AutomationHandlers } from './automations'
 import type { ToolHandlers } from './tools'
 
 export interface RunHandlerDeps {
@@ -24,6 +25,8 @@ export interface RunHandlerDeps {
   /** Il custode dei segreti: la chiave di un servizio ('' se non ne ha), null se il servizio non esiste. */
   secrets: { profile(id: string): string | null }
   serverName(id: string): string
+  /** Le automazioni (pacchetto S): gate.begin e gate.authorize del motore. Senza, rispondono not-implemented. */
+  automations?: Pick<AutomationHandlers, 'gateBegin' | 'gateAuthorize'>
 }
 
 type StartResult = { ok: true; runId: string; kept: string[] } | { ok: false; code: string }
@@ -110,6 +113,8 @@ export function createRunHandlers(deps: RunHandlerDeps) {
     /** Il motore si è fermato: le esecuzioni a mano in corso finiscono con "il motore si è fermato". */
     engineStopped: (): void => {
       for (const runId of broker.all()) end(runId, 'error', 'engine-stopped')
+      // Anche le registrazioni senza finestra (automazioni, finestre già chiuse): il motore le rifà ripartendo.
+      gate.engineStopped()
     },
 
     /** Un messaggio del motore, già convalidato. */
@@ -157,9 +162,9 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return engine.reply(message.id, value === null ? { ok: false } : { ok: true, value })
         }
         case 'gate.begin':
+          return engine.reply(message.id, deps.automations ? deps.automations.gateBegin(message) : { ok: false, code: 'not-implemented' })
         case 'gate.authorize':
-          // Le esecuzioni delle automazioni arrivano con i pacchetti R e S.
-          return engine.reply(message.id, { ok: false, code: 'not-implemented' })
+          return engine.reply(message.id, deps.automations ? await deps.automations.gateAuthorize(message) : { ok: false, code: 'not-implemented' })
         case 'gate.end':
           return gate.end(message.runId)
         case 'log':

@@ -1,6 +1,7 @@
 // Le autorizzazioni date dalla persona su questo computer, legate al progetto per cui le ha date:
 // le cartelle scelte con la finestra di sistema e gli strumenti dei server MCP con "Consenti sempre".
-// Una cartella scelta per un progetto non vale per un altro.
+// Una cartella scelta per un progetto non vale per un altro. E le automazioni consentite con la finestra di sistema:
+// per ognuna l'impronta della copia congelata del progetto, così il motore non può eseguire altro (tappa 3, 2.6, punto 6).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -18,18 +19,44 @@ function readMap(value: unknown): Map<string, Set<string>> {
   return map
 }
 
+/** Un'automazione consentita dalla persona. */
+export interface AutomationGrant {
+  name: string
+  /** SHA-256 di (codice, copia ripulita del progetto, innesco): handlers/automations.ts. */
+  fingerprint: string
+  /** L'innesco così come è stato consentito: il motore non lo può cambiare. */
+  trigger: Record<string, unknown>
+  /** "Chiedi prima di ogni azione con effetti esterni" (2.6, punto 4). */
+  confirmEffects: boolean
+}
+
+function readAutomations(value: unknown): Map<string, AutomationGrant> {
+  const map = new Map<string, AutomationGrant>()
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return map
+  for (const [id, raw] of Object.entries(value)) {
+    if (id === '__proto__' || typeof raw !== 'object' || raw === null) continue
+    const { name, fingerprint, trigger, confirmEffects } = raw as Record<string, unknown>
+    if (!isString(name) || !isString(fingerprint) || !/^[0-9a-f]{64}$/.test(fingerprint)) continue
+    if (typeof trigger !== 'object' || trigger === null || Array.isArray(trigger) || typeof confirmEffects !== 'boolean') continue
+    map.set(id, { name, fingerprint, trigger: trigger as Record<string, unknown>, confirmEffects })
+  }
+  return map
+}
+
 const plain = (map: Map<string, Set<string>>): Record<string, string[]> =>
   Object.fromEntries([...map].filter(([, set]) => set.size > 0).map(([project, set]) => [project, [...set]]))
 
 export class Grants {
   private folders = new Map<string, Set<string>>()
   private servers = new Map<string, Set<string>>()
+  private automations = new Map<string, AutomationGrant>()
 
   constructor(private file: string) {
     try {
-      const data = JSON.parse(readFileSync(file, 'utf8')) as { folders?: unknown; servers?: unknown }
+      const data = JSON.parse(readFileSync(file, 'utf8')) as { folders?: unknown; servers?: unknown; automations?: unknown }
       this.folders = readMap(data?.folders)
       this.servers = readMap(data?.servers)
+      this.automations = readAutomations(data?.automations)
     } catch {
       // Nessuna autorizzazione ancora, o un file illeggibile: non si autorizza nulla.
     }
@@ -39,7 +66,11 @@ export class Grants {
     try {
       mkdirSync(dirname(this.file), { recursive: true })
       const temporary = `${this.file}.tmp`
-      writeFileSync(temporary, JSON.stringify({ version: 1, folders: plain(this.folders), servers: plain(this.servers) }, null, 2), 'utf8')
+      writeFileSync(temporary, JSON.stringify(
+          { version: 1, folders: plain(this.folders), servers: plain(this.servers), automations: Object.fromEntries(this.automations) },
+          null,
+          2,
+        ), 'utf8')
       renameSync(temporary, this.file)
     } catch (error) {
       console.error('Autorizzazioni non salvate:', error)
@@ -69,6 +100,22 @@ export class Grants {
     else set.delete(key)
     this.servers.set(project, set)
     this.write()
+  }
+
+  /** L'automazione consentita con quel codice, o null. */
+  automation(id: string): AutomationGrant | null {
+    return this.automations.has(id) ? { ...this.automations.get(id)! } : null
+  }
+
+  /** Solo dopo la finestra di sistema (handlers/automations.ts). */
+  setAutomation(id: string, grant: AutomationGrant): void {
+    if (id === '__proto__') return
+    this.automations.set(id, { ...grant })
+    this.write()
+  }
+
+  removeAutomation(id: string): void {
+    if (this.automations.delete(id)) this.write()
   }
 
   /** Gli strumenti dei server con "Consenti sempre" per un progetto, come «server/strumento». */
