@@ -1,56 +1,252 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, Tray } from 'electron'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contentSecurityPolicy } from './csp'
 import { devEnv, devServerUrl } from './dev'
+import { setEngineNotices } from './handlers/runs'
+import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, type AutomationsState } from './lifecycle'
+import { createLogin, startedInBackground } from './login'
+import { createNotifier, systemNotice, type NoticeTarget } from './notify'
 import { registerServices } from './services'
-import { createWindow } from './windows'
+import { createSystemTray } from './tray'
+import { createWindow, currentWindow } from './windows'
 
 // Il server di sviluppo dell'interfaccia vale solo fuori dall'app installata: un'app installata
 // carica sempre i suoi file, qualunque cosa ci sia nell'ambiente.
 const devUrl = devServerUrl()
 
 // Solo in sviluppo: una cartella dei dati separata, per provare senza toccare quella vera.
+// Prima dell'istanza singola: il blocco vale per cartella dei dati.
 const dataDir = devEnv('ARNIA_DATI')
 if (dataDir) app.setPath('userData', dataDir)
 
-const openWindow = () =>
-  createWindow((win) => {
-    if (devUrl) void win.loadURL(devUrl)
-    else void win.loadFile(join(__dirname, '../renderer/index.html'))
+// Su Windows le notifiche compaiono solo con lo stesso appId del pacchetto (electron-builder.yml).
+if (process.platform === 'win32') app.setAppUserModelId('app.arnia.desktop')
+
+// Un solo Arnia per volta: una seconda apertura porta in primo piano quella che c'è e termina.
+if (!app.requestSingleInstanceLock()) app.quit()
+else start()
+
+function start(): void {
+  const openWindow = () =>
+    createWindow((win) => {
+      if (devUrl) void win.loadURL(devUrl)
+      else void win.loadFile(join(__dirname, '../renderer/index.html'))
+    })
+
+  /** Porta in primo piano la finestra di Arnia, o ne apre una. */
+  const showWindow = () => {
+    const win = currentWindow() ?? openWindow()
+    if (win.isMinimized()) win.restore()
+    win.show()
+    if (process.platform === 'darwin') app.focus({ steal: true })
+    win.focus()
+  }
+
+  void app.whenReady().then(() => {
+    // Chromium attiva l'albero di accessibilità solo quando riconosce uno screen reader.
+    // Arnia lo attiva sempre, così funziona anche con screen reader che Chromium non conosce.
+    app.setAccessibilitySupportEnabled(true)
+
+    // CSP sempre: stretta nell'app installata, con il solo server di sviluppo in sviluppo.
+    const policy = contentSecurityPolicy(devUrl)
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] } })
+    })
+    // L'interfaccia non riceve mai permessi del browser: fotocamera, microfono, posizione, notifiche web, appunti.
+    session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
+    session.defaultSession.setPermissionCheckHandler(() => false)
+
+    // I gestori dei canali e il motore: una volta sola, prima della finestra.
+    const services = registerServices()
+    const { engine } = services
+    const userData = app.getPath('userData')
+    const platform = process.platform
+    const login = createLogin({ app, platform, execPath: process.execPath })
+    const background = startedInBackground(process.argv, platform, platform === 'darwin' ? app.getLoginItemSettings() : undefined)
+
+    // --- Notifiche e icona ---------------------------------------------------------------------------------
+    // Il clic su una notifica o su una voce dell'icona. Il pannello delle automazioni (seconda finestra,
+    // decisione 11.1) arriva col pacchetto U: fino ad allora si apre la finestra di Arnia.
+    const openTarget = (_target: NoticeTarget) => showWindow()
+    const notifier = createNotifier({
+      show: systemNotice,
+      open: openTarget,
+      lang: services.lang,
+      now: Date.now,
+      platform,
+      ...(app.isPackaged ? {} : { log: (line: string) => console.log(line) }),
+    })
+
+    // Lo stato delle automazioni lo sa il motore. Solo in sviluppo ARNIA_AUTOMAZIONI_ATTIVE lo finge, per le prove.
+    const fakeActive = Number(devEnv('ARNIA_AUTOMAZIONI_ATTIVE') ?? NaN)
+    let automations: AutomationsState = { active: Number.isFinite(fakeActive) ? fakeActive : 0, paused: false }
+    const refresh = async () => {
+      try {
+        const reply = await engine.request('automations.list', {}, 10_000)
+        automations = readAutomations(reply, automations)
+        if (Number.isFinite(fakeActive)) automations = { ...automations, active: Math.max(automations.active, fakeActive) }
+      } catch {
+        // Motore fermo o lento: si tiene lo stato noto.
+      }
+      tray.update(automations)
+    }
+
+    const pause = (paused: boolean) => {
+      engine.send('automations.pause', { paused })
+      automations = { ...automations, paused }
+      tray.update(automations)
+    }
+
+    const tray = createSystemTray({
+      create: (image) => new Tray(image),
+      buildMenu: (template) => Menu.buildFromTemplate(template),
+      imagePath: (file) => join(app.isPackaged ? join(process.resourcesPath, 'tray') : join(app.getAppPath(), 'build', 'tray'), file),
+      theme: nativeTheme,
+      platform,
+      lang: services.lang,
+      actions: {
+        open: showWindow,
+        panel: () => openTarget({ view: 'panel' }),
+        pending: () => openTarget({ view: 'pending' }),
+        pause,
+        // Arresto d'emergenza (4.6, decisione 11.7): ferma ogni esecuzione, anche a mano, e mette in pausa.
+        stopAll: () => {
+          pause(true)
+          void engine
+            .request('runs.stopAll', {}, 10_000)
+            .then((reply) => notifier.stoppedAll((reply as { stopped: number }).stopped))
+            .catch(() => notifier.stoppedAll(0))
+        },
+        quit: () => app.quit(),
+      },
+    })
+    services.onSettings(() => tray.refresh())
+
+    setEngineNotices({
+      notify: (notice) => notifier.engine(notice),
+      pendingChanged: (count) => tray.update({ pending: count }),
+      automationsChanged: () => void refresh(),
+      gaveUp: () => {
+        tray.update({ engineDown: true })
+        notifier.gaveUp()
+      },
+    })
+
+    // --- Vita dell'app -------------------------------------------------------------------------------------
+    const memoryFile = join(userData, 'sistema.json')
+    const remembered = (): string[] => {
+      try {
+        const data = JSON.parse(readFileSync(memoryFile, 'utf8')) as { told?: unknown }
+        return Array.isArray(data.told) ? data.told.filter((k): k is string => typeof k === 'string') : []
+      } catch {
+        return []
+      }
+    }
+    const ask = async (message: string, detail: string, yes: string, no: string) => {
+      const fixedAnswer = devEnv('ARNIA_CONFERME')
+      if (fixedAnswer === 'si' || fixedAnswer === 'no') {
+        console.log(`[prova] conferma: ${message} ${fixedAnswer}`)
+        return fixedAnswer === 'si'
+      }
+      const win = currentWindow()
+      // Invio ed Esc scelgono la risposta prudente: uscire o cancellare richiede una scelta esplicita.
+      const options = { type: 'question' as const, message, detail, buttons: [yes, no], defaultId: 1, cancelId: 1, noLink: true }
+      const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+      return response === 0
+    }
+    const t = () => LIFE_TEXTS[services.lang()]
+
+    const lifecycle = createLifecycle({
+      app,
+      keepRunning: () => (services.settings() as { keepRunningWhenClosed?: unknown }).keepRunningWhenClosed !== false,
+      automations: () => automations,
+      running: services.running,
+      confirmQuit: (n) => ask(n === 1 ? t().quitOne : t().quit.replace('{n}', String(n)), t().quitDetail, t().quitYes, t().cancel),
+      closeWindows: async () => {
+        for (const win of BrowserWindow.getAllWindows()) win.close()
+        // Una finestra con modifiche non salvate chiede (in modo sincrono): se la persona annulla, resta aperta.
+        for (let i = 0; i < 40 && BrowserWindow.getAllWindows().some((w) => !w.isDestroyed()); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        return BrowserWindow.getAllWindows().every((w) => w.isDestroyed())
+      },
+      stopEngine: (reason) => engine.stop(reason),
+      showWindow,
+      closedNotice: () => notifier.closedToTray(),
+      memory: {
+        has: (key) => remembered().includes(key),
+        add: (key) => {
+          try {
+            writeFileSync(memoryFile, JSON.stringify({ told: [...new Set([...remembered(), key])] }, null, 2), 'utf8')
+          } catch (error) {
+            console.error('[arnia] sistema.json non salvato:', error)
+          }
+        },
+      },
+    })
+
+    app.on('window-all-closed', () => lifecycle.windowAllClosed())
+    app.on('before-quit', (event) => lifecycle.beforeQuit(event))
+    app.on('second-instance', () => lifecycle.secondInstance())
+    // Su Mac l'app può restare senza finestre: l'icona del Dock ne riapre una. Partita all'accesso, macOS manda
+    // 'activate' anche all'avvio: quello non apre la finestra.
+    const quietUntil = background ? Date.now() + 3_000 : 0
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0 && !lifecycle.quitting && Date.now() >= quietUntil) openWindow()
+    })
+    // Spegnimento del computer: su Mac e Linux da powerMonitor, su Windows dalla finestra (session-end).
+    powerMonitor.on('shutdown', () => lifecycle.systemShutdown())
+    app.on('browser-window-created', (_event, win) => win.on('session-end', () => lifecycle.systemShutdown()))
+    powerMonitor.on('suspend', () => engine.send('system', { event: 'suspend' }))
+    powerMonitor.on('resume', () => engine.send('system', { event: 'resume' }))
+
+    // Avvio all'accesso e "Togli automazioni e avvio all'accesso": i canali per le Impostazioni.
+    registerSystemChannels(ipcMain, {
+      login,
+      cleanup: () =>
+        cleanup({
+          confirm: (kind) =>
+            kind === 'cleanup'
+              ? ask(t().cleanup, t().cleanupDetail, t().cleanupYes, t().cancel)
+              : ask(t().archive, t().archiveDetail, t().archiveYes, t().archiveNo),
+          setLogin: (on) => login.set(on),
+          automationIds: async () => automationIdsOf(await engine.request('automations.list', {}, 10_000)),
+          disable: async (id) => {
+            const reply = (await engine.request('automation.setEnabled', { id, enabled: false }, 10_000)) as { ok?: unknown }
+            return reply.ok === true
+          },
+          deleteArchive: async () => {
+            await engine.stop('cleanup')
+            for (const name of readdirSync(userData)) {
+              if (/^archivio.*\.db(-wal|-shm|-journal)?$/.test(name)) rmSync(join(userData, name), { force: true })
+            }
+            app.quit()
+          },
+        }),
+    })
+
+    // Partita all'accesso: niente finestra, solo l'icona. Il motore controlla l'archivio e dice le automazioni.
+    if (!background) openWindow()
+    void engine
+      .ready()
+      .then(refresh)
+      .finally(() => {
+        if (background) lifecycle.backgroundChecked()
+      })
+
+    // Solo in sviluppo: le prove e2e guidano l'icona e lo stato da qui (e2e/sistema.spec.ts).
+    if (!app.isPackaged) {
+      ;(globalThis as { arniaSistema?: unknown }).arniaSistema = {
+        tray,
+        notifier,
+        lifecycle,
+        background,
+        setAutomations: (next: Partial<AutomationsState>) => {
+          automations = { ...automations, ...next }
+          tray.update(automations)
+        },
+      }
+    }
   })
-
-void app.whenReady().then(() => {
-  // Chromium attiva l'albero di accessibilità solo quando riconosce uno screen reader.
-  // Arnia lo attiva sempre, così funziona anche con screen reader che Chromium non conosce.
-  app.setAccessibilitySupportEnabled(true)
-
-  // CSP sempre: stretta nell'app installata, con il solo server di sviluppo in sviluppo.
-  const policy = contentSecurityPolicy(devUrl)
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [policy] } })
-  })
-  // L'interfaccia non riceve mai permessi del browser: fotocamera, microfono, posizione, notifiche web, appunti.
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
-
-  // I gestori dei canali e il motore: una volta sola, prima della finestra.
-  const { engine } = registerServices()
-  openWindow()
-
-  // Su Mac l'app può restare senza finestre (per esempio durante le prove): l'icona del Dock ne riapre una.
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) openWindow()
-  })
-
-  // Alla chiusura il motore finisce ciò che sta scrivendo e chiude l'archivio.
-  let quitting = false
-  app.on('before-quit', (event) => {
-    if (quitting) return
-    event.preventDefault()
-    quitting = true
-    void engine.stop('quit').finally(() => app.quit())
-  })
-})
-
-// Chiudere l'ultima finestra chiude l'app, anche su Mac.
-app.on('window-all-closed', () => app.quit())
+}

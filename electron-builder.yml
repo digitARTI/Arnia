@@ -15,6 +15,10 @@ files:
 extraMetadata:
   main: ./out/main/index.js
 asar: true
+# L'icona dell'area di notifica e della barra dei menu (src/main/tray.ts), disegnata da build/disegna-icone.mjs.
+extraResources:
+  - from: build/tray
+    to: tray
 publish: null
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
@@ -28,6 +32,11 @@ mac:
   # Firma ad-hoc: l'app non è firmata da uno sviluppatore registrato, ma sui Mac Apple
   # i programmi devono avere almeno questa. All'apertura serve "Apri comunque" (docs/installazione.md).
   identity: '-'
+  # Avvio all'accesso (src/main/login.ts): un LaunchAgent che lancia Arnia con --background, perché da macOS 13
+  # l'app principale registrata con SMAppService non riceve argomenti.
+  extraFiles:
+    - from: build/mac/app.arnia.desktop.login.plist
+      to: Library/LaunchAgents/app.arnia.desktop.login.plist
   hardenedRuntime: false
   gatekeeperAssess: false
 dmg:
@@ -61,7 +70,10 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Arnia
   uninstallDisplayName: Arnia
+  # I dati non si cancellano da soli: build/installer.nsh chiede, con "No" come risposta predefinita, e toglie
+  # l'avvio all'accesso.
   deleteAppDataOnUninstall: false
+  include: build/installer.nsh
   license: LICENSE
   differentialPackage: false
 

@@ -15,7 +15,7 @@ import { registerFiles } from './files'
 import { ToolGate } from './gate'
 import { Grants } from './grants'
 import { createAutomationHandlers } from './handlers/automations'
-import { createRunHandlers } from './handlers/runs'
+import { createRunHandlers, engineGaveUp } from './handlers/runs'
 import { createToolHandlers } from './handlers/tools'
 import { knowledge } from './knowledge'
 import { McpHub, McpStore } from './mcp'
@@ -47,10 +47,21 @@ function senderOf(contents: WebContents): Sender {
   return sender
 }
 
-let registered: { engine: EngineHost } | null = null
+/** Ciò che serve alla vita dell'app (index.ts, pacchetto Y). */
+export interface Services {
+  engine: EngineHost
+  settings(): Settings
+  lang(): Lang
+  /** Le esecuzioni a mano in corso. Quelle delle automazioni le conta il motore. */
+  running(): number
+  /** Le impostazioni sono cambiate (anche la lingua). */
+  onSettings(listener: () => void): void
+}
+
+let registered: Services | null = null
 
 /** Registra i gestori e avvia il motore. Una volta sola: le chiamate successive non fanno nulla. */
-export function registerServices(): { engine: EngineHost } {
+export function registerServices(): Services {
   if (registered) return registered
   const userData = app.getPath('userData')
   const settingsFile = join(userData, 'settings.json')
@@ -90,6 +101,7 @@ export function registerServices(): { engine: EngineHost } {
     sendConfig()
   })
 
+  const settingsListeners: (() => void)[] = []
   ipcMain.handle('settings:get', () => settings)
   ipcMain.handle('settings:set', (_event, patch: unknown) => {
     settings = mergeSettings(settings, patch)
@@ -103,6 +115,7 @@ export function registerServices(): { engine: EngineHost } {
     store.setLang(lang)
     setMenu()
     sendConfig()
+    for (const listener of settingsListeners) listener()
     return settings
   })
 
@@ -269,7 +282,10 @@ export function registerServices(): { engine: EngineHost } {
       console.error(`[arnia] il motore si è fermato (codice ${code})`)
       runs.engineStopped()
     },
-    onGiveUp: () => console.error('[arnia] il motore si è fermato troppe volte: non si riavvia più'),
+    onGiveUp: () => {
+      console.error('[arnia] il motore si è fermato troppe volte: non si riavvia più')
+      engineGaveUp()
+    },
   })
   engineRef.current = engine
   function sendConfig() {
@@ -299,6 +315,12 @@ export function registerServices(): { engine: EngineHost } {
   })
 
   engine.start()
-  registered = { engine }
+  registered = {
+    engine,
+    settings: () => settings,
+    lang: () => lang,
+    running: () => broker.all().length,
+    onSettings: (listener) => void settingsListeners.push(listener),
+  }
   return registered
 }
