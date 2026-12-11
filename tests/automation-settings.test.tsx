@@ -70,7 +70,7 @@ describe('impostazioni delle automazioni', () => {
 
   it('dove non c’è, l’avvio all’accesso è spento e lo spiega', async () => {
     setup({ answers: { getLogin: { on: false, status: 'unavailable' } } })
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Avvia Arnia all’accesso al computer', description: /Non disponibile in questa versione/ })).toBeTruthy())
+    expect(await screen.findByRole('checkbox', { name: 'Avvia Arnia all’accesso al computer', description: /Non disponibile in questa versione/ })).toBeTruthy()
     expect((screen.getByRole('checkbox', { name: 'Avvia Arnia all’accesso al computer' }) as HTMLInputElement).disabled).toBe(true)
   })
 

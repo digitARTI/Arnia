@@ -8,6 +8,7 @@ import { translator } from '../src/renderer/src/i18n'
 import { emptyProject } from '../src/renderer/src/util'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { automation, fakeAutomations, NOW, type FakeState } from './fixtures/automazioni-finte'
+import { fuoco, perSelettore } from './fixtures/pagina'
 
 const project = () => ({
   ...emptyProject('Riepilogo'),
@@ -45,7 +46,7 @@ describe('modulo di un’automazione', () => {
   it('si apre sul nome, con il nome del progetto proposto', () => {
     setup()
     const name = screen.getByRole('textbox', { name: 'Nome' }) as HTMLInputElement
-    expect(document.activeElement).toBe(name)
+    expect(fuoco()).toBe(name)
     expect(name.value).toBe('Riepilogo')
     expect(screen.getByRole('dialog', { name: 'Nuova automazione da Riepilogo' })).toBeTruthy()
   })
@@ -54,7 +55,7 @@ describe('modulo di un’automazione', () => {
     setup()
     const save = screen.getByRole('button', { name: 'Salva e attiva' })
     expect(save.getAttribute('aria-describedby')).toBeTruthy()
-    const summary = document.getElementById(save.getAttribute('aria-describedby')!)!.textContent
+    const summary = perSelettore(`#${CSS.escape(save.getAttribute('aria-describedby')!)}`)?.textContent
     expect(summary).toContain('Riepilogo esegue Riepilogo ogni giorno alle 8:30')
     expect(summary).toContain('si mette in fila')
     expect(summary).toContain('Nessun limite di spesa.')
@@ -66,7 +67,7 @@ describe('modulo di un’automazione', () => {
     await user.clear(name)
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
     expect(name.getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement).toBe(name)
+    expect(fuoco()).toBe(name)
     expect(screen.getByRole('textbox', { name: 'Nome', description: /Nome è obbligatorio/ })).toBeTruthy()
     expect(state.calls).toEqual([])
   })
@@ -80,7 +81,7 @@ describe('modulo di un’automazione', () => {
     const day = screen.getByRole('textbox', { name: 'Al giorno' })
     await user.type(day, 'tanto')
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
-    expect(document.activeElement).toBe(day)
+    expect(fuoco()).toBe(day)
     expect(day.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -108,7 +109,7 @@ describe('modulo di un’automazione', () => {
     await waitFor(() => expect(announced.at(-1)).toMatch(/non l’hai consentita/))
     expect(done).toEqual([])
     expect(callsOf(state, 'saveOptions')).toEqual([])
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Salva e attiva' }))
+    expect(fuoco()).toBe(screen.getByRole('button', { name: 'Salva e attiva' }))
   })
 
   it('la prima automazione propone l’avvio all’accesso', async () => {

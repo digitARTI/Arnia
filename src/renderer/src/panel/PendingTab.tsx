@@ -39,7 +39,7 @@ export function PendingTab(props: {
       </h2>
       {rows !== null && rows.length > 0 && (
         <div className="table-box">
-          <table className="panel-table" aria-labelledby={props.headingId} onKeyDown={onTableKeyDown}>
+          <table className="panel-table" aria-labelledby={props.headingId}>
             <thead>
               <tr>
                 <th scope="col">{t('auto.pending.col.automation')}</th>
@@ -57,7 +57,7 @@ export function PendingTab(props: {
                   <td>{when(ctx, row.at)}</td>
                   <td>{row.source === 'engine' && row.item.expiresAt !== null ? when(ctx, row.item.expiresAt) : t('auto.pending.never')}</td>
                   <td>
-                    <button type="button" onClick={() => props.onAnswer(row)}>
+                    <button type="button" onKeyDown={onTableKeyDown} onClick={() => props.onAnswer(row)}>
                       {t('auto.pending.answer')}
                       {' '}
                       <span className="visually-hidden">{what(row)}</span>

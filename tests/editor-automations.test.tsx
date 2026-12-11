@@ -7,6 +7,7 @@ import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { fakeAutomations, type FakeState } from './fixtures/automazioni-finte'
+import { fuoco, urgente } from './fixtures/pagina'
 
 function setup(init: Partial<FakeState> = {}) {
   const { services: automations, state } = fakeAutomations(init)
@@ -35,7 +36,7 @@ function setup(init: Partial<FakeState> = {}) {
   return { state, command, user: userEvent.setup() }
 }
 
-const urgent = () => document.querySelector('[data-channel="urgent"]')?.textContent ?? ''
+const urgent = urgente
 const polite = () => screen.getAllByRole('status').at(-1)?.textContent ?? ''
 
 describe('automazioni dalla finestra del progetto', () => {
@@ -52,7 +53,7 @@ describe('automazioni dalla finestra del progetto', () => {
     const { command } = setup()
     command('newAutomation')
     expect(await screen.findByRole('dialog', { name: /^Nuova automazione da / })).toBeTruthy()
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Nome' }))
+    expect(fuoco()).toBe(screen.getByRole('textbox', { name: 'Nome' }))
   })
 
   it('"Ferma tutto" dice quante esecuzioni ha fermato, nel canale urgente', async () => {

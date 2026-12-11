@@ -61,7 +61,7 @@ export function AutomationsTab(props: {
           <p className="panel-empty">{t('auto.panel.empty')}</p>
         ) : (
           <div className="table-box">
-            <table className="panel-table" onKeyDown={onTableKeyDown}>
+            <table className="panel-table">
               <caption>{caption}</caption>
               <thead>
                 <tr>
@@ -91,24 +91,24 @@ export function AutomationsTab(props: {
                         : t('auto.panel.last.none')}
                     </td>
                     <td className="row-actions">
-                      <button type="button" className="switch" aria-pressed={item.enabled} onClick={() => props.onToggle(item)}>
+                      <button type="button" className="switch" onKeyDown={onTableKeyDown} aria-pressed={item.enabled} onClick={() => props.onToggle(item)}>
                         <span className="switch-track" aria-hidden="true" />
                         {t('auto.panel.toggle')}
                         {hidden(item.name)}
                       </button>
-                      <button type="button" onClick={() => props.onEdit(item)}>
+                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => props.onEdit(item)}>
                         {t('auto.panel.edit')}
                         {hidden(item.name)}
                       </button>
-                      <button type="button" onClick={() => props.onRunNow(item)}>
+                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => props.onRunNow(item)}>
                         {t('auto.panel.runNow')}
                         {hidden(item.name)}
                       </button>
-                      <button type="button" onClick={() => props.onHistory(item)}>
+                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => props.onHistory(item)}>
                         {t('auto.panel.historyOf')}
                         {hidden(item.name)}
                       </button>
-                      <button type="button" onClick={() => props.onDelete(item)}>
+                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => props.onDelete(item)}>
                         {t('auto.panel.delete')}
                         {hidden(item.name)}
                       </button>

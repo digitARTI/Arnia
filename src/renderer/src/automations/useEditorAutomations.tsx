@@ -1,7 +1,7 @@
 // Le automazioni viste dalla finestra del progetto (docs/tappa-3.md, 7.1): i comandi del menu Automazioni,
 // il modulo per una nuova automazione dal progetto aperto, e l'avviso quando un'approvazione aspetta.
 // Il pannello vero è un'altra finestra: qui si chiede solo al principale di aprirla.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
@@ -27,7 +27,9 @@ export function useEditorAutomations(ctx: {
   const { automations, t, announce } = ctx
   const [form, setForm] = useState<{ firstActive: boolean } | null>(null)
   const live = useRef(ctx)
-  live.current = ctx
+  useLayoutEffect(() => {
+    live.current = ctx
+  })
 
   // Un'approvazione nuova si dice una volta, con il tasto per raggiungerla; un conteggio che scende tace.
   useEffect(() => {

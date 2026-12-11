@@ -7,6 +7,7 @@ import type { PanelTarget } from '../src/renderer/src/automations/api'
 import { Panel, type PanelServices } from '../src/renderer/src/panel/Panel'
 import { DEFAULT_SETTINGS, type Settings } from '../src/shared/settings'
 import { automation, fakeAutomations, historyRow, NOW, type FakeState } from './fixtures/automazioni-finte'
+import { cortese, fuoco, urgente } from './fixtures/pagina'
 
 function setup(init: Partial<FakeState> = {}, extra: { target?: PanelTarget; settings?: Partial<Settings>; lang?: 'it' | 'en' } = {}) {
   const { services: automations, state } = fakeAutomations(init)
@@ -32,8 +33,8 @@ function setup(init: Partial<FakeState> = {}, extra: { target?: PanelTarget; set
   return { state, user, view, commands, saved }
 }
 
-const polite = () => document.querySelector('[role="status"][data-channel="polite"]')?.textContent ?? ''
-const urgent = () => document.querySelector('[data-channel="urgent"]')?.textContent ?? ''
+const polite = cortese
+const urgent = urgente
 const noViolations = async () => {
   const results = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })
   expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([])
@@ -46,7 +47,7 @@ describe('pannello Automazioni', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Automazioni' })).toBeTruthy()
     const tabs = within(screen.getByRole('tablist', { name: 'Sezioni del pannello' })).getAllByRole('tab')
     expect(tabs.map((t) => t.textContent)).toEqual(['Automazioni', 'Cronologia', 'Approvazioni'])
-    await waitFor(() => expect(document.activeElement).toBe(tabs[0]))
+    await waitFor(() => expect(fuoco()).toBe(tabs[0]))
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('tabpanel', { name: 'Automazioni' })).toBeTruthy()
   })
@@ -54,16 +55,16 @@ describe('pannello Automazioni', () => {
   it('le frecce cambiano scheda, Home ed End vanno agli estremi', async () => {
     const { user } = setup()
     const first = await screen.findByRole('tab', { name: 'Automazioni' })
-    await waitFor(() => expect(document.activeElement).toBe(first))
+    await waitFor(() => expect(fuoco()).toBe(first))
     await user.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Cronologia' }))
+    expect(fuoco()).toBe(screen.getByRole('tab', { name: 'Cronologia' }))
     expect(screen.getByRole('tabpanel', { name: 'Cronologia' })).toBeTruthy()
     await user.keyboard('{End}')
-    expect(document.activeElement?.textContent).toBe('Approvazioni')
+    expect(fuoco()?.textContent).toBe('Approvazioni')
     await user.keyboard('{ArrowRight}')
-    expect(document.activeElement?.textContent).toBe('Automazioni')
+    expect(fuoco()?.textContent).toBe('Automazioni')
     await user.keyboard('{ArrowLeft}')
-    expect(document.activeElement?.textContent).toBe('Approvazioni')
+    expect(fuoco()?.textContent).toBe('Approvazioni')
   })
 
   it('la tabella ha didascalia, intestazioni di colonna e il nome come intestazione di riga', async () => {
@@ -98,7 +99,7 @@ describe('pannello Automazioni', () => {
     expect(state.calls.find((c) => c.name === 'setEnabled')?.args).toEqual(['a1', false])
     const again = screen.getByRole('button', { name: 'Attiva Riepilogo mattino' })
     expect(again.getAttribute('aria-pressed')).toBe('false')
-    expect(document.activeElement).toBe(again)
+    expect(fuoco()).toBe(again)
   })
 
   it('le frecce su e giù passano allo stesso pulsante della riga vicina', async () => {
@@ -106,9 +107,9 @@ describe('pannello Automazioni', () => {
     const run = await screen.findByRole('button', { name: 'Esegui ora Riepilogo mattino' })
     run.focus()
     await user.keyboard('{ArrowDown}')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Esegui ora Smista fatture' }))
+    expect(fuoco()).toBe(screen.getByRole('button', { name: 'Esegui ora Smista fatture' }))
     await user.keyboard('{ArrowUp}')
-    expect(document.activeElement).toBe(run)
+    expect(fuoco()).toBe(run)
   })
 
   it('Esegui ora annuncia la partenza', async () => {
@@ -126,7 +127,7 @@ describe('pannello Automazioni', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Elimina' }))
     await waitFor(() => expect(polite()).toBe('Riepilogo mattino eliminata.'))
     expect(state.calls.some((c) => c.name === 'remove' && c.args[0] === 'a1')).toBe(true)
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Attiva Smista fatture' })))
+    await waitFor(() => expect(fuoco()).toBe(screen.getByRole('button', { name: 'Attiva Smista fatture' })))
   })
 
   it('Annulla nell’eliminazione non cambia niente e il fuoco torna sul pulsante', async () => {
@@ -136,7 +137,7 @@ describe('pannello Automazioni', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(state.calls.some((c) => c.name === 'remove')).toBe(false)
-    expect(document.activeElement).toBe(remove)
+    expect(fuoco()).toBe(remove)
   })
 
   it('senza automazioni dice che cosa fare', async () => {
@@ -159,7 +160,7 @@ describe('pannello Automazioni', () => {
     await user.click(await screen.findByRole('button', { name: 'Metti in pausa tutte' }))
     await waitFor(() => expect(polite()).toBe('Automazioni in pausa.'))
     const resume = await screen.findByRole('button', { name: 'Riprendi tutte' })
-    expect(document.activeElement).toBe(resume)
+    expect(fuoco()).toBe(resume)
     await user.click(resume)
     await waitFor(() => expect(polite()).toBe('Automazioni riprese.'))
     expect(state.calls.filter((c) => c.name === 'pause').map((c) => c.args[0])).toEqual([true, false])
@@ -249,7 +250,7 @@ describe('cronologia', () => {
     const details = await screen.findAllByRole('button', { name: /^Dettagli/ })
     await user.click(details[0])
     const title = await screen.findByRole('heading', { level: 2, name: /^Riepilogo mattino, / })
-    await waitFor(() => expect(document.activeElement).toBe(title))
+    await waitFor(() => expect(fuoco()).toBe(title))
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.getByText('Riuscita')).toBeTruthy()
     expect(screen.getByText('quando: oggi alle 8:30')).toBeTruthy()
@@ -258,7 +259,7 @@ describe('cronologia', () => {
     await waitFor(() => expect(polite()).toBe('Esecuzione ripartita con gli stessi dati. La trovi in cima alla cronologia.'))
     expect(state.calls.some((c) => c.name === 'rerun' && c.args[0] === 'r1')).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Torna alla cronologia' }))
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Dettagli/))
+    await waitFor(() => expect(fuoco()?.textContent).toMatch(/^Dettagli/))
   })
 
   it('un’esecuzione che non si legge più lo dice', async () => {
@@ -316,7 +317,7 @@ describe('coda delle approvazioni', () => {
     expect(await screen.findByRole('tab', { name: 'Approvazioni (2)' })).toBeTruthy()
     const table = await screen.findByRole('table', { name: '2 approvazioni in attesa' })
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Automazione', 'Che cosa chiede', 'Da quando', 'Scade', 'Rispondi'])
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Rispondi/))
+    await waitFor(() => expect(fuoco()?.textContent).toMatch(/^Rispondi/))
     expect(within(table).getByRole('rowheader', { name: 'Approvare il testo di controllo' })).toBeTruthy()
     expect(within(table).getByRole('rowheader', { name: 'Scrivere il file riepilogo.md' })).toBeTruthy()
   })
@@ -340,7 +341,7 @@ describe('coda delle approvazioni', () => {
     await user.click(await screen.findByRole('button', { name: /^Rispondi.*riepilogo\.md/ }))
     await waitFor(() => expect(state.calls.some((c) => c.name === 'askConfirm' && c.args[0] === 'c1')).toBe(true))
     await waitFor(() => expect(polite()).toBe('Consentito. Nessuna approvazione in attesa.'))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Nessuna approvazione in attesa' })))
+    await waitFor(() => expect(fuoco()).toBe(screen.getByRole('heading', { level: 2, name: 'Nessuna approvazione in attesa' })))
   })
 
   it('un effetto dall’esito sconosciuto offre Rifalla, Considerala fatta e Ferma; dopo, il fuoco va alla voce seguente', async () => {
@@ -351,7 +352,7 @@ describe('coda delle approvazioni', () => {
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Rifalla', 'Considerala fatta', 'Ferma l’esecuzione'])
     await user.click(within(dialog).getByRole('button', { name: 'Considerala fatta' }))
     await waitFor(() => expect(state.calls.find((c) => c.name === 'answerPending')?.args).toEqual(['p2', 'done']))
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Rispondi.*controllo/))
+    await waitFor(() => expect(fuoco()?.textContent).toMatch(/^Rispondi.*controllo/))
   })
 
   it('una domanda all’Ingresso si risponde con il campo di testo', async () => {

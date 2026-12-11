@@ -2,7 +2,7 @@
 // con un titolo di primo livello e tre schede. Stesso codice dell'interfaccia: main.tsx sceglie la vista.
 // Accessibilità: schede con il comportamento nativo (frecce, Inizio, Fine), tabelle vere, fuoco prevedibile,
 // un solo annunciatore con due canali, F6 tra schede, comandi e contenuto.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { COMMANDS, matchesCommand, menuHandles, shortcutText, type CommandId } from '../../../shared/commands'
 import type { Lang } from '../../../shared/modules'
 import { loadProject, type Project } from '../../../shared/project'
@@ -103,7 +103,13 @@ export function Panel(props: {
         : null,
   )
   /** Dove mettere il fuoco dopo il prossimo aggiornamento: un selettore, oppure la prima voce della coda. */
-  const [focusAfter, setFocusAfter] = useState<string | null>(() => (props.target?.view === 'pending' ? 'first-answer' : null))
+  // Un riferimento e un contatore: cambiare il fuoco chiede un nuovo disegno, ma non è uno stato da mostrare.
+  const focusAfter = useRef<string | null>(props.target?.view === 'pending' ? 'first-answer' : null)
+  const [focusTick, bumpFocus] = useReducer((n: number) => n + 1, 0)
+  const setFocusAfter = useCallback((selector: string | null) => {
+    focusAfter.current = selector
+    bumpFocus()
+  }, [])
   const errorsSaid = useRef(new Set<string>())
   const headingId = useId()
   const tabsId = useId()
@@ -141,8 +147,9 @@ export function Panel(props: {
       for (const item of first.items) if (item.state === 'error') errorsSaid.current.add(item.id)
       setList(first)
     })
-    void reloadQueue()
-  }, [automations, reloadQueue])
+    void automations?.listPending().then(setPending)
+    void automations?.listConfirms().then(setConfirms)
+  }, [automations])
 
   useEffect(() => automations?.onChanged(() => void reloadList()), [automations, reloadList])
   useEffect(() => automations?.onPendingCount(() => void reloadQueue()), [automations, reloadQueue])
@@ -152,26 +159,27 @@ export function Panel(props: {
   // Il fuoco all'apertura: sulla scheda scelta, o sulla prima voce della coda quando si apre dalle approvazioni.
   const tabRefs = useRef<Partial<Record<PanelTab, HTMLButtonElement | null>>>({})
   useEffect(() => {
-    if (focusAfter === 'first-answer') return
+    if (focusAfter.current === 'first-answer') return
     tabRefs.current[tab]?.focus()
     // Solo all'apertura.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => {
-    if (!focusAfter || dialog) return
-    if (focusAfter === 'first-answer') {
+    const wanted = focusAfter.current
+    if (!wanted || dialog) return
+    if (wanted === 'first-answer') {
       if (rows === null) return
       const first = document.querySelector<HTMLElement>('[data-region="content"] tbody button')
       ;(first ?? document.getElementById(headingId) ?? tabRefs.current.pending)?.focus()
-      setFocusAfter(null)
+      focusAfter.current = null
       return
     }
-    const target = document.querySelector<HTMLElement>(focusAfter)
+    const target = document.querySelector<HTMLElement>(wanted)
     if (target) {
       target.focus()
-      setFocusAfter(null)
+      focusAfter.current = null
     }
-  }, [focusAfter, rows, list, dialog, headingId])
+  }, [focusTick, rows, list, dialog, headingId])
 
   const go = (next: PanelTab, focus = true) => {
     setTab(next)
@@ -312,7 +320,9 @@ export function Panel(props: {
     prevZone: () => moveRegion(-1),
   }
   const live = useRef({ actions, busy: false, overrides: settings.shortcuts })
-  live.current = { actions, busy: dialog !== null, overrides: settings.shortcuts }
+  useLayoutEffect(() => {
+    live.current = { actions, busy: dialog !== null, overrides: settings.shortcuts }
+  })
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -523,7 +533,7 @@ export function Panel(props: {
               onDelete={(item) => setDialog({ kind: 'delete', item })}
             />
           )}
-          {tab === 'history' && <HistoryTab ctx={ctx} items={list?.items ?? []} focus={historyFocus} />}
+          {tab === 'history' && <HistoryTab key={historyFocus?.seq ?? 0} ctx={ctx} items={list?.items ?? []} focus={historyFocus} />}
           {tab === 'pending' && <PendingTab ctx={ctx} items={list?.items ?? []} rows={rows} headingId={headingId} onAnswer={(row) => void answer(row)} />}
         </div>
         <p className="hint panel-keys">

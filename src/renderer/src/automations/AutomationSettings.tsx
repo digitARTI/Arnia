@@ -118,11 +118,12 @@ export function AutomationSettings(props: {
       <button
         type="button"
         aria-describedby={`${id}-cleanup-help`}
-        onClick={async () => {
-          const result = await automations.cleanup()
-          announce(t(result.ok ? 'auto.settings.cleanup.done' : 'auto.settings.cleanup.cancelled'))
-          if (result.ok) setLogin(await automations.getLogin())
-        }}
+        onClick={() =>
+          void automations.cleanup().then(async (result) => {
+            announce(t(result.ok ? 'auto.settings.cleanup.done' : 'auto.settings.cleanup.cancelled'))
+            if (result.ok) setLogin(await automations.getLogin())
+          })
+        }
       >
         {t('auto.settings.cleanup')}
       </button>

@@ -82,14 +82,12 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
     void load(filters)
   }, [filters, load])
 
-  // Una richiesta da fuori (dalla tabella delle automazioni, dall'icona, da una notifica).
+  // Una richiesta da fuori (dalla tabella delle automazioni, dall'icona, da una notifica): il pannello ridisegna
+  // la scheda da capo (key), il filtro parte già giusto, e qui si apre l'esecuzione chiesta.
   useEffect(() => {
-    if (!props.focus) return
-    const wanted = props.focus.automationId ?? ''
-    setFilters((f) => (f.automation === wanted ? f : { ...f, automation: wanted }))
-    if (props.focus.runId) void openRun(props.focus.runId, null)
+    if (props.focus?.runId) void openRun(props.focus.runId, null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.focus?.seq])
+  }, [])
 
   // La ricerca nel nome aspetta che la persona smetta di scrivere.
   useEffect(() => {
@@ -182,7 +180,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
         </dl>
         <h3>{t('auto.detail.log')}</h3>
         {replayed.result && (
-          <p className="result" tabIndex={0}>
+          <p className="result">
             {replayed.result}
           </p>
         )}
@@ -206,23 +204,22 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
         <div className="dialog-actions">
           <button
             type="button"
-            onClick={async () => {
-              const result = await automations.rerun(row.id)
-              announce(result.ok ? t('auto.detail.rerunStarted') : t('auto.detail.rerunFailed', { why: whyText(result.code, t) }))
-            }}
+            onClick={() =>
+              void automations.rerun(row.id).then((result) =>
+                announce(result.ok ? t('auto.detail.rerunStarted') : t('auto.detail.rerunFailed', { why: whyText(result.code, t) })),
+              )
+            }
           >
             {t('auto.detail.rerun')}
           </button>
           <button
             type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(logText)
-                announce(t('auto.detail.copied'))
-              } catch {
-                announce(t('auto.detail.copyFailed'))
-              }
-            }}
+            onClick={() =>
+              void navigator.clipboard.writeText(logText).then(
+                () => announce(t('auto.detail.copied')),
+                () => announce(t('auto.detail.copyFailed')),
+              )
+            }
           >
             {t('auto.detail.copy')}
           </button>
@@ -293,7 +290,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
           <p className="panel-empty">{t('auto.history.empty')}</p>
         ) : (
           <div className="table-box">
-            <table className="panel-table" onKeyDown={onTableKeyDown}>
+            <table className="panel-table">
               <caption>{t('auto.history.caption')}</caption>
               <thead>
                 <tr>
@@ -316,7 +313,7 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
                     <td>{durationText(row, t)}</td>
                     <td>{costText(row.cost_usd, lang, t)}</td>
                     <td>
-                      <button type="button" onClick={() => void openRun(row.id, row)}>
+                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => void openRun(row.id, row)}>
                         {t('auto.history.details')}
                         <span className="visually-hidden">
                           {' '}

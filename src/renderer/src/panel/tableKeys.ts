@@ -3,7 +3,7 @@
 // delle tabelle; qui non si cambia nulla di quello che leggono (niente griglia ARIA).
 import type { KeyboardEvent } from 'react'
 
-export function onTableKeyDown(event: KeyboardEvent<HTMLTableElement>): void {
+export function onTableKeyDown(event: KeyboardEvent<HTMLElement>): void {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const target = event.target
