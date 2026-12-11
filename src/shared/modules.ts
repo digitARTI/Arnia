@@ -268,6 +268,26 @@ const model: ModuleDefinition = {
       advanced: true,
     },
     {
+      id: 'backupPriceIn',
+      label: { it: 'Prezzo della riserva per il testo inviato, in dollari per milione di token', en: 'Backup price of the text sent, in dollars per million tokens' },
+      help: {
+        it: 'Lo trovi nel listino del servizio di riserva e serve a calcolare la spesa quando si passa alla riserva. Se lo lasci vuoto, una riserva in rete non parte quando c’è un limite di spesa. Per una riserva sul computer non serve, perché non costa nulla.',
+        en: 'You find it in the backup service’s price list, and it is used to work out the cost after switching to the backup. If you leave it empty, a backup online does not start when there is a spending limit. A backup on this computer does not need it, because it costs nothing.',
+      },
+      kind: 'number',
+      advanced: true,
+    },
+    {
+      id: 'backupPriceOut',
+      label: { it: 'Prezzo della riserva per il testo ricevuto, in dollari per milione di token', en: 'Backup price of the text received, in dollars per million tokens' },
+      help: {
+        it: 'Di solito è più alto del prezzo del testo inviato. Lo trovi nello stesso listino della riserva.',
+        en: 'It is usually higher than the price of the text sent. You find it in the same price list as the backup.',
+      },
+      kind: 'number',
+      advanced: true,
+    },
+    {
       id: 'backupOnCap',
       label: { it: 'Usa la riserva anche quando il limite di spesa è raggiunto', en: 'Use the backup also when the spending limit is reached' },
       help: {
@@ -301,7 +321,7 @@ const model: ModuleDefinition = {
 
 const modelFields = (model: ModuleDefinition): FieldDef[] => model.fields.filter((f) => ['profile', 'model'].includes(f.id))
 const advancedModelFields = (model: ModuleDefinition): FieldDef[] =>
-  model.fields.filter((f) => ['temperature', 'instructionsAs', 'priceIn', 'priceOut', 'backupProfile', 'backupModel', 'backupOnCap'].includes(f.id))
+  model.fields.filter((f) => ['temperature', 'instructionsAs', 'priceIn', 'priceOut', 'backupProfile', 'backupModel', 'backupPriceIn', 'backupPriceOut', 'backupOnCap'].includes(f.id))
 
 const TOOL_WORDS: Record<string, Localized> = {
   readFiles: { it: 'legge file', en: 'reads files' },
@@ -1020,6 +1040,24 @@ export function backupOf(config: Record<string, unknown>): { profile: string; mo
   const model = typeof config.backupModel === 'string' ? config.backupModel : ''
   return profile && model ? { profile, model, onCap: config.backupOnCap === true } : null
 }
+
+/** Un prezzo scritto nel modulo, in dollari per milione di token: un numero finito e non negativo, altrimenti nessuno. */
+export function priceOf(config: Record<string, unknown>, key: string): number | undefined {
+  const value = config[key]
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+/**
+ * I prezzi del servizio che un Modello o un Agente usa: quelli del principale, oppure quelli della riserva
+ * (`backupPriceIn`, `backupPriceOut`). Senza nessuno dei due la spesa di quel servizio non si conosce.
+ */
+export function pricesOf(config: Record<string, unknown>, backup = false): { priceIn?: number; priceOut?: number } {
+  const [inKey, outKey] = backup ? ['backupPriceIn', 'backupPriceOut'] : ['priceIn', 'priceOut']
+  return { priceIn: priceOf(config, inKey), priceOut: priceOf(config, outKey) }
+}
+
+/** Vero se almeno uno dei due prezzi è scritto: la spesa si può contare. */
+export const priced = (prices: { priceIn?: number; priceOut?: number }): boolean => prices.priceIn !== undefined || prices.priceOut !== undefined
 
 /** Che cosa fare se il modulo non riesce, come scritto nella sua configurazione. */
 export function errorPolicy(config: Record<string, unknown>): { retries: number; fallback: boolean } {

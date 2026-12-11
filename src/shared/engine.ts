@@ -1,6 +1,6 @@
 // Motore di esecuzione: percorre i moduli nell'ordine del flusso e passa i dati
 // lungo i collegamenti. Non sa nulla di interfaccia né di rete: chiede tutto all'ospite.
-import { backupOf, conditionHolds, embedded, errorPolicy, FALLIBLE, itemsOf, routeOf, SEPARATORS } from './modules'
+import { backupOf, conditionHolds, embedded, errorPolicy, FALLIBLE, itemsOf, pricesOf, routeOf, SEPARATORS } from './modules'
 import { fieldNames, fieldPort, fill, parseStructured, pick, slotOf } from './variables'
 import type { KnowledgeRequest, KnowledgeResult, KnowledgeSummary } from './knowledge'
 import type { ChatMessage, ChatResult, ToolSpec } from './openai'
@@ -398,10 +398,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   /** Interroga un modello per conto di un modulo e ne conta token e spesa. */
   const ask = async (module: ProjectModule, asked: ModelCall): Promise<ChatResult> => {
     const call = { ...asked, ...serviceOf(module) }
-    // Il prezzo scritto nel modulo vale per il servizio principale; della riserva non si conosce.
-    const price = (key: string) =>
-      !onBackup.has(module.id) && typeof module.config[key] === 'number' && (module.config[key] as number) >= 0 ? (module.config[key] as number) : undefined
-    const [priceIn, priceOut] = [price('priceIn'), price('priceOut')]
+    // I prezzi scritti nel modulo: quelli del principale, oppure quelli della riserva quando il modulo vi è passato.
+    const { priceIn, priceOut } = pricesOf(module.config, onBackup.has(module.id))
     const free = host.local?.(call.profile) === true
     // Con un limite di spesa, un servizio in rete senza prezzo non si interroga: la sua spesa non si potrebbe contare.
     if (capped && !free && priceIn === undefined && priceOut === undefined) {

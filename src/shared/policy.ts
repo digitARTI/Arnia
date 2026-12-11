@@ -1,6 +1,6 @@
 // Le regole dei permessi, in un posto solo. Le usano il processo principale, che le applica,
 // e l'interfaccia, che le mostra: così il riepilogo "Che cosa può fare" dice ciò che succede davvero.
-import { builtinModules, embedded, type Registry } from './modules'
+import { builtinModules, embedded, priced, pricesOf, type Registry } from './modules'
 import { loadProject, type Project, type ProjectModule } from './project'
 import { toolDef, usesFolder } from './tools'
 
@@ -233,8 +233,7 @@ export function unpricedModels(project: Project, isLocal: (profile: string) => b
   const found: string[] = []
   for (const m of project.modules) {
     const c = record(m.config)
-    const priced = (typeof c.priceIn === 'number' && c.priceIn >= 0) || (typeof c.priceOut === 'number' && c.priceOut >= 0)
-    if (limited && (m.type === 'model' || m.type === 'agent') && !priced && !isLocal(typeof c.profile === 'string' ? c.profile : '')) {
+    if (limited && (m.type === 'model' || m.type === 'agent') && !priced(pricesOf(c)) && !isLocal(typeof c.profile === 'string' ? c.profile : '')) {
       found.push([...trail, m.name].join(' › '))
     }
     if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
@@ -246,8 +245,8 @@ export function unpricedModels(project: Project, isLocal: (profile: string) => b
 }
 
 /**
- * I moduli (con il percorso nei progetti inclusi) la cui riserva è un servizio in rete, in un progetto con un limite
- * di spesa: della riserva non si conosce il prezzo, quindi con il limite il motore non la interroga mai (3.13).
+ * I moduli (con il percorso nei progetti inclusi) la cui riserva è un servizio in rete senza prezzo, in un progetto
+ * con un limite di spesa: la sua spesa non si potrebbe contare, quindi con il limite il motore non la interroga mai (3.13).
  */
 export function unpricedBackups(project: Project, isLocal: (profile: string) => boolean, capped = false, trail: string[] = []): string[] {
   const limited = capped || project.permissions.maxCostUsd !== null
@@ -255,7 +254,7 @@ export function unpricedBackups(project: Project, isLocal: (profile: string) => 
   for (const m of project.modules) {
     const c = record(m.config)
     const backup = typeof c.backupProfile === 'string' ? c.backupProfile : ''
-    if (limited && (m.type === 'model' || m.type === 'agent') && backup && !isLocal(backup)) found.push([...trail, m.name].join(' › '))
+    if (limited && (m.type === 'model' || m.type === 'agent') && backup && !isLocal(backup) && !priced(pricesOf(c, true))) found.push([...trail, m.name].join(' › '))
     if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
       const inner = embedded(c)
       if (inner) found.push(...unpricedBackups(inner, isLocal, limited, [...trail, m.name]))
