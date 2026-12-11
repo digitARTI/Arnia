@@ -41,7 +41,7 @@ export const email = {
     'auto.email.error.not-found': 'Questo account non c’è più. Aggiungilo di nuovo.',
     'auto.email.error.microsoft':
       'Gli account Outlook, Hotmail, Live e Microsoft 365 non accettano più le password per le app: Microsoft chiede di accedere con il suo sistema, che Arnia avrà più avanti. Per ora usa un account Gmail, iCloud o di un altro fornitore.',
-    'auto.email.error.auth': 'Il server ha rifiutato l’indirizzo o la password. Controlla di aver usato una password per le app e non quella normale dell’account.',
+    'auto.email.error.auth': 'Il server ha rifiutato l’indirizzo o la password. Controlla di aver usato una password per le app e non quella normale dell’account. Se la posta del tuo lavoro o della tua scuola è gestita da Microsoft 365, anche con un indirizzo che non dice Microsoft, il motivo è questo: Microsoft non accetta le password per le app.',
     'auto.email.error.tls': 'Il server non offre un collegamento protetto, oppure il suo certificato non è valido. Arnia non si collega.',
     'auto.email.error.network': 'Il server non risponde. Controlla la connessione a internet e il nome del server.',
     'auto.email.error.folder': 'La cartella non c’è sul server.',
@@ -118,7 +118,7 @@ export const email = {
     'auto.email.error.not-found': 'This account is gone. Add it again.',
     'auto.email.error.microsoft':
       'Outlook, Hotmail, Live and Microsoft 365 accounts no longer accept app passwords: Microsoft requires signing in with its own system, which Arnia will support later. For now use a Gmail, iCloud or other provider’s account.',
-    'auto.email.error.auth': 'The server rejected the address or the password. Check that you used an app password and not the account’s normal one.',
+    'auto.email.error.auth': 'The server rejected the address or the password. Check that you used an app password and not the account’s normal one. If your work or school mail is run by Microsoft 365, even with an address that does not say Microsoft, this is why: Microsoft does not accept app passwords.',
     'auto.email.error.tls': 'The server does not offer a protected connection, or its certificate is not valid. Arnia does not connect.',
     'auto.email.error.network': 'The server does not answer. Check the internet connection and the server name.',
     'auto.email.error.folder': 'The folder is not on the server.',

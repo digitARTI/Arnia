@@ -96,7 +96,7 @@ describe('campi dell’innesco email', () => {
     const { api } = fakeMail([GMAIL], { test: { ok: false, code: 'auth' } })
     render(<Harness mail={api} seen={[]} />)
     await user.click(await screen.findByRole('button', { name: 'Prova il collegamento' }))
-    expect(status()).toBe('Il server ha rifiutato l’indirizzo o la password. Controlla di aver usato una password per le app e non quella normale dell’account.')
+    expect(status()).toBe('Il server ha rifiutato l’indirizzo o la password. Controlla di aver usato una password per le app e non quella normale dell’account. Se la posta del tuo lavoro o della tua scuola è gestita da Microsoft 365, anche con un indirizzo che non dice Microsoft, il motivo è questo: Microsoft non accetta le password per le app.')
     await noViolations()
   })
 

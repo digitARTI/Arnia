@@ -684,3 +684,25 @@ Le domande aperte di questo documento sono chiuse così. Dove una decisione camb
 5. **Esecuzioni a mano interrotte da un arresto.** Propongo che non riprendano da sole: compaiono come "Interrotta" e la persona sceglie "Riprendi", che non ripete effetti. Le automazioni invece riprendono da sole. D'accordo?
 6. **Valori predefiniti** da confermare: cronologia per 30 giorni con tetto a 500 MB; domande senza risposta per 72 ore, poi l'esecuzione si ferma; 2 esecuzioni automatiche insieme; 100 esecuzioni al giorno per automazione; porta 47321; notifiche solo per errori e approvazioni; avvio all'accesso spento; "continua a lavorare a finestra chiusa" acceso. E: la disinstallazione su Windows deve offrire di cancellare anche archivio e impostazioni, o li lascia sempre (come oggi)?
 7. **Ferma tutto ferma anche le esecuzioni a mano?** Propongo di sì, perché è un arresto d'emergenza; in alternativa solo le automazioni, con "Ferma" (Mod+.) per quella a mano.
+
+## 12. Decisioni dell'autore (11 dicembre 2026)
+
+Le scelte fatte dai pacchetti durante il lavoro, elencate nei loro resoconti, sono chiuse così. Due cambiano il comportamento (7 e 11); le altre confermano quello che c'è.
+
+1. **"Esegui ora" passa sopra la pausa e sopra un'automazione spenta.** È una richiesta esplicita della persona. Confermato.
+2. **Corpo del webhook al massimo di 256 kB** (oltre: 413). Confermato.
+3. **Chiave del webhook rileggibile**, custodita cifrata nel principale; al motore va solo l'impronta. Confermato.
+4. **A automazioni in pausa il webhook risponde 404**, non 503: non rivela che lì c'è qualcosa. Confermato.
+5. **Il webhook ascolta solo su `127.0.0.1`**, non su `::1`. Confermato.
+6. **Cartella: 2 secondi di stabilità**; dopo 10 minuti di cambi una riga nel registro e si continua ad aspettare. Confermato.
+7. **Il servizio di riserva ha i suoi campi di prezzo, facoltativi.** Con il prezzo, la sua spesa conta per il limite del progetto e per i limiti del giorno e del mese delle automazioni. Senza prezzo, una riserva in rete si comporta come ogni chiamata senza prezzo: con un limite non parte. La riserva sul computer resta gratuita. **Cambiato.**
+8. **Microsoft 365 con un dominio proprio si riconosce solo dal server.** Confermato, con una frase in più nel messaggio "password rifiutata" che spiega il caso.
+9. **Il tetto di 256 esecuzioni aperte nel cancello vale anche per quelle a mano.** È solo una rete di sicurezza. Confermato.
+10. **Coda delle conferme e pre-consensi solo in memoria**: dopo una chiusura la domanda si rifà. Confermato.
+11. **Dopo "Ferma", "Riprendi" usa il giornale degli effetti come dopo un arresto**, se il progetto non è cambiato: le azioni fatte non si rifanno, un'azione rimasta a metà diventa "sconosciuta" e la decide la persona. Dopo un errore, "Riprendi" rifà il modulo come prima, perché serve a ritentare. **Cambiato.**
+12. **Le richieste del motore al principale per uno strumento non hanno tempo massimo**; si fermano con Ferma o con l'arresto del motore. Confermato.
+13. **La spesa si registra solo per le chiamate riuscite.** Confermato.
+14. **Sul Mac, con l'avvio all'accesso, gli `activate` dei primi 3 secondi si ignorano.** Confermato.
+15. **Lo stato come voce del menu dell'icona**: si decide dopo il copione manuale. Se il suggerimento dell'icona si sente bene con tutti gli screen reader, non serve.
+16. **Lo Smistamento guarda la cartella senza sottocartelle.** Confermato.
+17. **Una cartella con più di 20.000 file non si recupera tutta all'avvio**; gli eventi dei file nuovi funzionano lo stesso. Confermato.
