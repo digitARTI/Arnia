@@ -208,7 +208,8 @@ export class Engine {
         this.shutdown()
         return this.reply(message.id, { ok: true })
       case 'system':
-        // Pacchetti O e Y: sospensione, cambio di fuso.
+        // Y inoltra il risveglio di powerMonitor (e lo sblocco dello schermo): l'orario controlla subito (O).
+        if (message.event === 'resume' || message.event === 'timezone') this.automations?.wake()
         return
       default:
         // Richieste di pacchetti successivi: si risponde che non ci sono ancora.

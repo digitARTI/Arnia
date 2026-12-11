@@ -5,10 +5,12 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { loadProject } from '../shared/project'
+import { describe, describeInstant, parseRule } from '../shared/schedule'
 import { canStart, globalLimit, onArrival } from './concurrency'
 import { capReached, firstNotice, startOfDay } from './spend'
 import type { AutomationRow, RunRow, Store } from './store'
 import { TRIGGER_FACTORIES } from './triggers'
+import { createScheduleTrigger, type ScheduleNote, type ScheduleTrigger } from './triggers/schedule'
 import type { AutomationDef, Clock, Trigger, TriggerKind, TriggerPayload } from './triggers/types'
 
 export { TRIGGER_FACTORIES } from './triggers'
@@ -59,7 +61,12 @@ export interface AutomationItem {
   enabled: boolean
   state: 'ok' | 'error'
   stateDetail: string | null
+  /** La prossima esecuzione (ms UTC) per l'orario, se l'innesco gira; altrimenti quella salvata o null. */
   nextDue: number | null
+  /** La prossima esecuzione in parole, nell'ora locale ("oggi alle 8:30"); null se non c'è. */
+  nextDueText: string | null
+  /** L'innesco in parole per la tabella: per l'orario la regola ("Ogni giorno alle 8:30"), per gli altri null. */
+  triggerText: string | null
   lastFired: number | null
   running: number
   queued: number
@@ -75,6 +82,8 @@ export interface AutomationsDeps {
   lang: () => 'it' | 'en'
   /** Il limite globale dalle impostazioni ("Esecuzioni automatiche insieme al massimo"). */
   settings: () => Record<string, unknown>
+  /** Il fuso del sistema: per l'orario e le sue frasi. Se manca, quello del processo. */
+  timeZone?: () => string
   /** Fa partire davvero un'esecuzione (passi 7-10 della ripresa se `recovered`). */
   launch(run: RunRow, recovered: boolean): void
   /** Ferma un'esecuzione in corso. */
@@ -224,12 +233,78 @@ export class Automations {
         enabled: row.enabled === 1,
         state: row.state,
         stateDetail: row.state_detail,
-        nextDue: row.next_due,
+        ...this.dueOf(row.id, row.trigger_kind, row.trigger_json, row.next_due),
         lastFired: row.last_fired,
         running: [...this.running.values()].filter((owner) => owner === row.id).length,
         queued: this.store.runsWith(row.id, ['queued']).length,
       }
     })
+  }
+
+  /** Per la tabella: la prossima esecuzione e l'innesco in parole (O, docs/tappa-3-O.md, punto 5). */
+  private dueOf(automationId: string, kind: TriggerKind, json: string, saved: number | null): Pick<AutomationItem, 'nextDue' | 'nextDueText' | 'triggerText'> {
+    const lang = this.deps.lang()
+    const trigger = this.triggers.get(automationId) as Partial<ScheduleTrigger> | undefined
+    const nextDue = trigger?.nextDue?.() ?? saved
+    if (kind !== 'schedule') return { nextDue, nextDueText: null, triggerText: null }
+    const rule = parseRule(JSON.parse(json) as unknown)
+    return {
+      nextDue,
+      nextDueText: nextDue === null ? null : describeInstant(nextDue, this.zone(), lang, this.now()),
+      triggerText: rule ? describe(rule, lang) : null,
+    }
+  }
+
+  private zone(): string {
+    return this.deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  }
+
+  /** Crea l'innesco di un tipo. L'orario riceve la lingua, il fuso e il modo di scrivere le sue note. */
+  private makeTrigger(kind: TriggerKind): Trigger | null {
+    if (kind === 'schedule') {
+      return createScheduleTrigger({ timeZone: () => this.zone(), lang: () => this.deps.lang(), note: (automation, note) => this.note(automation, note) })
+    }
+    const make = TRIGGER_FACTORIES[kind]
+    return make ? make() : null
+  }
+
+  /**
+   * Una nota dell'orario. Un salto diventa una riga `skipped` della cronologia, con la prima occorrenza persa, quante
+   * erano e il testo pronto; la chiave evita una seconda riga se il motore si ferma prima di salvare lo stato.
+   * Un cambio di fuso va nel registro del motore.
+   */
+  private note(automation: AutomationDef, note: ScheduleNote): void {
+    if (note.kind === 'zone') return this.deps.log('info', `${automation.name}: ${note.text}`)
+    const row = this.store.automationOf(automation.id)
+    if (!row) return
+    const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
+    const inserted = this.store.insertAutomationRun({
+      id: randomUUID(),
+      automationId: automation.id,
+      snapshotHash: row.snapshot_hash,
+      projectName: typeof project?.name === 'string' ? project.name : '',
+      trigger: { fields: {}, untrusted: false, due: note.due, count: note.count, text: note.text },
+      dedupKey: `skipped:${note.due}`,
+      status: 'skipped',
+      detail: 'missed',
+      at: this.now(),
+    })
+    if (inserted) this.deps.changed()
+  }
+
+  /** Il computer si è svegliato (o il fuso è cambiato): gli inneschi a orario controllano subito. */
+  wake(): void {
+    for (const trigger of this.triggers.values()) (trigger as Partial<ScheduleTrigger>).wake?.()
+  }
+
+  /** La scadenza più vicina tra gli inneschi a orario accesi, oppure null. */
+  nearestDue(): number | null {
+    let nearest: number | null = null
+    for (const trigger of this.triggers.values()) {
+      const due = (trigger as Partial<ScheduleTrigger>).nextDue?.() ?? null
+      if (due !== null && (nearest === null || due < nearest)) nearest = due
+    }
+    return nearest
   }
 
   // Inneschi.
@@ -247,9 +322,8 @@ export class Automations {
   private startTrigger(automationId: string): void {
     const row = this.store.automationOf(automationId)
     if (!row || row.enabled !== 1 || row.state !== 'ok' || this.paused() || this.triggers.has(automationId)) return
-    const make = TRIGGER_FACTORIES[row.trigger_kind]
-    if (!make) return
-    const trigger = make()
+    const trigger = this.makeTrigger(row.trigger_kind)
+    if (!trigger) return
     this.triggers.set(automationId, trigger)
     const automation = defOf(row)
     trigger
