@@ -2,12 +2,13 @@
 // Il processo del motore, vero, avviato con child_process.fork in Node (docs/tappa-3.md, 9.2):
 // un finto processo principale risponde a secret.get, tool.run e mcp.tools; il modello è il finto di e2e.
 import { fork, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'vite'
-import { avviaFintoModello, RISPOSTA, type FintoModello } from '../e2e/support/finto-modello'
+import { avviaFintoModello, FILE_SCRITTO, RISPOSTA, type FintoModello } from '../e2e/support/finto-modello'
 import { PROTOCOL_VERSION } from '../src/shared/protocol'
+import { agentProject } from './fixtures/motore-r'
 
 const v = PROTOCOL_VERSION
 const root = resolve(__dirname, '..')
@@ -41,6 +42,8 @@ class FakeMain {
   private waiting = new Map<number, (body: unknown) => void>()
   private listeners: ((m: Message) => void)[] = []
   tools: Record<string, unknown>[] = []
+  /** Che cosa fare di uno strumento: se manca, risponde "fatto". */
+  onTool: ((m: Message) => void) | null = null
 
   constructor(userData: string) {
     this.child = fork(bundle, [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
@@ -51,8 +54,10 @@ class FakeMain {
       else if (m.type === 'secret.get') this.reply(m, { ok: true, value: '' })
       else if (m.type === 'tool.run') {
         this.tools.push(m.request as Record<string, unknown>)
-        this.reply(m, { ok: true, text: 'fatto' })
+        if (this.onTool) this.onTool(m)
+        else this.reply(m, { ok: true, text: 'fatto' })
       } else if (m.type === 'mcp.tools') this.reply(m, { ok: true, tools: [] })
+      else if (m.type === 'gate.begin') this.reply(m, { ok: true })
       for (const listener of this.listeners) listener(m)
     })
     void userData
@@ -199,6 +204,89 @@ describe('il processo del motore', () => {
       await main.until((m) => m.type === 'run.ask')
       main.send({ type: 'run.stop', runId: 'r1' })
       expect(await main.until((m) => m.type === 'run.ended')).toMatchObject({ outcome: 'stopped' })
+    } finally {
+      await main.kill()
+    }
+  }, 30_000)
+})
+
+// Pacchetto R (docs/tappa-3.md, 9.2): arresti veri del processo, poi la ripresa delle automazioni.
+describe('il processo del motore, ripresa delle automazioni', () => {
+  /** Il finto principale che scrive davvero il file e conta le scritture. */
+  const writing = (main: FakeMain, folder: string, written: string[]) => (m: Message) => {
+    const args = (m.request as { args: { path: string; content: string } }).args
+    writeFileSync(join(folder, args.path), args.content)
+    written.push(args.path)
+    main.reply(m, { ok: true, text: `Written ${args.path}` })
+  }
+
+  const save = async (main: FakeMain, project: Record<string, unknown>) =>
+    ((await main.request({ type: 'automation.save', definition: { name: 'Note', trigger: { kind: 'webhook', config: {} }, enabled: true }, snapshot: project, ledger: 'firma' })) as { id: string }).id
+
+  const answerFirst = async (main: FakeMain, kind: string, answer: unknown) => {
+    // Le domande di un'automazione vanno in coda: si aspetta che compaia quella di quel tipo.
+    for (let tries = 0; tries < 500; tries++) {
+      const list = (await main.request({ type: 'pending.list' })) as { items: { id: string; kind: string }[] }
+      const item = list.items.find((i) => i.kind === kind)
+      if (item) return main.request({ type: 'pending.answer', pendingId: item.id, answer })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    throw new Error(`nessuna domanda ${kind} in coda`)
+  }
+
+  it('SIGKILL subito dopo l’intento di una scrittura: alla ripresa si chiede, e la scrittura avviene una volta', async () => {
+    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
+    const folder = mkdtempSync(join(tmpdir(), 'arnia-lavoro-'))
+    const written: string[] = []
+    let main = new FakeMain(userData)
+    try {
+      await main.hello(userData)
+      const id = await save(main, agentProject(folder))
+      // Il principale riceve la richiesta di scrivere e il motore viene terminato prima che succeda.
+      main.onTool = () => {}
+      expect(await main.request({ type: 'automation.runNow', automationId: id })).toMatchObject({ ok: true })
+      await answerFirst(main, 'input', 'Scrivi una nota')
+      await main.until((m) => m.type === 'tool.run')
+      await main.kill()
+      expect(written).toEqual([])
+
+      main = new FakeMain(userData)
+      main.onTool = writing(main, folder, written)
+      expect(await main.hello(userData)).toEqual({ schema: 1, recovering: true })
+      // Nessun nuovo tentativo da solo: una domanda sull'effetto sconosciuto.
+      expect(await answerFirst(main, 'unknown-effect', 'redo')).toEqual({ ok: true })
+      expect(await main.until((m) => m.type === 'run.ended')).toMatchObject({ outcome: 'done' })
+      expect(written).toEqual([FILE_SCRITTO.path])
+      expect(readFileSync(join(folder, FILE_SCRITTO.path), 'utf8')).toBe(FILE_SCRITTO.content)
+    } finally {
+      await main.kill()
+    }
+  }, 30_000)
+
+  it('SIGKILL con una domanda aperta dopo la risposta del modello: alla ripresa nessuna richiesta nuova al modello', async () => {
+    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
+    const folder = mkdtempSync(join(tmpdir(), 'arnia-lavoro-'))
+    const written: string[] = []
+    let main = new FakeMain(userData)
+    try {
+      await main.hello(userData)
+      main.onTool = writing(main, folder, written)
+      const id = await save(main, agentProject(folder, { approval: true }))
+      await main.request({ type: 'automation.runNow', automationId: id })
+      await answerFirst(main, 'input', 'Scrivi una nota')
+      // L'Approvazione umana aspetta in coda: il modello ha già risposto due volte e il file è scritto.
+      await main.until((m) => m.type === 'pending.changed' && m.count === 1 && main.received.some((x) => x.type === 'run.event' && (x.event as Message).type === 'tool'))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const asked = model.richieste.length
+      await main.kill()
+
+      main = new FakeMain(userData)
+      main.onTool = writing(main, folder, written)
+      expect(await main.hello(userData)).toEqual({ schema: 1, recovering: true })
+      expect(await answerFirst(main, 'review', { approved: true, text: 'Va bene' })).toEqual({ ok: true })
+      expect(await main.until((m) => m.type === 'run.ended')).toMatchObject({ outcome: 'done' })
+      expect(model.richieste.length).toBe(asked)
+      expect(written).toEqual([FILE_SCRITTO.path])
     } finally {
       await main.kill()
     }
