@@ -30,6 +30,7 @@ import {
   type Campione,
   type Dati,
   type Esecuzione,
+  sistemaMotore,
 } from '../tools/prova-settimana/rapporto'
 
 const ROMA = 'Europe/Rome'
@@ -371,6 +372,43 @@ describe('il verdetto', () => {
   })
 })
 
+describe('le righe di sistema del motore (voce 15)', () => {
+  it('accoppia sospensioni e risvegli; un avvio in mezzo lascia la sospensione senza risveglio', () => {
+    const m = sistemaMotore([
+      { at: INIZIO, evento: 'start', dettaglio: null },
+      { at: INIZIO + ORA, evento: 'suspend', dettaglio: null },
+      { at: INIZIO + 2 * ORA, evento: 'resume', dettaglio: null },
+      { at: INIZIO + 3 * ORA, evento: 'timezone', dettaglio: 'Asia/Tokyo' },
+      { at: INIZIO + 4 * ORA, evento: 'suspend', dettaglio: null },
+      { at: INIZIO + 5 * ORA, evento: 'stop', dettaglio: 'quit' },
+      { at: INIZIO + 6 * ORA, evento: 'start', dettaglio: null },
+    ])
+    expect(m.sospensioni).toEqual([
+      { da: INIZIO + ORA, a: INIZIO + 2 * ORA },
+      { da: INIZIO + 4 * ORA, a: null },
+    ])
+    expect(m.fusi).toEqual([{ at: INIZIO + 3 * ORA, zona: 'Asia/Tokyo' }])
+    expect(m.avvii).toBe(2)
+    expect(m.chiusure).toEqual([{ at: INIZIO + 5 * ORA, motivo: 'quit' }])
+  })
+
+  it('nel rapporto: le righe del motore, e la sospensione dubbia dello strumento confermata dal motore', () => {
+    const dubbia = { tipo: 'sospensione' as const, da: INIZIO + ORA + MINUTO, a: INIZIO + 2 * ORA - MINUTO, nota: 'oppure orologio spostato avanti' }
+    const sola = { tipo: 'sospensione' as const, da: INIZIO + 3 * ORA, a: INIZIO + 3 * ORA + 10 * MINUTO, nota: 'oppure orologio spostato avanti' }
+    const sistema = [
+      { at: INIZIO + ORA, evento: 'suspend', dettaglio: null },
+      { at: INIZIO + 2 * ORA, evento: 'resume', dettaglio: null },
+    ]
+    const testo = inTesto(componi(analizza(dati({ ora: INIZIO + 4 * ORA, eventi: [dubbia, sola], sistema }))))
+    expect(testo).toMatch(/Sospensione dalle .*Confermata dal motore\./)
+    expect(testo).toMatch(/Forse: oppure orologio spostato avanti\./)
+    expect(testo).toContain('Dal registro del motore nell’archivio'.replace('’', "'"))
+    expect(testo).toMatch(/Il motore: sospensione dalle .* per 1 or/)
+    // Senza le righe (un archivio vecchio) la sezione resta com'era.
+    expect(inTesto(componi(analizza(dati({ ora: INIZIO + 4 * ORA, eventi: [dubbia] }))))).not.toContain('Dal registro del motore')
+  })
+})
+
 describe('un archivio di esempio, con lo schema vero del motore', () => {
   function archivio(): { file: string; db: DatabaseSync } {
     const file = join(mkdtempSync(join(tmpdir(), 'arnia-prova-settimana-')), 'archivio.db')
@@ -387,6 +425,10 @@ describe('un archivio di esempio, con lo schema vero del motore', () => {
     db.prepare("INSERT INTO runs (id, kind, status, queued_at) VALUES ('m1', 'manual', 'done', ?)").run(INIZIO)
     db.prepare("INSERT INTO effects (run_id, site, tool, side_effect, args_hash, status) VALUES ('o1', 'agente#1', 'write_file', 1, 'h', 'done')").run()
     db.prepare("INSERT INTO pending (id, run_id, automation_id, site, kind, question_json, status, created_at) VALUES ('q1', 'o2', 'orario', 'agente#1', 'confirm', '{}', 'answered', ?)").run(INIZIO)
+    const riga = db.prepare('INSERT INTO system_events (at, event, detail) VALUES (?, ?, ?)')
+    riga.run(INIZIO - 2 * GIORNO, 'start', null) // prima del periodo: non si legge
+    riga.run(INIZIO + ORA, 'suspend', null)
+    riga.run(INIZIO + 2 * ORA, 'resume', null)
     return { file, db }
   }
 
@@ -400,6 +442,10 @@ describe('un archivio di esempio, con lo schema vero del motore', () => {
     expect(letto.esecuzioni[0].trigger).toEqual({ fields: { recuperata: 'no' }, untrusted: false })
     expect(letto.effetti).toEqual([{ run_id: 'o1', site: 'agente#1', tool: 'write_file', args_hash: 'h', status: 'done' }])
     expect(letto.domande).toEqual([{ run_id: 'o2', automation_id: 'orario', kind: 'confirm', status: 'answered', created_at: INIZIO, answered_at: null }])
+    expect(letto.sistema).toEqual([
+      { at: INIZIO + ORA, evento: 'suspend', dettaglio: null },
+      { at: INIZIO + 2 * ORA, evento: 'resume', dettaglio: null },
+    ])
     // Il motore scrive ancora mentre lo strumento legge.
     db.prepare("INSERT INTO runs (id, kind, automation_id, status, queued_at, dedup_key) VALUES ('o4', 'automation', 'orario', 'done', ?, ?)").run(INIZIO + 4 * ORA + 500, `schedule:${INIZIO + 4 * ORA}`)
     expect((await leggiArchivio(file, INIZIO)).esecuzioni).toHaveLength(6)
@@ -420,6 +466,14 @@ describe('un archivio di esempio, con lo schema vero del motore', () => {
     expect((await leggiArchivio(file, 0)).esecuzioni).toHaveLength(5)
     expect(readdirSync(join(file, '..')).filter((f) => f.startsWith('archivio.db'))).not.toContain('archivio.db-journal')
     await expect(leggiArchivio(join(file, '..', 'altro.db'), 0)).rejects.toThrow(/non c'è/)
+  })
+
+  it('un archivio della versione 1 non ha le righe di sistema: nessuna', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'arnia-prova-settimana-')), 'archivio.db')
+    const db = new DatabaseSync(file)
+    MIGRATIONS[0](db)
+    db.close()
+    expect((await leggiArchivio(file, 0)).sistema).toEqual([])
   })
 })
 

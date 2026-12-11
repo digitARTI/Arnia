@@ -179,7 +179,7 @@ async function prepara(): Promise<void> {
 async function rapporto(stato: Stato, nome: string, ora = Date.now()) {
   const inizio = stato.inizio ?? ora
   const archivio = join(stato.dati, 'archivio.db')
-  let letto: Awaited<ReturnType<typeof leggiArchivio>> = { automazioni: [], esecuzioni: [], effetti: [], domande: [] }
+  let letto: Awaited<ReturnType<typeof leggiArchivio>> = { automazioni: [], esecuzioni: [], effetti: [], domande: [], sistema: [] }
   let archivioMancante: string | undefined
   try {
     letto = await leggiArchivio(archivio, inizio - GIORNO)

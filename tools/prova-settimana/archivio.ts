@@ -5,13 +5,15 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
-import type { Automazione, Domanda, Effetto, Esecuzione } from './rapporto.ts'
+import type { Automazione, Domanda, Effetto, Esecuzione, RigaSistema } from './rapporto.ts'
 
 export interface LettoArchivio {
   automazioni: Automazione[]
   esecuzioni: Esecuzione[]
   effetti: Effetto[]
   domande: Domanda[]
+  /** Le righe di sistema del motore (`system_events`, archivio v2): vuoto con un archivio più vecchio. */
+  sistema: RigaSistema[]
 }
 
 /** La cartella dei dati di Arnia installata: la stessa in sviluppo, perché i nomi "Arnia" e "arnia" coincidono su Mac e Windows. */
@@ -76,7 +78,16 @@ function leggi(db: DatabaseSync, da: number): LettoArchivio {
     "SELECT p.run_id, p.automation_id, p.kind, p.status, p.created_at, p.answered_at FROM pending p JOIN runs r ON r.id = p.run_id WHERE r.kind = 'automation' AND r.queued_at >= ?",
     da,
   ).map((d) => ({ ...d }))
-  return { automazioni, esecuzioni, effetti, domande }
+  // Dall'archivio v2 il motore scrive una riga a ogni avvio, chiusura, sospensione, risveglio e cambio di fuso.
+  const conSistema = tutte<{ n: number }>("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'system_events'")[0]?.n === 1
+  const sistema = conSistema
+    ? tutte<Record<string, unknown>>('SELECT at, event, detail FROM system_events WHERE at >= ? ORDER BY at, rowid', da).map((r) => ({
+        at: Number(r.at),
+        evento: String(r.event),
+        dettaglio: r.detail === null ? null : String(r.detail),
+      }))
+    : []
+  return { automazioni, esecuzioni, effetti, domande, sistema }
 }
 
 /**

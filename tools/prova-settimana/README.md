@@ -23,7 +23,7 @@ Il rapporto controlla:
 - ogni occorrenza della regola oraria, calcolata in modo indipendente dal motore, contro la cronologia: puntuali, in ritardo, recuperate, saltate, perse, doppie, fuori regola. Un'esecuzione partita con un'altra regola (la persona l'ha cambiata durante la prova: l'impronta `rule` in `runs.trigger_json` è diversa) non si giudica con quella di adesso;
 - ogni file depositato (`registri/depositi.jsonl`) contro le esecuzioni: perse, doppie, partite senza un file depositato (per esempio un file temporaneo);
 - le azioni ripetute o dall'esito sconosciuto e le approvazioni scadute, su tutte le automazioni;
-- le sospensioni e i salti dell'orologio, i riavvii di Arnia e del motore;
+- le sospensioni e i salti dell'orologio, i riavvii di Arnia e del motore. Oltre a quelle viste dallo strumento (i suoi battiti in ritardo), il rapporto elenca le righe che il motore scrive nell'archivio (`system_events`, dall'archivio alla versione 2): sospensioni con il loro risveglio, avvii, chiusure, cambi di fuso. Una sospensione dubbia dello strumento (su Windows: "oppure orologio spostato avanti") che coincide con una del motore è segnata "Confermata dal motore";
 - la memoria del motore e del processo principale: la crescita tra il secondo giorno e l'ultimo deve restare sotto il 20 per cento. Riporta anche la dimensione dell'archivio.
 
 Opzioni: `--base`, `--dati` (la cartella dei dati di Arnia, per esempio quella di `ARNIA_DATI`), `--cartella`, `--min` e `--max` (minuti tra i depositi, 20 e 70 se non li indichi), `--senza-modello`, `--modello`, `--processo`.

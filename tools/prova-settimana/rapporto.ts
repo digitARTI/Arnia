@@ -88,6 +88,49 @@ export interface EventoSistema {
   nota?: string
 }
 
+/** Una riga di `system_events` dell'archivio (voce 15 delle rifiniture del motore). */
+export interface RigaSistema {
+  at: number
+  /** suspend, resume, timezone, start, stop. */
+  evento: string
+  dettaglio: string | null
+}
+
+/** Ciò che il motore ha scritto nell'archivio sulle sospensioni, i risvegli, i fusi e i suoi avvii. */
+export interface SistemaMotore {
+  /** Ogni sospensione con il suo risveglio; `a` null se il risveglio non è registrato (Arnia chiusa nel frattempo). */
+  sospensioni: { da: number; a: number | null }[]
+  fusi: { at: number; zona: string }[]
+  avvii: number
+  chiusure: { at: number; motivo: string }[]
+}
+
+/** Accoppia ogni `suspend` al `resume` che lo segue; un avvio o una chiusura in mezzo lascia la sospensione senza risveglio. */
+export function sistemaMotore(righe: readonly RigaSistema[]): SistemaMotore {
+  const fuori: SistemaMotore = { sospensioni: [], fusi: [], avvii: 0, chiusure: [] }
+  let aperta: { da: number; a: number | null } | null = null
+  for (const r of [...righe].sort((x, y) => x.at - y.at)) {
+    if (r.evento === 'suspend') {
+      aperta = { da: r.at, a: null }
+      fuori.sospensioni.push(aperta)
+    } else if (r.evento === 'resume') {
+      if (aperta) aperta.a = r.at
+      aperta = null
+    } else {
+      aperta = null
+      if (r.evento === 'timezone') fuori.fusi.push({ at: r.at, zona: r.dettaglio ?? '' })
+      else if (r.evento === 'start') fuori.avvii++
+      else if (r.evento === 'stop') fuori.chiusure.push({ at: r.at, motivo: r.dettaglio ?? '' })
+    }
+  }
+  return fuori
+}
+
+/** Vero se il motore ha registrato una sospensione che si sovrappone a quella vista dallo strumento. */
+export function confermataDalMotore(e: EventoSistema, motore: SistemaMotore): boolean {
+  return motore.sospensioni.some((s) => s.da <= e.a && (s.a ?? Number.POSITIVE_INFINITY) >= e.da)
+}
+
 /** Un campione di `memoria.jsonl`, in MB. `null` se il processo non c'era. */
 export interface Campione {
   at: number
@@ -114,6 +157,8 @@ export interface Dati {
   domande: Domanda[]
   depositi: Deposito[]
   eventi: EventoSistema[]
+  /** Le righe di sistema dell'archivio: mancano con un archivio più vecchio della versione 2. */
+  sistema?: RigaSistema[]
   memoria: Campione[]
   /** Vero se l'archivio non si è potuto leggere: il rapporto lo dice in cima. */
   archivioMancante?: string
@@ -539,6 +584,7 @@ export interface Analisi {
   sospensioni: EventoSistema[]
   salti: EventoSistema[]
   fermi: EventoSistema[]
+  motore: SistemaMotore
   giorno: number
   problemi: string[]
   verdetto: 'superato' | 'non-superato' | 'in-corso'
@@ -629,6 +675,7 @@ export function analizza(dati: Dati): Analisi {
     sospensioni: dati.eventi.filter((e) => e.tipo === 'sospensione'),
     salti: dati.eventi.filter((e) => e.tipo === 'orologio'),
     fermi: dati.eventi.filter((e) => e.tipo === 'fermo'),
+    motore: sistemaMotore(dati.sistema ?? []),
     giorno,
     problemi,
     verdetto,
@@ -761,10 +808,30 @@ export function componi(an: Analisi): Rapporto {
     titolo: 'Sospensioni e risvegli',
     righe: [
       `Sospensioni viste: ${an.sospensioni.length}. Salti dell'orologio: ${an.salti.length}. Periodi con lo strumento fermo: ${an.fermi.length}.`,
-      ...elenco(an.sospensioni.map((e) => `Sospensione dalle ${q(e.da)} per ${durataDi(e)}, risveglio ${q(e.a)}.`), 14),
+      ...elenco(
+        an.sospensioni.map((e) => {
+          // Su Windows lo strumento da solo non distingue sempre una sospensione da un orologio spostato: il motore sì.
+          const quale = confermataDalMotore(e, an.motore) ? ' Confermata dal motore.' : e.nota ? ` Forse: ${e.nota}.` : ''
+          return `Sospensione dalle ${q(e.da)} per ${durataDi(e)}, risveglio ${q(e.a)}.${quale}`
+        }),
+        14,
+      ),
       ...elenco(an.salti.map((e) => `Orologio spostato ${e.a > e.da ? 'avanti' : 'indietro'} di ${durata(Math.abs(e.a - e.da))}, ${e.nota ?? ''}.`.replace(', .', '.'))),
       ...elenco(an.fermi.map((e) => `Strumento fermo dalle ${q(e.da)} per ${durataDi(e)}.`)),
       `Riavvii di Arnia visti dalla memoria: ${m.riavviiArnia}. Riavvii del motore: ${m.riavviiMotore}.`,
+      ...(dati.sistema === undefined
+        ? []
+        : [
+            `Dal registro del motore nell'archivio: sospensioni ${an.motore.sospensioni.length}, avvii del motore ${an.motore.avvii}, chiusure ${an.motore.chiusure.length}, cambi di fuso ${an.motore.fusi.length}.`,
+            ...elenco(
+              an.motore.sospensioni.map((s) =>
+                s.a === null ? `Il motore: sospensione dalle ${q(s.da)}, senza risveglio registrato.` : `Il motore: sospensione dalle ${q(s.da)} per ${durata(s.a - s.da)}, risveglio ${q(s.a)}.`,
+              ),
+              14,
+            ),
+            ...elenco(an.motore.fusi.map((f) => `Il motore: fuso orario cambiato in ${f.zona} alle ${q(f.at)}.`)),
+            ...elenco(an.motore.chiusure.map((c) => `Il motore: chiuso alle ${q(c.at)}${c.motivo ? ` (${c.motivo})` : ''}.`), 14),
+          ]),
     ],
   })
 
