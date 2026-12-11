@@ -160,7 +160,7 @@ Dopo l'unione con le rifiniture del motore (`main` a `7f9129c`, `docs/tappa-3-ri
 
 - **Preload**: `systemEvents(filter)` → `history:system`. **Ponte**: `systemEvents({ from?, to?, limit? })` dà le righe valide (istante numerico, uno dei cinque eventi, `detail` testo o null); se il motore non risponde, nessuna riga.
 - **Cronologia**: le righe stanno **tra le esecuzioni**, in ordine di tempo, nella stessa tabella: l'ora nell'intestazione di riga e, in una cella larga quanto il resto, "Computer in sospensione", "Computer di nuovo attivo", "Fuso orario cambiato in Asia/Tokyo", "Arnia avviata", "Arnia chiusa" (in inglese "Computer went to sleep", "Computer awake again", "Time zone changed to …", "Arnia started", "Arnia closed"). Si leggono con i comandi delle tabelle come le esecuzioni, ma non hanno pulsanti: non si aprono e non si rifanno. Le frecce su e giù tra i pulsanti "Dettagli" le saltano.
-- Si chiedono con il periodo scelto (fino a 500) e solo **senza filtri** per automazione, esito o testo: un filtro le nasconde. Quelle più vecchie dell'ultima esecuzione mostrata restano fuori finché "Mostra altre" non porta esecuzioni di quel periodo. Il numero annunciato resta quello delle esecuzioni.
+- Si chiedono con il periodo scelto (fino a 500) e solo **senza filtri** per automazione, esito o testo: un filtro le nasconde. Se ci sono altre pagine, quelle più vecchie dell'ultima esecuzione mostrata aspettano "Mostra altre"; all'ultima pagina ci sono tutte. Il numero annunciato resta quello delle esecuzioni.
 - Stile: corsivo e inchiostro attenuato (`--ink-muted`), così a colpo d'occhio non sembrano esecuzioni; il testo dice comunque che cosa sono.
 
 ### Testo di un file tagliato (`trimmed`)
@@ -168,13 +168,23 @@ Dopo l'unione con le rifiniture del motore (`main` a `7f9129c`, `docs/tappa-3-ri
 - `run/events.ts` (`followRun`): una riga del Registro con il nome del modulo che riceve il testo e la nota "Il testo del file era lungo 84.210 caratteri: al modello ne sono arrivati 30.000." / "The file text was 84,210 characters long: 30,000 of them reached the model." Numeri con i separatori della lingua. Nessun annuncio: è un fatto da leggere nel Registro, non una notizia.
 - Il pannello usa `followRun`, quindi il dettaglio della Cronologia dice le stesse parole.
 
+### Trovato strada facendo: la colonna Innesco
+
+Con il motore vero, la colonna Innesco della Cronologia diceva "innesco" per ogni esecuzione di automazione: `historyTriggerText` cercava `kind` in `trigger_json`, ma il motore salva solo i campi (`{ fields, untrusted, due? }`). Ora il tipo viene dall'automazione (`triggerKind`, se c'è ancora) oppure dai campi che ogni innesco scrive (`due` per l'orario, `percorso` per la cartella, `corpo` per il webhook, `oggetto` o `da` per l'email). Per l'email il mittente si legge da `rispondi_a`, l'indirizzo semplice: `mittente` arriva chiuso nell'involucro dei dati non fidati. Prova in `tests/automation-words.test.ts`.
+
 ### Ritocchi fuori da `src/renderer/**`
 
 Solo `src/preload/index.ts` (`systemEvents`). Nessun ritocco a principale, motore o protocollo.
 
 ### Verifiche (Mac, Node 24.21.0)
 
-VERIFICHE-2
+- `npm run typecheck`: nessun errore.
+- `npm test`: 1247 prove passate (11 nuove in questa parte: 10 in `tests/collegamenti-interfaccia.test.tsx`, 1 in `tests/automation-words.test.ts`).
+- `npm run build`: riuscita.
+- `npm run lint`: 158 errori e 1 avviso, come la base (collegamento temporaneo a `tools/lint/node_modules` del checkout principale, poi tolto).
+- `npm run e2e`: due giri sul codice finale, ognuno 35 passate e 1 saltata (`pacchetto.spec.ts`, senza pacchetto costruito). Altri due giri verdi prima della correzione della colonna Innesco.
+- axe senza violazioni nelle prove automatiche: scheda Automazioni con "Da controllare", Cronologia con le righe di sistema in visiva ed essenziale.
+- **Schermate** con l'app vera in sviluppo e il motore vero: un'automazione su cartella con un modulo Salva file nella stessa cartella, e un file nuovo che la fa partire. Scheda Automazioni con "Da controllare" e Cronologia con "Arnia avviata" tra le esecuzioni, nelle due esperienze, in chiaro e in scuro. La colonna Innesco dice "file documento.txt".
 
 ### Passi da aggiungere al copione manuale
 
