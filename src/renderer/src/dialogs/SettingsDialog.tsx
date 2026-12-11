@@ -2,6 +2,8 @@
 import { useId, type ReactNode } from 'react'
 import type { Lang } from '../../../shared/modules'
 import type { Settings } from '../../../shared/settings'
+import type { AutomationServices } from '../automations/api'
+import { AutomationSettings } from '../automations/AutomationSettings'
 import { Dialog } from '../Dialog'
 import { translator, type Translate } from '../i18n'
 import type { Announce } from './common'
@@ -11,6 +13,8 @@ export function SettingsDialog(props: {
   settings: Settings
   onChange: (patch: Partial<Settings>) => void
   onClose: () => void
+  /** La sezione Automazioni c'è solo dove ci sono i servizi delle automazioni (non nelle prove dell'editor). */
+  automations?: { services: AutomationServices; announce: (text: string) => void }
 }) {
   const { t, settings, onChange } = props
   const id = useId()
@@ -113,6 +117,9 @@ export function SettingsDialog(props: {
       <p className="help" id={`${id}-stream-help`}>
         {t('settings.speakStream.help')}
       </p>
+      {props.automations && (
+        <AutomationSettings t={t} settings={settings} automations={props.automations.services} onChange={onChange} announce={props.automations.announce} />
+      )}
       <div className="dialog-actions">
         <button type="button" onClick={props.onClose}>
           {t('settings.close')}
@@ -131,6 +138,7 @@ export function settingsDialog(ctx: {
   close: () => void
   changeSettings: (patch: Partial<Settings>) => void
   announce: Announce
+  automations?: { services: AutomationServices }
 }): ReactNode {
   const { t, settings, systemLang, close, changeSettings, announce } = ctx
   return (
@@ -138,6 +146,7 @@ export function settingsDialog(ctx: {
       t={t}
       settings={settings}
       onClose={close}
+      automations={ctx.automations ? { services: ctx.automations.services, announce: (text) => announce(text, false) } : undefined}
       onChange={(patch) => {
         changeSettings(patch)
         const next = { ...settings, ...patch }
