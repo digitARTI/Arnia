@@ -2,8 +2,9 @@
 // Sul Mac si legge `ps`, su Windows Get-CimInstance con PowerShell. Nessuna dipendenza.
 //
 // Il principale è il processo dell'app (Arnia.app o Arnia.exe installata, oppure l'Electron di node_modules in
-// sviluppo) senza `--type=`. Il motore è il suo figlio `--type=utility` con `node.mojom.NodeService`: Electron dà
-// questo tipo ai processi creati con utilityProcess.fork, e Arnia ne crea uno solo.
+// sviluppo) senza `--type=`. Il motore è il suo figlio con `--title=arnia-motore` nella riga di comando (il principale
+// lo avvia così, src/main/engine-args.ts). Per le versioni di prima: il figlio `--type=utility` con
+// `node.mojom.NodeService`, il tipo che Electron dà ai processi creati con utilityProcess.fork.
 import { execFile } from 'node:child_process'
 
 export interface Processo {
@@ -22,6 +23,9 @@ export interface MisuraMemoria {
   motore: number | null
   totale: number | null
 }
+
+/** L'argomento con cui il principale avvia il motore. */
+export const MOTORE = '--title=arnia-motore'
 
 const PRINCIPALE = [
   /[/\\]Arnia\.app[/\\]Contents[/\\]MacOS[/\\]Arnia(\s|$)/,
@@ -59,7 +63,10 @@ export function daWindows(testo: string): Processo[] {
 export function misura(processi: Processo[], filtro?: string): MisuraMemoria {
   const principali = processi.filter((p) => !p.comando.includes('--type=') && PRINCIPALE.some((r) => r.test(p.comando)) && (!filtro || p.comando.includes(filtro)))
   const figli = (pid: number) => processi.filter((p) => p.ppid === pid)
-  const motoreDi = (pid: number) => figli(pid).find((p) => p.comando.includes('--type=utility') && p.comando.includes('node.mojom.NodeService')) ?? null
+  const motoreDi = (pid: number) =>
+    figli(pid).find((p) => p.comando.includes(MOTORE)) ??
+    figli(pid).find((p) => p.comando.includes('--type=utility') && p.comando.includes('node.mojom.NodeService')) ??
+    null
   const scelto = [...principali].sort((a, b) => Number(!!motoreDi(b.pid)) - Number(!!motoreDi(a.pid)) || b.byte - a.byte)[0]
   if (!scelto) return { pidPrincipale: null, pidMotore: null, principale: null, motore: null, totale: null }
   const motore = motoreDi(scelto.pid)

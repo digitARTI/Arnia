@@ -277,6 +277,13 @@ describe('la memoria', () => {
       { ProcessId: 11, ParentProcessId: 10, WorkingSetSize: 104857600, CommandLine: '"C:\\Users\\a\\AppData\\Local\\Programs\\Arnia\\Arnia.exe" --type=utility --utility-sub-type=node.mojom.NodeService' },
     ])
     expect(misura(daWindows(json))).toEqual({ pidPrincipale: 10, pidMotore: 11, principale: 200, motore: 100, totale: 300 })
+    // Con --title=arnia-motore il motore si riconosce anche se un altro processo di servizio Node avesse lo stesso tipo.
+    const conTitolo = JSON.stringify([
+      { ProcessId: 10, ParentProcessId: 4, WorkingSetSize: 209715200, CommandLine: '"C:\\Arnia\\Arnia.exe"' },
+      { ProcessId: 12, ParentProcessId: 10, WorkingSetSize: 1048576, CommandLine: '"C:\\Arnia\\Arnia.exe" --type=utility --utility-sub-type=node.mojom.NodeService' },
+      { ProcessId: 13, ParentProcessId: 10, WorkingSetSize: 104857600, CommandLine: '"C:\\Arnia\\Arnia.exe" --type=utility --utility-sub-type=node.mojom.NodeService --title=arnia-motore' },
+    ])
+    expect(misura(daWindows(conTitolo))).toMatchObject({ pidPrincipale: 10, pidMotore: 13, motore: 100 })
     expect(daWindows(JSON.stringify({ ProcessId: 1, ParentProcessId: 0, WorkingSetSize: 1, CommandLine: null }))).toHaveLength(1)
   })
 })
