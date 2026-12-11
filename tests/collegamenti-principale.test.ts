@@ -18,7 +18,6 @@ import { createTriggerHandlers } from '../src/main/handlers/triggers'
 import { CredentialStore } from '../src/main/credentials'
 import { WebhookKeys } from '../src/main/webhook-keys'
 import { McpStore } from '../src/main/mcp'
-import { webhookHub } from '../src/engine/triggers/webhook'
 import { parseFromEngine, PROTOCOL_VERSION } from '../src/shared/protocol'
 import { agentProject, FakeClock, settle, writeThenAnswer } from './fixtures/motore-r'
 
@@ -233,7 +232,7 @@ describe('webhook: dal consenso alla richiesta, con il custode della chiave nel 
     let status = 0
     for (let i = 0; i < 100 && status !== 202; i++) {
       await settle(2)
-      const port = webhookHub().port()
+      const port = a.engine.webhookHub()!.port()
       status = await fetch(`http://127.0.0.1:${port}/a/${path}`, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-arnia-chiave': key! }, body: 'Ordine 7' })
         .then((r) => r.status)
         .catch(() => 0)

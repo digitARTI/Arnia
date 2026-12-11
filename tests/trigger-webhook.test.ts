@@ -24,7 +24,6 @@ import {
   createWebhookHub,
   createWebhookTrigger,
   DEFAULT_PORT,
-  configureWebhook,
   factory,
   MAX_BODY,
   newWebhookPath,
@@ -33,8 +32,6 @@ import {
   secretDigest,
   secretMatches,
   type WebhookHub,
-  webhookFactory,
-  webhookHub,
 } from '../src/engine/triggers/webhook'
 
 interface Reply {
@@ -140,9 +137,9 @@ describe('chiavi, percorsi e configurazione', () => {
     expect(Buffer.from(secretDigest(SECRET)).toString('hex')).toBe(createHash('sha256').update(SECRET, 'utf8').digest('hex'))
   })
 
-  it('il registro offre il webhook con la fabbrica condivisa (le chiavi le collega il motore); la porta predefinita è 47321', () => {
-    expect(factory).toBe(webhookFactory)
-    expect(TRIGGER_FACTORIES.webhook).toBe(webhookFactory)
+  it('nessuna fabbrica nel registro: il server è del motore, passato al distributore; la porta predefinita è 47321', () => {
+    expect(factory).toBeNull()
+    expect(TRIGGER_FACTORIES.webhook).toBeUndefined()
     expect(DEFAULT_PORT).toBe(47321)
     expect(MAX_BODY).toBeLessThanOrEqual(1024 * 1024)
   })
@@ -442,20 +439,6 @@ describe('vita dell’innesco', () => {
     hub.rekey(PATH, secretDigest(fresh))
     expect((await send(port, url, { headers: good(), body: 'x' })).status).toBe(404)
     expect((await send(port, url, { headers: good({ 'X-Arnia-Chiave': fresh }), body: 'x' })).status).toBe(202)
-    expect(ctx.fired).toHaveLength(1)
-  })
-
-  it('la fabbrica condivisa: senza configureWebhook manca la chiave; con la fonte delle impronte parte', async () => {
-    const before = new Context(automation({ path: PATH }))
-    await webhookFactory().start(before)
-    expect(before.failed.map((f) => f.code)).toEqual(['webhook-no-secret'])
-    configureWebhook({ port: 0, secretDigest: (id) => (id === 'a1' ? secretDigest(SECRET) : null) })
-    const hub = webhookHub()
-    hubs.push(hub)
-    const ctx = new Context(automation({ path: PATH }))
-    await webhookFactory().start(ctx)
-    expect(ctx.failed).toEqual([])
-    expect((await send(hub.port(), `/a/${PATH}`, { headers: good(), body: 'x' })).status).toBe(202)
     expect(ctx.fired).toHaveLength(1)
   })
 

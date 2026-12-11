@@ -13,7 +13,7 @@ async function rig(script = writeThenAnswer(), settings: Record<string, unknown>
   const folder = workFolder()
   const counts = new Map<string, number>()
   const r = new Rig(archiveFile(), new FakeClock(), script, writer(folder, counts))
-  await r.hello(undefined, settings)
+  await r.hello(undefined, { webhookPort: 0, ...settings })
   return { r, folder, counts }
 }
 

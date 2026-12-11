@@ -6,7 +6,6 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MailError, type MailSession, type MailSource } from '../src/engine/mail/source'
-import { webhookHub } from '../src/engine/triggers/webhook'
 import type { MailFolder, MailLogin } from '../src/shared/mail'
 import { agentProject, archiveFile, FakeClock, Rig, saveAutomation, settle, sha, WEBHOOK_KEY, webhookPath, workFolder, writer, writeThenAnswer, type Message } from './fixtures/motore-r'
 
@@ -14,6 +13,10 @@ type HistoryRow = { id: string; status: string; detail: string | null; trigger_j
 const history = async (r: Rig, filter: Record<string, unknown>) => ((await r.request({ type: 'history.query', filter })) as { rows: HistoryRow[] }).rows
 const list = async (r: Rig) => ((await r.request({ type: 'automations.list' })) as { items: Record<string, unknown>[] }).items
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Il motore dell'ultima imbracatura: il server del webhook è suo (voce 11), non più del modulo. */
+let current: Rig | null = null
+const webhookHub = () => current!.engine.webhookHub()!
 
 /** Aspetta che il percorso sia registrato nel server del webhook (rekey con la stessa impronta non cambia niente). */
 async function registered(path: string): Promise<void> {
@@ -29,6 +32,7 @@ async function rig(options: { clock?: FakeClock; archive?: string; extra?: Const
   const folder = workFolder()
   const counts = new Map<string, number>()
   const r = new Rig(options.archive ?? archiveFile(), options.clock ?? new FakeClock(), writeThenAnswer(), writer(folder, counts), options.extra)
+  current = r
   return { r, folder, counts }
 }
 
@@ -95,6 +99,26 @@ describe('webhook nel motore (W → R)', () => {
     r.engine.shutdown()
     await settle()
     expect(webhookHub().serverInfo()).toBeNull()
+  })
+
+  it('due motori nello stesso processo hanno ciascuno il suo server del webhook', async () => {
+    const one = await rig()
+    const a = one.r
+    await a.hello()
+    const two = await rig()
+    const b = two.r
+    await b.hello()
+    expect(a.engine.webhookHub()).not.toBeNull()
+    expect(a.engine.webhookHub()).not.toBe(b.engine.webhookHub())
+    const path = webhookPath()
+    await saveAutomation(a, agentProject(one.folder), { trigger: { kind: 'webhook', config: { path } } })
+    current = a
+    await registered(path)
+    // Il percorso di un motore non esiste nell'altro.
+    current = b
+    expect(webhookHub().rekey(path, new Uint8Array(32))).toBe(false)
+    a.engine.shutdown()
+    b.engine.shutdown()
   })
 })
 

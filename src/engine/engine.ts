@@ -28,7 +28,7 @@ import { ENGINE_TOOLS, runEngineTool, type EngineToolContext } from './tools'
 import { imapSource } from './mail/imap'
 import { findDraft } from './mail/draft'
 import type { MailSource } from './mail/source'
-import { configureWebhook, DEFAULT_PORT, webhookHub } from './triggers/webhook'
+import { createWebhookHub, DEFAULT_PORT, type WebhookHub } from './triggers/webhook'
 import type { Clock } from './triggers/types'
 
 /** Un messaggio verso il principale, senza la versione (la aggiunge `send`). */
@@ -179,6 +179,8 @@ export class Engine {
   private now: () => number
   private chatWith: typeof streamChat
   private verify: Verifier
+  /** Il server del webhook (W), creato all'apertura dell'archivio e passato al distributore. */
+  private hub: WebhookHub | null = null
   private ticker: unknown = null
   /** L'ultimo `busy` mandato al principale. */
   private busy = false
@@ -336,7 +338,7 @@ export class Engine {
       const before = webhookPortOf(this.settings)
       this.settings = { ...this.settings, ...message.settings }
       // La porta del webhook cambiata nelle Impostazioni: il server si riaccende sulla nuova (W).
-      if (this.store && webhookPortOf(this.settings) !== before) configureWebhook({ port: webhookPortOf(this.settings) })
+      if (this.store && webhookPortOf(this.settings) !== before) void this.hub?.setPort(webhookPortOf(this.settings))
     }
   }
 
@@ -430,7 +432,7 @@ export class Engine {
     const digest = digestOf(hex)
     if (!row || row.trigger_kind !== 'webhook' || !digest) return
     const path = (JSON.parse(row.trigger_json) as { path?: unknown } | null)?.path
-    if (typeof path === 'string') webhookHub().rekey(path, digest)
+    if (typeof path === 'string') this.hub?.rekey(path, digest)
   }
 
   /** Apre l'archivio e fa la ripresa (4.3): le esecuzioni a mano diventano interrotte, le automazioni ripartono. */
@@ -451,6 +453,19 @@ export class Engine {
     const store = this.store
     this.record('start', null)
     this.pending = new PendingQueue(store, this.now, (count) => this.send({ type: 'pending.changed', count }))
+    // Il webhook locale (W): un solo server per motore, con la porta delle Impostazioni. Lingua, pausa e registro si
+    // leggono a ogni uso; l'impronta delle chiavi la dà il principale. Passato al distributore come gli altri inneschi.
+    if (this.hub) void this.hub.setPort(webhookPortOf(this.settings))
+    else {
+      const automationsOf = () => this.automations
+      this.hub = createWebhookHub({
+        port: webhookPortOf(this.settings),
+        lang: () => this.lang,
+        paused: () => automationsOf()?.paused() ?? false,
+        log: (level, text) => this.log(level, `webhook: ${text}`),
+      })
+    }
+    const hub = this.hub
     this.automations = new Automations({
       store,
       clock: this.clock,
@@ -464,15 +479,7 @@ export class Engine {
       log: (level, text) => this.log(level, text),
       mailLogin: (accountId) => this.mailLogin(accountId),
       ...(this.deps.mailSource ? { mailSource: this.deps.mailSource } : {}),
-    })
-    // Il webhook locale (W): un solo server, con la porta delle Impostazioni e l'impronta delle chiavi dal principale.
-    const automationsRef = this.automations
-    configureWebhook({
-      port: webhookPortOf(this.settings),
-      lang: () => this.lang,
-      paused: () => automationsRef.paused(),
-      log: (level, text) => this.log(level, `webhook: ${text}`),
-      secretDigest: (automationId) => this.webhookDigest(automationId),
+      webhook: { hub, secretDigest: (automationId) => this.webhookDigest(automationId) },
     })
     const plan = planRecovery(store, this.verify, this.now())
     if (plan.interrupted.length > 0) this.log('info', `archivio: ${plan.interrupted.length} esecuzioni interrotte`)
@@ -1083,7 +1090,7 @@ export class Engine {
     this.ticker = null
     void this.automations?.close()
     // La porta del webhook si libera subito.
-    void webhookHub().close()
+    void this.hub?.close()
     for (const [runId, run] of this.runs) {
       run.controller.abort()
       try {
@@ -1108,6 +1115,11 @@ export class Engine {
     this.store = null
     // Con il processo spariscono anche gli inneschi e il server del webhook.
     void this.automations?.close()
-    void webhookHub().close()
+    void this.hub?.close()
+  }
+
+  /** Il server del webhook di questo motore, dopo l'apertura dell'archivio: per le prove. */
+  webhookHub(): WebhookHub | null {
+    return this.hub
   }
 }

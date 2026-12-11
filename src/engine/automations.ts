@@ -18,6 +18,7 @@ import type { MailLogin } from '../shared/mail'
 import { createEmailTrigger, type EmailNote, type EmailTrigger } from './triggers/email'
 import { createFileTrigger, type FileNote, type FileTrigger } from './triggers/file'
 import { createScheduleTrigger, type ScheduleNote, type ScheduleTrigger } from './triggers/schedule'
+import { createWebhookTrigger, type WebhookOptions } from './triggers/webhook'
 import type { AutomationDef, Clock, Trigger, TriggerKind, TriggerPayload } from './triggers/types'
 
 export { TRIGGER_FACTORIES } from './triggers'
@@ -107,6 +108,8 @@ export interface AutomationsDeps {
   mailLogin?(accountId: string): Promise<MailLogin | null>
   /** La sorgente di posta: quella vera (imapflow) se manca, una finta nelle prove. */
   mailSource?: MailSource
+  /** Il webhook (W): il server del motore e l'impronta della chiave di un'automazione, chiesta al principale. */
+  webhook?: WebhookOptions
 }
 
 /** Quanto indietro guardare nel diario degli effetti per riconoscere un file scritto da Arnia (C, `ownWrite`). */
@@ -301,7 +304,7 @@ export class Automations {
   /**
    * Crea l'innesco di un tipo, con le sue opzioni: l'orario (O) e la cartella (C) con lingua e note, la cartella
    * anche con il riconoscimento delle scritture di Arnia, l'email (E) con l'account chiesto al principale.
-   * Il webhook (W) usa la fabbrica del registro, collegata dal motore con `configureWebhook`.
+   * Il webhook (W) con il server del motore (`deps.webhook`): senza, il tipo non c'è.
    */
   private makeTrigger(kind: TriggerKind): Trigger | null {
     const lang = () => this.deps.lang()
@@ -318,7 +321,9 @@ export class Automations {
         note: (automation, note) => this.emailNote(automation, note),
       })
     }
-    const make = TRIGGER_FACTORIES[kind]
+    if (kind === 'webhook' && this.deps.webhook) return createWebhookTrigger(this.deps.webhook)
+    // Un tipo futuro senza dipendenze può stare nel registro.
+    const make = (TRIGGER_FACTORIES as Partial<Record<string, () => Trigger>>)[kind]
     return make ? make() : null
   }
 

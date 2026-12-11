@@ -403,33 +403,7 @@ export function createWebhookTrigger(options: WebhookOptions): Trigger {
   }
 }
 
-// La fabbrica del registro (triggers/index.ts). Il server condiviso e la fonte delle impronte delle chiavi li
-// collega il motore con `configureWebhook` all'apertura dell'archivio (engine.ts, docs/tappa-3-collegamenti-2.md):
-// senza, ogni automazione webhook va in errore "manca la chiave".
-
-let defaults: { secretDigest: WebhookOptions['secretDigest']; hub: HubOptions } = { secretDigest: () => null, hub: {} }
-let shared: WebhookHub | null = null
-
-/** Il server condiviso del motore, creato alla prima richiesta. */
-export function webhookHub(): WebhookHub {
-  // Lingua, pausa e registro si leggono a ogni uso: `configureWebhook` può arrivare dopo.
-  shared ??= createWebhookHub({
-    port: defaults.hub.port,
-    now: () => (defaults.hub.now ?? Date.now)(),
-    lang: () => defaults.hub.lang?.() ?? 'it',
-    paused: () => defaults.hub.paused?.() ?? false,
-    log: (level, message) => defaults.hub.log?.(level, message),
-  })
-  return shared
-}
-
-/** Collega l'innesco al motore: porta, lingua, pausa, registro e la fonte delle impronte delle chiavi. */
-export function configureWebhook(options: HubOptions & { secretDigest?: WebhookOptions['secretDigest'] }): void {
-  const { secretDigest: source, ...hub } = options
-  defaults = { secretDigest: source ?? defaults.secretDigest, hub: { ...defaults.hub, ...hub } }
-  if (shared && hub.port !== undefined) void shared.setPort(hub.port)
-}
-
-export const webhookFactory: TriggerFactory = () => createWebhookTrigger({ hub: webhookHub(), secretDigest: (id) => defaults.secretDigest(id) })
-
-export const factory: TriggerFactory | null = webhookFactory
+// Nessuna fabbrica nel registro (triggers/index.ts): il server è del motore, che lo crea all'apertura dell'archivio
+// con porta, lingua, pausa e registro, e lo passa al distributore con la fonte delle impronte delle chiavi
+// (`AutomationsDeps.webhook`). Così due motori nello stesso processo (le prove) non condividono niente.
+export const factory: TriggerFactory | null = null
