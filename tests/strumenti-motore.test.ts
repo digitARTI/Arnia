@@ -178,7 +178,8 @@ describe('nel motore, dopo il cancello', () => {
     const rig = await rigWith(() => (round++ === 0 ? { ok: false, code: 'needs-confirm', confirmId: 'voce-1' } : { ok: true }))
     const id = await saveAutomation(rig, project(root), { inputs: { file: 'percorso', dove: 'dove' } })
     const started = fire(rig, id, { percorso: join(root, 'fattura.pdf'), dove: 'Fatture' })
-    await rig.until((m) => m.type === 'pending.changed' && (m.count as number) > 0)
+    // La conferma è del principale: arriva l'avviso, la coda delle domande di contenuto resta a zero.
+    await rig.until((m) => m.type === 'notify' && m.kind === 'approval')
     expect(existsSync(join(root, 'fattura.pdf'))).toBe(true)
     rig.send({ type: 'confirm.answer', pendingId: 'voce-1', allowed: true })
     expect((await rig.ended(started.runId!)).outcome).toBe('done')
@@ -209,12 +210,12 @@ describe('nel motore, dopo il cancello', () => {
     const id = await saveAutomation(rig, draftProject, {
       trigger: { kind: 'email', config: { accountId: 'acc1', folder: 'INBOX', from: '', subject: '', check: 60 } },
       inputs: { a: 'rispondi_a', testo: 'testo' },
-      enabled: false,
     })
     const started = fire(rig, id, { rispondi_a: 'mario@esempio.it', testo: 'Grazie.' })
     expect((await rig.ended(started.runId!)).outcome).toBe('done')
     await settle()
-    expect(box.logins.map((l) => l.user)).toEqual(['io@gmail.com'])
+    // Ogni accesso (anche quelli del controllo della casella) è con l'account dell'innesco.
+    expect(new Set(box.logins.map((l) => l.user))).toEqual(new Set(['io@gmail.com']))
     expect(box.appended).toHaveLength(1)
     rig.engine.shutdown()
   })
