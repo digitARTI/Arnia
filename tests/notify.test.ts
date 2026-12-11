@@ -72,7 +72,7 @@ describe('notifiche delle automazioni', () => {
   it('un nome con a capo o caratteri invisibili resta una riga corta', () => {
     const { notifier, shown } = setup()
     notifier.engine({ kind: 'success', title: 'Ciao\n‮evil\u0007' + 'x'.repeat(100), body: '' })
-    expect(shown[0].title).not.toMatch(/[\n‮\u0007]/)
+    for (const bad of ['\n', '\u202e', '\u0007']) expect(shown[0].title).not.toContain(bad)
     expect(shown[0].title.length).toBeLessThan(80)
     notifier.engine({ kind: 'error', title: '   ', body: '' })
     expect(shown[1].title).toBe('Un’automazione: non riuscita')

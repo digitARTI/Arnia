@@ -143,8 +143,8 @@ function start(): void {
         return []
       }
     }
-    const fixedAnswer = devEnv('ARNIA_CONFERME')
     const ask = async (message: string, detail: string, yes: string, no: string) => {
+      const fixedAnswer = devEnv('ARNIA_CONFERME')
       if (fixedAnswer === 'si' || fixedAnswer === 'no') {
         console.log(`[prova] conferma: ${message} ${fixedAnswer}`)
         return fixedAnswer === 'si'
