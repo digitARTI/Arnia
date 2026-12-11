@@ -20,9 +20,11 @@ export interface EngineNotices {
   pendingChanged(count: number): void
   automationsChanged(): void
   gaveUp(): void
+  /** Il motore lavora o aspetta un orario vicino: il processo resta sveglio (App Nap, 2.9). */
+  busy(on: boolean): void
 }
 
-const engineNotices: EngineNotices = { notify: () => {}, pendingChanged: () => {}, automationsChanged: () => {}, gaveUp: () => {} }
+const engineNotices: EngineNotices = { notify: () => {}, pendingChanged: () => {}, automationsChanged: () => {}, gaveUp: () => {}, busy: () => {} }
 
 export function setEngineNotices(next: Partial<EngineNotices>): void {
   Object.assign(engineNotices, next)
@@ -201,6 +203,8 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           return engineNotices.pendingChanged(message.count)
         case 'automations.changed':
           return engineNotices.automationsChanged()
+        case 'busy':
+          return engineNotices.busy(message.busy)
       }
     },
   }

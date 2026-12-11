@@ -196,4 +196,12 @@ const REPLY_TYPES: Record<string, true> = {
   'history.run': true,
   shutdown: true,
   ping: true,
+  'automation.save': true,
+  'automation.remove': true,
+  'automation.setEnabled': true,
+  'automation.runNow': true,
+  'automations.list': true,
+  'history.query': true,
+  'pending.list': true,
+  'pending.answer': true,
 }

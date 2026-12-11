@@ -91,6 +91,7 @@ describe('dal motore al principale', () => {
     { v, type: 'notify', kind: 'error', title: 'Arnia', body: 'Non riuscita' },
     { v, type: 'pending.changed', count: 2 },
     { v, type: 'automations.changed' },
+    { v, type: 'busy', busy: true },
     { v, type: 'log', level: 'warn', text: 'attenzione' },
     { v, type: 'reply', re: 1, body: { ok: true } },
   ]
@@ -109,6 +110,7 @@ describe('dal motore al principale', () => {
     { v, type: 'secret.get', id: 5, kind: 'password', of: 'x' },
     { v, type: 'mcp.tools', id: 4, runId: 'r1', servers: 's1' },
     { v, type: 'log', level: 'warn', text: 'x', secret: 'k' },
+    { v, type: 'busy', busy: 'sì' },
   ]
   it.each(invalid.map((m, i) => [i, m]))('rifiuta il messaggio malformato n. %s', (_i, message) => {
     expect(parseFromEngine(message).ok).toBe(false)
@@ -130,6 +132,27 @@ describe('risposte', () => {
     expect(parseReply('secret.get', { ok: false }).ok).toBe(true)
     expect(parseReply('mcp.tools', { ok: true, tools: [{ server: 's', serverName: 'S', name: 't', description: '', parameters: {} }] }).ok).toBe(true)
     expect(parseReply('mcp.tools', { ok: false, code: 'server-missing', message: '', server: 'S' }).ok).toBe(true)
+  })
+
+  it('le risposte delle automazioni hanno una forma (collegamenti della tappa 3)', () => {
+    expect(parseReply('automation.save', { ok: true, id: 'a1' }).ok).toBe(true)
+    expect(parseReply('automation.save', { ok: false, errors: ['name: Required'] }).ok).toBe(true)
+    expect(parseReply('automation.save', { ok: false, code: 'no-archive' }).ok).toBe(true)
+    expect(parseReply('automation.save', { ok: 'sì' }).ok).toBe(false)
+    expect(parseReply('automation.setEnabled', { ok: true }).ok).toBe(true)
+    expect(parseReply('automation.setEnabled', {}).ok).toBe(false)
+    expect(parseReply('automation.remove', { ok: false }).ok).toBe(true)
+    expect(parseReply('automation.runNow', { ok: true, runId: 'r1' }).ok).toBe(true)
+    expect(parseReply('automation.runNow', { ok: false, code: 'busy', runId: 'r1' }).ok).toBe(true)
+    expect(parseReply('automation.runNow', { ok: true }).ok).toBe(false)
+    expect(parseReply('automations.list', { items: [{ id: 'a', enabled: true, running: 1 }], paused: false }).ok).toBe(true)
+    expect(parseReply('automations.list', { items: 'tutte', paused: false }).ok).toBe(false)
+    expect(parseReply('history.query', { rows: [], next: null }).ok).toBe(true)
+    expect(parseReply('history.query', { rows: [], next: 5 }).ok).toBe(false)
+    expect(parseReply('pending.list', { items: [{ id: 'p', runId: 'r', kind: 'review' }] }).ok).toBe(true)
+    expect(parseReply('pending.list', { items: [{ runId: 'r' }] }).ok).toBe(false)
+    expect(parseReply('pending.answer', { ok: false }).ok).toBe(true)
+    expect(parseReply('pending.answer', { ok: 'forse' }).ok).toBe(false)
   })
 })
 

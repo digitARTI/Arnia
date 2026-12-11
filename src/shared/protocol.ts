@@ -83,6 +83,31 @@ export const runAsk = z.discriminatedUnion('kind', [
 ])
 export type RunAsk = z.infer<typeof runAsk>
 
+/**
+ * Le scelte di un'automazione oltre a nome, innesco e progetto, come l'interfaccia le manda con
+ * `automation:activate` (campo `options`). Il principale le passa al motore in `automation.save`; il motore
+ * le controlla di nuovo (`automationDefinition` in src/engine/automations.ts). Nessuna è un permesso: quelli
+ * li decidono la copia del progetto e l'innesco, registrati con la finestra di sistema.
+ */
+const capUsd = z.number().nonnegative().max(100_000).nullable()
+export const automationOptions = z.strictObject({
+  /** Il file da cui "Aggiorna alla versione attuale del progetto". */
+  sourcePath: z.string().max(4000).nullable().optional(),
+  /** Quale campo dell'innesco va a quale Ingresso: codice del modulo → nome del campo. */
+  inputs: z.record(code, z.string().max(200)).optional(),
+  /** Solo per l'orario: "Recupera una volta" o "Salta". */
+  missed: z.enum(['catch-up', 'skip']).optional(),
+  concurrency: z.enum(['queue', 'skip', 'parallel']).optional(),
+  maxParallel: z.number().int().min(1).max(3).optional(),
+  /** Le caselle delle notifiche: `success` (spenta se manca), `error` e `approval` (accese se mancano). */
+  notify: z.strictObject({ success: z.boolean().optional(), error: z.boolean().optional(), approval: z.boolean().optional() }).optional(),
+  dayCapUsd: capUsd.optional(),
+  monthCapUsd: capUsd.optional(),
+  maxRunsDay: z.number().int().min(1).max(10_000).optional(),
+  pendingHours: z.number().int().min(1).max(24 * 365).optional(),
+})
+export type AutomationOptions = z.infer<typeof automationOptions>
+
 const historyFilter = z.strictObject({
   automationId: code.optional(),
   status: code.optional(),
@@ -176,6 +201,11 @@ const fromEngine = z.discriminatedUnion('type', [
   }),
   z.strictObject({ v, type: z.literal('pending.changed'), count: z.number().int().nonnegative() }),
   z.strictObject({ v, type: z.literal('automations.changed') }),
+  /**
+   * Il motore lavora (un'esecuzione in corso, o un orario entro pochi minuti): il principale tiene sveglio il
+   * processo (powerSaveBlocker, App Nap sul Mac, docs/tappa-3.md 2.9). false quando non serve più.
+   */
+  z.strictObject({ v, type: z.literal('busy'), busy: z.boolean() }),
   z.strictObject({ v, type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), text: text(4000) }),
   z.strictObject({ v, type: z.literal('reply'), re: id, body: z.unknown() }),
 ])
@@ -227,6 +257,19 @@ const replies = {
     z.strictObject({ ok: z.literal(false), code, message: text(), server: text(200) }),
   ]),
   'secret.get': z.union([z.strictObject({ ok: z.literal(true), value: text(100_000) }), z.strictObject({ ok: z.literal(false) })]),
+  // Le automazioni (collegamenti della tappa 3): le risposte del motore che il principale passa all'interfaccia.
+  'automation.save': z.union([
+    z.strictObject({ ok: z.literal(true), id: code }),
+    z.strictObject({ ok: z.literal(false), errors: z.array(text(500)).max(20) }),
+    z.strictObject({ ok: z.literal(false), code }),
+  ]),
+  'automation.remove': z.strictObject({ ok: z.boolean() }),
+  'automation.setEnabled': z.strictObject({ ok: z.boolean() }),
+  'automation.runNow': z.union([z.strictObject({ ok: z.literal(true), runId: code }), z.strictObject({ ok: z.literal(false), code, runId: code.optional() })]),
+  'automations.list': z.strictObject({ items: z.array(z.looseObject({ id: code })).max(10_000), paused: z.boolean() }),
+  'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable() }),
+  'pending.list': z.strictObject({ items: z.array(z.looseObject({ id: code, runId: code, kind: code })).max(10_000) }),
+  'pending.answer': z.strictObject({ ok: z.boolean() }),
   /** Le richieste che un pacchetto successivo riempirà rispondono così finché non ci sono. */
   generic: z.union([z.strictObject({ ok: z.literal(false), code }), z.record(z.string(), z.unknown())]),
 } as const
