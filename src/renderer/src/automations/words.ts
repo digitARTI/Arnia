@@ -160,7 +160,9 @@ export function pendingWhat(item: { kind: string; question: unknown }, t: Transl
 
 /** Che cosa chiede una conferma di sicurezza in coda (`confirms:list`). */
 export function confirmWhat(item: { kind: string; module: string; target: string }, t: Translate): string {
-  if (item.target && (item.kind === 'write' || item.kind === 'server-tool' || item.kind === 'site')) return t(`auto.pending.what.${item.kind}`, { target: item.target })
+  const kinds = ['write', 'server-tool', 'site', 'move', 'draft'] as const
+  const kind = kinds.find((k) => k === item.kind)
+  if (item.target && kind) return t(`auto.pending.what.${kind}`, { target: item.target })
   return t('auto.pending.what.confirm', { name: item.module })
 }
 

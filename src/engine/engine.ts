@@ -22,6 +22,7 @@ import { dayKey, spendGuard } from './spend'
 import { executeRun, memoryOf, resumePlan, type RunPorts } from './runner'
 import { openStore, type EffectRow, type RunRow, type Store } from './store'
 import { loginFromSecret, testLogin } from './mail/account'
+import { ENGINE_TOOLS, runEngineTool, type EngineToolContext } from './tools'
 import { imapSource } from './mail/imap'
 import type { MailSource } from './mail/source'
 import { configureWebhook, DEFAULT_PORT, webhookHub } from './triggers/webhook'
@@ -859,6 +860,20 @@ export class Engine {
   private async tool(runId: string, run: LiveRun, request: ToolRequest, signal: AbortSignal): Promise<string> {
     const once = async (): Promise<{ ok: true; text: string } | { ok: false; code: string; message: string }> => {
       const requestId = randomUUID()
+      // Sposta file e Salva bozza email: il principale dà solo il permesso (lo stesso cancello, la stessa conferma),
+      // il motore esegue. Così la bozza usa la casella dell'innesco senza che la password passi altrove.
+      if (!request.server && ENGINE_TOOLS.has(request.name)) {
+        const allowed = (await this.request('gate.authorize', { runId, requestId, request }, 0)) as
+          | { ok: true }
+          | { ok: false; code: string; message?: string; confirmId?: string }
+        if (!allowed.ok) return { ok: false, code: allowed.code, message: allowed.code === 'needs-confirm' ? (allowed.confirmId ?? '') : (allowed.message ?? '') }
+        try {
+          return { ok: true, text: await runEngineTool(request, this.engineToolContext(run)) }
+        } catch (error) {
+          const code = (error as { code?: unknown }).code
+          return { ok: false, code: typeof code === 'string' ? code : 'unknown', message: error instanceof Error ? error.message : String(error) }
+        }
+      }
       const abort = () => this.send({ type: 'tool.abort', requestId })
       signal.addEventListener('abort', abort)
       try {
@@ -883,6 +898,20 @@ export class Engine {
     // Consentita senza domanda (un pre-consenso rimasto nel principale dopo un riavvio del motore): la conferma è chiusa.
     if (request.site) this.closeConfirm(runId, request.site)
     return reply.text
+  }
+
+  /** Per la bozza: la casella dell'innesco email dell'automazione, se l'esecuzione ne viene. */
+  private engineToolContext(run: LiveRun): EngineToolContext {
+    const row = run.automationId ? this.store?.automationOf(run.automationId) : null
+    if (row?.trigger_kind !== 'email') return {}
+    let accountId: unknown
+    try {
+      accountId = (JSON.parse(row.trigger_json) as { accountId?: unknown } | null)?.accountId
+    } catch {
+      return {}
+    }
+    if (typeof accountId !== 'string' || !accountId) return {}
+    return { mail: { source: this.deps.mailSource ?? imapSource(), login: () => this.mailLogin(accountId) } }
   }
 
   /** Aspetta la risposta della persona a una conferma in coda: vero se ha consentito. */

@@ -3,12 +3,17 @@
 import type { Localized } from './modules'
 import type { ToolSpec } from './openai'
 
-export type ToolName = 'list_files' | 'read_file' | 'search_files' | 'write_file' | 'fetch_url'
+export type ToolName = 'list_files' | 'read_file' | 'search_files' | 'write_file' | 'fetch_url' | 'move_file' | 'save_draft'
 
 export interface ToolDef extends ToolSpec {
   name: ToolName
-  /** Il campo vero/falso del modulo Agente che lo consente. */
-  enabledBy: 'readFiles' | 'writeFiles' | 'web'
+  /**
+   * Il campo vero/falso del modulo Agente che lo consente. 'module': lo usa solo il modulo con l'effetto preciso
+   * (Sposta file, Salva bozza email), mai un Agente.
+   */
+  enabledBy: 'readFiles' | 'writeFiles' | 'web' | 'module'
+  /** Falso se non lavora in una cartella (la bozza va nella casella di posta). Se manca, vero tranne per il web. */
+  usesFolder?: boolean
   label: Localized
   /** Vero se agisce fuori dall'app: serve l'approvazione della persona. */
   sideEffects: boolean
@@ -75,8 +80,45 @@ export const TOOLS: ToolDef[] = [
   },
 ]
 
+/**
+ * Gli strumenti dei moduli con un effetto preciso (voce 3.15). Non arrivano mai a un modello: li chiede il modulo,
+ * con argomenti già controllati, e li esegue il motore dopo il sì del cancello nel processo principale.
+ */
+export const MODULE_TOOLS: ToolDef[] = [
+  {
+    name: 'move_file',
+    enabledBy: 'module',
+    label: { it: 'Sposta un file', en: 'Move a file' },
+    sideEffects: true,
+    description: 'Move a file of the folder into one of its subfolders, without replacing anything.',
+    parameters: {
+      type: 'object',
+      properties: { path: { type: 'string' }, to: { type: 'string' } },
+      required: ['path', 'to'],
+    },
+  },
+  {
+    name: 'save_draft',
+    enabledBy: 'module',
+    usesFolder: false,
+    label: { it: 'Salva una bozza email', en: 'Save an email draft' },
+    sideEffects: true,
+    description: 'Save an email draft in the Drafts folder of the account. It is never sent.',
+    parameters: {
+      type: 'object',
+      properties: { to: { type: 'string' }, subject: { type: 'string' }, text: { type: 'string' }, inReplyTo: { type: 'string' } },
+      required: ['to', 'text'],
+    },
+  },
+]
+
 export function toolDef(name: string): ToolDef | undefined {
-  return TOOLS.find((tool) => tool.name === name)
+  return TOOLS.find((tool) => tool.name === name) ?? MODULE_TOOLS.find((tool) => tool.name === name)
+}
+
+/** Vero se lo strumento lavora dentro una cartella, che deve essere autorizzata per il progetto. */
+export function usesFolder(def: ToolDef): boolean {
+  return def.usesFolder ?? def.enabledBy !== 'web'
 }
 
 /** Gli strumenti consentiti dalla configurazione di un modulo Agente. */

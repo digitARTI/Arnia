@@ -298,6 +298,12 @@ const replies = {
   shutdown: z.strictObject({ ok: z.boolean() }),
   ping: z.strictObject({ pong: z.literal(true) }),
   'gate.begin': z.union([z.strictObject({ ok: z.literal(true) }), z.strictObject({ ok: z.literal(false), code })]),
+  // Sposta file e Salva bozza email: il principale dà solo il permesso; una conferma in coda dice il codice della voce.
+  'gate.authorize': z.union([
+    z.strictObject({ ok: z.literal(true) }),
+    z.strictObject({ ok: z.literal(false), code: z.literal('needs-confirm'), confirmId: code }),
+    z.strictObject({ ok: z.literal(false), code, message: text() }),
+  ]),
   'tool.run': z.union([z.strictObject({ ok: z.literal(true), text: text(10_000_000) }), z.strictObject({ ok: z.literal(false), code, message: text() })]),
   'mcp.tools': z.union([
     z.strictObject({ ok: z.literal(true), tools: z.array(serverTool) }),

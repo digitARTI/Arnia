@@ -512,6 +512,119 @@ const output: ModuleDefinition = {
 }
 
 const textIn: PortDef = { id: 'text', label: { it: 'Testo', en: 'Text' }, type: 'text', required: true }
+// I moduli con un effetto preciso (voce 3.15, template di automazione). Non scelgono nulla da soli: ricevono
+// gli argomenti dai collegamenti, li controllano e chiedono un solo strumento, che passa dal cancello del processo
+// principale e chiede sempre il permesso. Così un template fa solo ciò che dice.
+
+const saveFile: ModuleDefinition = {
+  type: 'saveFile',
+  version: 1,
+  category: 'output',
+  label: { it: 'Salva in un file', en: 'Save to a file' },
+  description: {
+    it: 'Salva il testo che riceve in un file di testo della cartella scelta. Prima ti chiede il permesso. Se il file c’è già, lo sostituisce.',
+    en: 'Saves the text it receives in a text file of the chosen folder. It asks your permission first. If the file is already there, it replaces it.',
+  },
+  inputs: [
+    { id: 'text', label: { it: 'Testo', en: 'Text' }, type: 'text', required: true },
+    { id: 'name', label: { it: 'Nome del file', en: 'File name' }, type: 'text' },
+  ],
+  outputs: [{ id: 'text', label: { it: 'File salvato', en: 'Saved file' }, type: 'text' }],
+  fields: [
+    {
+      id: 'folder',
+      label: { it: 'Cartella', en: 'Folder' },
+      help: {
+        it: 'Dove salvare il file. La scegli con la finestra di sistema.',
+        en: 'Where to save the file. You choose it with the system window.',
+      },
+      kind: 'folder',
+      required: true,
+    },
+    {
+      id: 'fileName',
+      label: { it: 'Nome del file', en: 'File name' },
+      help: {
+        it: 'Per esempio note.md. Vale se all’ingresso Nome del file non arriva nulla. Solo un nome, senza cartelle.',
+        en: 'For example notes.md. Used when nothing arrives at the File name input. Just a name, with no folders.',
+      },
+      kind: 'text',
+      default: 'risultato.md',
+    },
+  ],
+  permissions: ['files.write'],
+  sideEffects: true,
+  dataMayLeaveDevice: false,
+  summarize: (c) => short(str(c.fileName)),
+}
+
+const moveFile: ModuleDefinition = {
+  type: 'moveFile',
+  version: 1,
+  category: 'output',
+  label: { it: 'Sposta file', en: 'Move file' },
+  description: {
+    it: 'Sposta un file della cartella scelta in una sua sottocartella, e la crea se manca. Prima ti chiede il permesso. Non sostituisce mai un file che c’è già.',
+    en: 'Moves a file of the chosen folder into one of its subfolders, and creates it if it is missing. It asks your permission first. It never replaces a file that is already there.',
+  },
+  inputs: [
+    { id: 'path', label: { it: 'File da spostare', en: 'File to move' }, type: 'text', required: true },
+    { id: 'to', label: { it: 'Sottocartella', en: 'Subfolder' }, type: 'text', required: true },
+  ],
+  outputs: [{ id: 'text', label: { it: 'Nuovo percorso', en: 'New path' }, type: 'text' }],
+  fields: [
+    {
+      id: 'folder',
+      label: { it: 'Cartella', en: 'Folder' },
+      help: {
+        it: 'La cartella dei file da spostare: il file deve stare qui dentro, e la sottocartella pure. La scegli con la finestra di sistema.',
+        en: 'The folder of the files to move: the file must be inside it, and so must the subfolder. You choose it with the system window.',
+      },
+      kind: 'folder',
+      required: true,
+    },
+  ],
+  permissions: ['files.read', 'files.write'],
+  sideEffects: true,
+  dataMayLeaveDevice: false,
+  summarize: () => '',
+}
+
+const emailDraft: ModuleDefinition = {
+  type: 'emailDraft',
+  version: 1,
+  category: 'output',
+  label: { it: 'Salva bozza email', en: 'Save email draft' },
+  description: {
+    it: 'Salva una bozza di risposta nella cartella Bozze della casella che ha ricevuto l’email. Non la invia: la mandi tu. Prima ti chiede il permesso. Funziona nelle automazioni su nuova email.',
+    en: 'Saves a draft reply in the Drafts folder of the mailbox that received the email. It does not send it: you do. It asks your permission first. It works in automations on a new email.',
+  },
+  inputs: [
+    { id: 'to', label: { it: 'Destinatario', en: 'Recipient' }, type: 'text', required: true },
+    { id: 'subject', label: { it: 'Oggetto', en: 'Subject' }, type: 'text' },
+    { id: 'text', label: { it: 'Testo', en: 'Text' }, type: 'text', required: true },
+    { id: 'replyTo', label: { it: 'In risposta al messaggio', en: 'In reply to the message' }, type: 'text' },
+  ],
+  outputs: [{ id: 'text', label: { it: 'Esito', en: 'Result' }, type: 'text' }],
+  fields: [
+    {
+      id: 'subjectPrefix',
+      label: { it: 'Prima dell’oggetto', en: 'Before the subject' },
+      help: {
+        it: 'Si aggiunge all’oggetto, se non c’è già. Di solito Re: per una risposta.',
+        en: 'It is added to the subject, if it is not there already. Usually Re: for a reply.',
+      },
+      kind: 'text',
+      advanced: true,
+      default: 'Re: ',
+    },
+  ],
+  permissions: ['network', 'secrets'],
+  sideEffects: true,
+  dataMayLeaveDevice: true,
+  summarize: () => '',
+}
+
 const noEffects: Pick<ModuleDefinition, 'permissions' | 'sideEffects' | 'dataMayLeaveDevice'> = {
   permissions: [],
   sideEffects: false,
@@ -924,7 +1037,7 @@ const fallible = (def: ModuleDefinition): ModuleDefinition => ({
 })
 
 export const builtinModules: Registry = new Map(
-  [input, instructions, model, agent, knowledge, condition, router, merge, transform, approval, subagent, loop, output].map((d) => [
+  [input, instructions, model, agent, knowledge, condition, router, merge, transform, approval, subagent, loop, output, saveFile, moveFile, emailDraft].map((d) => [
     d.type,
     FALLIBLE.has(d.type) ? fallible(d) : d,
   ]),

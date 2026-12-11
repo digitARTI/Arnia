@@ -315,7 +315,17 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
         kind: question.kind,
         module: 'module' in question ? question.module : '',
         target:
-          question.kind === 'write' ? question.path : question.kind === 'server-tool' ? `${question.server}/${question.tool}` : question.kind === 'site' ? question.site : '',
+          question.kind === 'write'
+            ? question.path
+            : question.kind === 'server-tool'
+              ? `${question.server}/${question.tool}`
+              : question.kind === 'site'
+                ? question.site
+                : question.kind === 'move'
+                  ? `${question.from} → ${question.to}`
+                  : question.kind === 'draft'
+                    ? question.to
+                    : '',
         at,
       })),
 

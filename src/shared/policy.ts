@@ -2,7 +2,7 @@
 // e l'interfaccia, che le mostra: così il riepilogo "Che cosa può fare" dice ciò che succede davvero.
 import { builtinModules, embedded, type Registry } from './modules'
 import { loadProject, type Project, type ProjectModule } from './project'
-import { toolDef } from './tools'
+import { toolDef, usesFolder } from './tools'
 
 /** Quanti progetti possono stare uno dentro l'altro: lo stesso limite del motore. */
 const MAX_DEPTH = 5
@@ -95,16 +95,26 @@ export function allowedUse(project: Project, module: ProjectModule, use: ToolUse
     if (module.type !== 'agent' || !servers.includes(use.server)) return 'not-allowed'
   } else {
     const def = toolDef(use.name)
-    if (!def || module.type !== 'agent' || c[def.enabledBy] !== true) return 'not-allowed'
-    if (def.enabledBy !== 'web' && (typeof c.folder !== 'string' || !c.folder || c.folder !== use.folder)) return 'not-allowed'
+    if (!def) return 'not-allowed'
+    const own = MODULE_TOOL[module.type]
+    if (own !== undefined) {
+      // Un modulo con un effetto preciso usa solo il suo strumento, nella sua cartella (la bozza in nessuna).
+      if (use.name !== own) return 'not-allowed'
+    } else if (module.type !== 'agent' || def.enabledBy === 'module' || c[def.enabledBy] !== true) return 'not-allowed'
+    const folder = typeof c.folder === 'string' ? c.folder : ''
+    if (usesFolder(def) ? !folder || folder !== use.folder : use.folder !== '') return 'not-allowed'
   }
   const limits = project.permissions
-  const usesFolder = use.name === 'knowledge' || (!use.server && toolDef(use.name)?.enabledBy !== 'web')
-  if (usesFolder && limits.folders.length > 0 && !limits.folders.includes(use.folder)) return 'outside-limits'
+  const def = use.server ? undefined : toolDef(use.name)
+  const folderUsed = use.name === 'knowledge' || (def !== undefined && usesFolder(def))
+  if (folderUsed && limits.folders.length > 0 && !limits.folders.includes(use.folder)) return 'outside-limits'
   const toolName = use.server ? `${use.server}/${use.name}` : use.name
   if (limits.tools.length > 0 && !limits.tools.includes(toolName) && !(use.server && limits.tools.includes(use.server))) return 'outside-limits'
   return null
 }
+
+/** I moduli con un effetto preciso (voce 3.15) e l'unico strumento che ciascuno può chiedere. */
+export const MODULE_TOOL: Readonly<Record<string, string>> = { saveFile: 'write_file', moveFile: 'move_file', emailDraft: 'save_draft' }
 
 export interface ApprovalQuestion {
   /** Lo strumento integrato o quello del server. */
@@ -251,4 +261,14 @@ export function unpricedBackups(project: Project, isLocal: (profile: string) => 
     }
   }
   return found
+}
+
+/**
+ * Il contenuto di un involucro di `wrapUntrusted`, se il testo è proprio un involucro intero; altrimenti il testo.
+ * Serve ai moduli con un effetto preciso, che ricevono un dato da fuori (il percorso di un file, l'oggetto di
+ * un'email) per usarlo come argomento controllato, non per farlo leggere a un modello.
+ */
+export function unwrapUntrusted(text: string): string {
+  const match = /^<(email|webhook|file)(?:\s[^>\n]*)?>\n([\s\S]*)\n<\/\1>$/.exec(text)
+  return match && !/<\s*\/?\s*(?:email|webhook|file)/i.test(match[2]) ? match[2] : text
 }

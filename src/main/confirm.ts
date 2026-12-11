@@ -33,8 +33,9 @@ export function createConfirm(t: () => Texts, parent: () => BrowserWindow | null
     const texts = t()
     // Una richiesta di uno strumento con la finestra in secondo piano: lo dice una notifica (prima lo faceva l'interfaccia).
     const win = parent()
-    if (q.kind === 'write' || q.kind === 'server-tool' || q.kind === 'site') {
-      notifyIfAway(win, fill(texts.askNotify, q), q.kind === 'write' ? q.path : q.kind === 'server-tool' ? q.tool : q.site)
+    if (q.kind === 'write' || q.kind === 'server-tool' || q.kind === 'site' || q.kind === 'move' || q.kind === 'draft') {
+      const target = q.kind === 'write' ? q.path : q.kind === 'server-tool' ? q.tool : q.kind === 'site' ? q.site : q.kind === 'move' ? q.from : q.to
+      notifyIfAway(win, fill(texts.askNotify, q), target)
     }
     if (fixedAnswer === 'si' || fixedAnswer === 'no') {
       console.log(`[prova] conferma ${q.kind}: ${fixedAnswer}`)
@@ -43,7 +44,11 @@ export function createConfirm(t: () => Texts, parent: () => BrowserWindow | null
     const [message, detail] =
       q.kind === 'write'
         ? [fill(texts.write, q), fill(texts.writeDetail, { content: clip(q.content) })]
-        : q.kind === 'server-tool'
+        : q.kind === 'move'
+          ? [fill(texts.move, q), fill(texts.moveDetail, q)]
+          : q.kind === 'draft'
+            ? [fill(texts.draft, q), fill(texts.draftDetail, { subject: q.subject, text: clip(q.text) })]
+            : q.kind === 'server-tool'
           ? [fill(texts.serverTool, q), fill(texts.serverToolDetail, { args: clip(JSON.stringify(q.args, null, 2)) })]
           : q.kind === 'site'
             ? [fill(texts.site, q), fill(texts.siteDetail, { url: clip(q.url) })]

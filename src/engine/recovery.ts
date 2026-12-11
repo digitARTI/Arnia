@@ -2,7 +2,7 @@
 // 2-6 e 8: che cosa fare di ogni esecuzione rimasta a metà e di ogni effetto senza esito. I passi 7, 9 e
 // 10 (gate.begin, runProject con ripresa, evento `recovered`) li fa il motore con il distributore.
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { loadProject, type Project } from '../shared/project'
 import { keepable, keptValues, type Checkpoint } from '../shared/resume'
 import type { Verify } from './journal'
@@ -18,6 +18,8 @@ export type Verifier = (verify: Verify) => 'done' | 'unknown'
 
 /** Il controllo vero: il file c'è e ha l'impronta del contenuto che doveva avere. */
 export const fileVerifier: Verifier = (verify) => {
+  // Uno spostamento è avvenuto se il file è arrivato e non è più dov'era.
+  if (verify.kind === 'move') return existsSync(verify.to) && !existsSync(verify.from) ? 'done' : 'unknown'
   if (verify.kind !== 'file') return 'unknown'
   try {
     return createHash('sha256').update(readFileSync(verify.path, 'utf8')).digest('hex') === verify.sha256 ? 'done' : 'unknown'

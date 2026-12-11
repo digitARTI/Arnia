@@ -6,6 +6,8 @@ import type { KnowledgeRequest, KnowledgeResult, KnowledgeSummary } from './know
 import type { ChatMessage, ChatResult, ToolSpec } from './openai'
 import type { Project, ProjectModule } from './project'
 import { specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
+import { checkAddress } from './mail'
+import { unwrapUntrusted } from './policy'
 
 export type RunErrorCode =
   | 'unknown-type'
@@ -143,6 +145,17 @@ function backupHelps(failure: RunFailure, onCap: boolean): boolean {
   const cause = failure.cause as { status?: unknown; fatal?: unknown; code?: unknown } | null | undefined
   if (cause?.fatal === true) return false
   return typeof cause?.status === 'number' || cause?.code === 'unknown-profile' || retryable(failure)
+}
+
+/** Un argomento che un modulo con un effetto preciso non accetta: il modulo non chiede lo strumento. */
+const badArgument = (moduleId: string, code: 'bad-name' | 'bad-address', message: string): Failure =>
+  new Failure({ type: 'error', code: 'module', moduleId, cause: { code, message } })
+
+/** Un solo nome di file o di cartella: niente cartelle, niente "..", niente caratteri che Windows non accetta. */
+function plainName(value: string): string | null {
+  const name = value.trim()
+  if (!name || name.length > 100 || name === '.' || name === '..' || /[\\/:*?"<>|\u0000-\u001f]/.test(name)) return null
+  return name
 }
 
 /** Una ripresa che non corrisponde a ciò che era registrato: nessuna strada alternativa la sistema. */
@@ -788,6 +801,42 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             values.set(`${module.id}.text`, joined)
             host.emit({ type: 'step', moduleId: module.id, received: [list], produced: joined, usage: usage.get(module.id) })
           }
+        } else if (module.type === 'saveFile' || module.type === 'moveFile' || module.type === 'emailDraft') {
+          // Un modulo con un effetto preciso: controlla gli argomenti, poi chiede uno strumento solo, dal cancello.
+          if (!host.callTool) throw new Error('Actions cannot be done here.')
+          let request: Pick<ToolRequest, 'name' | 'args' | 'folder'>
+          const got = (port: string) => unwrapUntrusted(text(input(module, port)))
+          if (module.type === 'saveFile') {
+            const named = got('name').trim() || withVariables(module.config.fileName)
+            const name = plainName(named)
+            if (!name) throw badArgument(module.id, 'bad-name', `Not a plain file name: ${named.slice(0, 200)}`)
+            request = { name: 'write_file', args: { path: name, content: text(input(module, 'text')) }, folder: text(module.config.folder) }
+          } else if (module.type === 'moveFile') {
+            const to = plainName(got('to'))
+            if (!to) throw badArgument(module.id, 'bad-name', `Not a plain folder name: ${got('to').slice(0, 200)}`)
+            request = { name: 'move_file', args: { path: got('path').trim(), to }, folder: text(module.config.folder) }
+          } else {
+            const to = checkAddress(got('to'))
+            // Un solo indirizzo: una virgola, un nome o un a capo vogliono dire altri destinatari, o intestazioni.
+            if (!to) throw badArgument(module.id, 'bad-address', `Not a single email address: ${got('to').slice(0, 200)}`)
+            const prefix = text(module.config.subjectPrefix ?? 'Re: ')
+            const subject = got('subject').replace(/\s+/g, ' ').trim()
+            const replyTo = got('replyTo').trim()
+            request = {
+              name: 'save_draft',
+              args: {
+                to,
+                subject: prefix.trim() && !subject.toLowerCase().startsWith(prefix.trim().toLowerCase()) ? `${prefix}${subject}` : subject,
+                text: text(input(module, 'text')),
+                ...(/^<[^<>\s]{1,300}>$/.test(replyTo) ? { inReplyTo: replyTo } : {}),
+              },
+              folder: '',
+            }
+          }
+          const reply = await host.callTool(module.id, { ...request, path: [module.id], inner: false, site: siteOf(module.id) }, controller.signal)
+          if (controller.signal.aborted) return ended()
+          values.set(`${module.id}.text`, reply)
+          host.emit({ type: 'step', moduleId: module.id, received: Object.values(request.args).map(text), produced: reply })
         } else if (module.type === 'output') {
           host.emit({ type: 'step', moduleId: module.id, received: [text(input(module, 'text'))], produced: '' })
           host.emit({ type: 'output', moduleId: module.id, text: text(input(module, 'text')) })

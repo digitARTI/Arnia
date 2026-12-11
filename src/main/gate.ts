@@ -16,12 +16,16 @@ import {
   type WebState,
 } from '../shared/policy'
 import { loadProject, type Project } from '../shared/project'
-import { toolDef } from '../shared/tools'
+import { toolDef, usesFolder } from '../shared/tools'
 import type { Grants } from './grants'
 
 /** Che cosa chiedere alla persona. */
 export type Confirmation =
   | { kind: 'write'; module: string; path: string; content: string }
+  /** Spostare un file in una sottocartella (Sposta file, voce 3.15). */
+  | { kind: 'move'; module: string; from: string; to: string }
+  /** Salvare una bozza nella casella di posta (Salva bozza email, voce 3.15): destinatario, oggetto, inizio del testo. */
+  | { kind: 'draft'; module: string; to: string; subject: string; text: string }
   | { kind: 'server-tool'; module: string; server: string; tool: string; args: Record<string, unknown> }
   | { kind: 'site'; module: string; url: string; site: string }
   /** Aggiungere un server che è un programma: verrà eseguito sul computer. */
@@ -276,8 +280,9 @@ export class ToolGate {
     if (server) {
       if (!this.deps.mcp.knows(server, name) || this.deps.mcp.policy(server, name) === 'off') return refuse('unknown-tool')
     } else {
-      const usesFolder = name === 'knowledge' || toolDef(name)?.enabledBy !== 'web'
-      if (usesFolder && !this.deps.grants.hasFolder(projectId, folder)) return refuse('folder-not-approved')
+      const def = toolDef(name)
+      const folderUsed = name === 'knowledge' || def === undefined || usesFolder(def)
+      if (folderUsed && !this.deps.grants.hasFolder(projectId, folder)) return refuse('folder-not-approved')
     }
 
     // L'impronta della richiesta intera (non solo dell'inizio mostrato): un pre-consenso vale solo per questa.
@@ -287,9 +292,14 @@ export class ToolGate {
 
     const serverAlways = server ? this.deps.grants.hasServerTool(projectId, server, name) : false
     if (needsApproval({ name, server, inner: path.length > 1, config: module.config, serverAlways, unattended, confirmEffects: run.confirmEffects })) {
+      const arg = (key: string, max = PREVIEW) => (isString(args[key]) ? args[key].slice(0, max) : '')
       const question: Confirmation = server
         ? { kind: 'server-tool', module: names, server, tool: name, args }
-        : { kind: 'write', module: names, path: isString(args.path) ? args.path : '', content: isString(args.content) ? args.content.slice(0, PREVIEW) : '' }
+        : name === 'move_file'
+          ? { kind: 'move', module: names, from: arg('path', 2000), to: arg('to', 200) }
+          : name === 'save_draft'
+            ? { kind: 'draft', module: names, to: arg('to', 300), subject: arg('subject', 300), text: arg('text') }
+            : { kind: 'write', module: names, path: arg('path'), content: arg('content') }
       const answer = await this.ask(run, runId, keyOf(question.kind), question)
       if (answer === 'no') return refuse('refused')
       if (answer !== 'yes') return answer

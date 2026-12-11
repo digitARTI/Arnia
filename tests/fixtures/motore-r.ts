@@ -66,6 +66,8 @@ export class Rig {
   private waiting = new Map<number, (body: unknown) => void>()
   private listeners: ((m: Message) => void)[] = []
   gate: (m: Message) => unknown = () => ({ ok: true })
+  /** La risposta a gate.authorize, per gli strumenti che il motore esegue da sé (Sposta file, Salva bozza email). */
+  authorize: (m: Message) => unknown = () => ({ ok: true })
   /** Gli strumenti dei server che il finto principale offre. */
   serverTools: Record<string, unknown>[] = []
   /** L'impronta della chiave di un webhook, come la dà il custode del principale (W). */
@@ -101,6 +103,7 @@ export class Rig {
     if (m.type === 'reply') this.waiting.get(m.re as number)?.(m.body)
     else if (m.type === 'secret.get') this.reply(m, this.secret(m))
     else if (m.type === 'gate.begin') this.reply(m, this.gate(m))
+    else if (m.type === 'gate.authorize') this.reply(m, this.authorize(m))
     else if (m.type === 'mcp.tools') this.reply(m, { ok: true, tools: this.serverTools })
     else if (m.type === 'tool.run') this.onTool(m.request as Record<string, unknown>, (body) => this.reply(m, body))
     for (const listener of [...this.listeners]) listener(m)

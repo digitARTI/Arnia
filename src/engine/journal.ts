@@ -7,11 +7,15 @@ import { isAbsolute, relative, resolve } from 'node:path'
 import type { ToolRequest } from '../shared/engine'
 import { toolDef } from '../shared/tools'
 import type { UnknownEffectAnswer } from './pending'
+import { moveTarget } from './tools'
 import type { RunPorts } from './runner'
 import type { EffectRow, Store } from './store'
 
-/** Ciò che serve per controllare dopo un arresto se l'effetto è avvenuto. */
-export type Verify = { kind: 'file'; path: string; sha256: string }
+/**
+ * Ciò che serve per controllare dopo un arresto se l'effetto è avvenuto: per una scrittura il file con
+ * quell'impronta, per uno spostamento (Sposta file) il file arrivato e sparito da dov'era.
+ */
+export type Verify = { kind: 'file'; path: string; sha256: string } | { kind: 'move'; from: string; to: string }
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
@@ -27,9 +31,20 @@ export function argsHash(request: ToolRequest): string {
   return sha256(JSON.stringify({ name: request.name, server: request.server ?? null, folder: request.folder, args: request.args }))
 }
 
-/** Per `write_file`: il percorso e l'impronta del contenuto che dovrà avere. Solo dentro la cartella. */
+/** Per `write_file`: il percorso e l'impronta del contenuto che dovrà avere. Per `move_file`: da dove e dove. Solo dentro la cartella. */
 export function verifyOf(request: ToolRequest): Verify | null {
-  if (request.server || request.name !== 'write_file' || !request.folder || !isAbsolute(request.folder)) return null
+  if (request.server || !request.folder || !isAbsolute(request.folder)) return null
+  if (request.name === 'move_file') {
+    const { path, to } = request.args
+    if (typeof path !== 'string' || typeof to !== 'string' || !path.trim() || !to.trim()) return null
+    const target = moveTarget(request.folder, path.trim(), to.trim())
+    const within = (p: string) => {
+      const rel = relative(request.folder, p)
+      return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+    }
+    return within(target.from) && within(target.to) ? { kind: 'move', ...target } : null
+  }
+  if (request.name !== 'write_file') return null
   const { path, content } = request.args
   if (typeof path !== 'string' || typeof content !== 'string') return null
   const target = resolve(request.folder, path)
