@@ -20,6 +20,7 @@ export type Verifier = (verify: Verify) => 'done' | 'unknown'
 export const fileVerifier: Verifier = (verify) => {
   // Uno spostamento è avvenuto se il file è arrivato e non è più dov'era.
   if (verify.kind === 'move') return existsSync(verify.to) && !existsSync(verify.from) ? 'done' : 'unknown'
+  // La bozza si cerca in rete alla ripresa (il diario, `check`): qui resta sconosciuta.
   if (verify.kind !== 'file') return 'unknown'
   try {
     return createHash('sha256').update(readFileSync(verify.path, 'utf8')).digest('hex') === verify.sha256 ? 'done' : 'unknown'

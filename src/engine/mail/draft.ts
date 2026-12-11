@@ -43,19 +43,25 @@ function encodeWord(text: string): string {
 
 const base64Lines = (text: string) => (Buffer.from(text, 'utf8').toString('base64').match(/.{1,76}/g) ?? []).join('\r\n')
 
-/** Il messaggio RFC 5322 della bozza, oppure null se un campo non va. */
-export function buildDraft(draft: Draft, from: string, now: Date = new Date()): string | null {
+/** La parte del Message-ID prima della chiocciola: lettere, cifre, trattini. */
+const DRAFT_ID = /^[A-Za-z0-9-]{8,100}$/
+
+/**
+ * Il messaggio RFC 5322 della bozza, oppure null se un campo non va. `id` è la parte sinistra del Message-ID: il
+ * diario la registra prima di salvare, così dopo un arresto si può cercare la bozza (`findDraft`).
+ */
+export function buildDraft(draft: Draft, from: string, now: Date = new Date(), id: string = randomUUID()): string | null {
   const sender = checkAddress(from)
   const to = draft.to.map((a) => checkAddress(a))
   if (!sender || to.some((a) => a === null) || to.length > 50) return null
-  if (draft.text.length > MAX_DRAFT_CHARS || draft.subject.length > 1000) return null
+  if (draft.text.length > MAX_DRAFT_CHARS || draft.subject.length > 1000 || !DRAFT_ID.test(id)) return null
   const domain = sender.slice(sender.indexOf('@') + 1)
   const lines = [
     `From: ${sender}`,
     ...(to.length ? [`To: ${to.join(', ')}`] : []),
     `Subject: ${encodeWord(draft.subject)}`,
     `Date: ${now.toUTCString().replace('GMT', '+0000')}`,
-    `Message-ID: <${randomUUID()}@${domain}>`,
+    `Message-ID: <${id}@${domain}>`,
   ]
   const reply = draft.inReplyTo ? header(draft.inReplyTo) : ''
   if (/^<[^<>\s]{1,300}>$/.test(reply)) lines.push(`In-Reply-To: ${reply}`, `References: ${reply}`)
@@ -74,8 +80,8 @@ export function draftsFolder(folders: MailFolder[]): string | null {
 }
 
 /** Salva la bozza nella cartella Bozze dello stesso account. Non manda niente. */
-export async function saveDraft(source: MailSource, login: MailLogin, draft: Draft, now?: Date): Promise<SaveDraftResult> {
-  const raw = buildDraft(draft, login.user, now)
+export async function saveDraft(source: MailSource, login: MailLogin, draft: Draft, now?: Date, id?: string): Promise<SaveDraftResult> {
+  const raw = buildDraft(draft, login.user, now, id)
   if (raw === null) return { ok: false, code: 'bad-draft' }
   let session
   try {
@@ -90,6 +96,31 @@ export async function saveDraft(source: MailSource, login: MailLogin, draft: Dra
     return { ok: true, folder }
   } catch (error) {
     return { ok: false, code: error instanceof MailError ? error.code : classify(error) }
+  } finally {
+    await session.close().catch(() => {})
+  }
+}
+
+/**
+ * Dopo un arresto: la bozza con questo Message-ID (la parte sinistra) è nella cartella Bozze? 'found' o 'missing';
+ * 'unknown' se non si può sapere (rete, password, server senza ricerca). Solo lettura: la cartella si apre con EXAMINE.
+ */
+export async function findDraft(source: MailSource, login: MailLogin, id: string): Promise<'found' | 'missing' | 'unknown'> {
+  if (!DRAFT_ID.test(id)) return 'unknown'
+  let session
+  try {
+    session = await source.open(login)
+  } catch {
+    return 'unknown'
+  }
+  try {
+    if (!session.withMessageId) return 'unknown'
+    const folder = draftsFolder(await session.folders())
+    if (!folder) return 'unknown'
+    await session.examine(folder)
+    return (await session.withMessageId(`<${id}@`)).length > 0 ? 'found' : 'missing'
+  } catch {
+    return 'unknown'
   } finally {
     await session.close().catch(() => {})
   }

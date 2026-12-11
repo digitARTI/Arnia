@@ -16,6 +16,8 @@ export const ENGINE_TOOLS: ReadonlySet<string> = new Set(['move_file', 'save_dra
 export interface EngineToolContext {
   /** Per la bozza: la casella dell'innesco email dell'automazione. Manca fuori da un'automazione su nuova email. */
   mail?: { source: MailSource; login(): Promise<MailLogin | null> }
+  /** Per la bozza: la parte sinistra del Message-ID che il diario ha registrato con l'intento. */
+  draftId?: string
 }
 
 export type EngineToolCode = 'bad-arguments' | 'outside-folder' | 'not-found' | 'exists' | 'no-account' | 'draft' | 'unknown-tool'
@@ -87,7 +89,7 @@ async function draft(args: Record<string, unknown>, ctx: EngineToolContext): Pro
   const login = ctx.mail ? await ctx.mail.login() : null
   if (!ctx.mail || !login) throw fail('no-account', 'Save email draft works only in an automation that starts from a new email: it uses that mailbox.')
   const text = (key: string) => (typeof args[key] === 'string' ? (args[key] as string) : '')
-  const result = await saveDraft(ctx.mail.source, login, { to: [to], subject: text('subject'), text: text('text'), ...(text('inReplyTo') ? { inReplyTo: text('inReplyTo') } : {}) })
+  const result = await saveDraft(ctx.mail.source, login, { to: [to], subject: text('subject'), text: text('text'), ...(text('inReplyTo') ? { inReplyTo: text('inReplyTo') } : {}) }, undefined, ctx.draftId)
   if (!result.ok) throw fail('draft', `The draft was not saved (${result.code}).`)
   return `Draft saved in ${result.folder}. It was not sent.`
 }

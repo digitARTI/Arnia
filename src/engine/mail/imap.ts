@@ -84,6 +84,11 @@ class ImapSession implements MailSession {
     if (!done) throw new MailError('other', 'APPEND rifiutato')
   }
 
+  async withMessageId(messageId: string): Promise<number[]> {
+    const found = await this.client.search({ header: { 'message-id': messageId } }, { uid: true })
+    return Array.isArray(found) ? found : []
+  }
+
   async close(): Promise<void> {
     try {
       await this.client.logout()

@@ -13,7 +13,7 @@ import { loadProject, type Project } from '../shared/project'
 import { parseFromMain, parseReply, PROTOCOL_VERSION, type AskAnswer, type FromEngine, type FromMain, type ReplyType, type RunAsk } from '../shared/protocol'
 import type { Checkpoint } from '../shared/resume'
 import { Automations, type NotifyKind } from './automations'
-import { journalTool } from './journal'
+import { draftIdOf, journalTool, type Verify } from './journal'
 import { PendingQueue, type Outcome, type PendingItem, type UnknownEffectAnswer } from './pending'
 import { checkpointOf, fileVerifier, planRecovery, resumePoint, unknownQuestion, type Verifier } from './recovery'
 import { replayChat } from './replay'
@@ -26,6 +26,7 @@ import { loginFromSecret, testLogin } from './mail/account'
 import { checkAddress } from '../shared/mail'
 import { ENGINE_TOOLS, runEngineTool, type EngineToolContext } from './tools'
 import { imapSource } from './mail/imap'
+import { findDraft } from './mail/draft'
 import type { MailSource } from './mail/source'
 import { configureWebhook, DEFAULT_PORT, webhookHub } from './triggers/webhook'
 import type { Clock } from './triggers/types'
@@ -644,6 +645,7 @@ export class Engine {
           now: this.now,
           askUnknown: (effect, s) => this.askUnknown(runId, run, effect, s, options),
           stop: () => run.controller.abort(),
+          check: (verify) => this.checkDraft(runId, run, verify),
         },
         base.tool,
       ),
@@ -985,7 +987,8 @@ export class Engine {
           | { ok: false; code: string; message?: string; confirmId?: string }
         if (!allowed.ok) return { ok: false, code: allowed.code, message: allowed.code === 'needs-confirm' ? (allowed.confirmId ?? '') : (allowed.message ?? '') }
         try {
-          return { ok: true, text: await runEngineTool(request, this.engineToolContext(runId, run)) }
+          const draftId = request.name === 'save_draft' && this.store ? draftIdOf(this.store, runId, request.site) : undefined
+          return { ok: true, text: await runEngineTool(request, { ...this.engineToolContext(runId, run), ...(draftId ? { draftId } : {}) }) }
         } catch (error) {
           const code = (error as { code?: unknown }).code
           return { ok: false, code: typeof code === 'string' ? code : 'unknown', message: error instanceof Error ? error.message : String(error) }
@@ -1015,6 +1018,17 @@ export class Engine {
     // Consentita senza domanda (un pre-consenso rimasto nel principale dopo un riavvio del motore): la conferma è chiusa.
     if (request.site) this.closeConfirm(runId, request.site)
     return reply.text
+  }
+
+  /** Dopo un arresto: la bozza è nella cartella Bozze della casella dell'automazione? (voce 10) */
+  private async checkDraft(runId: string, run: LiveRun, verify: Verify): Promise<'done' | 'unknown'> {
+    if (verify.kind !== 'draft') return 'unknown'
+    const mail = this.engineToolContext(runId, run).mail
+    const login = mail ? await mail.login() : null
+    if (!mail || !login) return 'unknown'
+    const found = await findDraft(mail.source, login, verify.id)
+    this.log('info', `bozza dopo un arresto: ${found === 'found' ? 'trovata nella cartella Bozze' : found === 'missing' ? 'non trovata' : 'non si può controllare'}`)
+    return found === 'found' ? 'done' : 'unknown'
   }
 
   /** Per la bozza: la casella dell'innesco email dell'automazione, se l'esecuzione ne viene. */

@@ -38,6 +38,11 @@ export interface MailSession {
   waitForNews(ms: number, signal: AbortSignal): Promise<boolean>
   /** Aggiunge un messaggio a una cartella con i segni dati (APPEND): serve solo a "Salva bozza email". */
   append(folder: string, raw: Uint8Array, flags: string[]): Promise<void>
+  /**
+   * Gli UID dei messaggi della cartella aperta con questo Message-ID (SEARCH HEADER, che confronta per sottostringa).
+   * Serve solo a controllare dopo un arresto se una bozza è stata salvata. Facoltativo: senza, la bozza resta da chiedere.
+   */
+  withMessageId?(messageId: string): Promise<number[]>
   close(): Promise<void>
 }
 

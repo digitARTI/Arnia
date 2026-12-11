@@ -273,6 +273,11 @@ describe('nel motore, dopo il cancello', () => {
     // Ogni accesso (anche quelli del controllo della casella) è con l'account dell'innesco.
     expect(new Set(box.logins.map((l) => l.user))).toEqual(new Set(['io@gmail.com']))
     expect(box.appended).toHaveLength(1)
+    // Il Message-ID della bozza è quello che il diario ha registrato prima di salvarla (voce 10).
+    const effects = (rig.engine as unknown as { store: { effectsOf(r: string): { tool: string; verify_json: string | null }[] } }).store.effectsOf(started.runId!)
+    const verify = JSON.parse(effects.find((e) => e.tool === 'save_draft')!.verify_json!) as { kind: string; id: string }
+    expect(verify.kind).toBe('draft')
+    expect(box.appended[0].raw).toContain(`Message-ID: <${verify.id}@gmail.com>`)
     // La bozza chiede la password con il codice dell'esecuzione: il principale la dà anche a "Esegui ora" con l'automazione spenta.
     expect(rig.received.some((m) => m.type === 'secret.get' && m.kind === 'imap' && m.runId === started.runId)).toBe(true)
     rig.engine.shutdown()
