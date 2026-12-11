@@ -72,6 +72,16 @@ describe('preload delle automazioni', () => {
     expect(calls.at(-1)).toEqual({ kind: 'send', channel: 'panel:open', args: [{ view: 'pending' }] })
   })
 
+  it('gli inneschi: la chiave del webhook e gli account email hanno i loro canali e nessun altro', async () => {
+    expect(await invoked('webhookSecret', 'w')).toEqual({ kind: 'invoke', channel: 'webhook:secret', args: ['w'] })
+    expect(await invoked('renewWebhookSecret', 'w')).toEqual({ kind: 'invoke', channel: 'webhook:renew', args: ['w'] })
+    expect(await invoked('listMailAccounts')).toEqual({ kind: 'invoke', channel: 'mail:accounts', args: [] })
+    const input = { kind: 'gmail', address: 'a@gmail.com', password: 'x' }
+    expect(await invoked('saveMailAccount', input)).toEqual({ kind: 'invoke', channel: 'mail:save', args: [input] })
+    expect(await invoked('testMailAccount', 'm')).toEqual({ kind: 'invoke', channel: 'mail:test', args: ['m'] })
+    expect(await invoked('removeMailAccount', 'm')).toEqual({ kind: 'invoke', channel: 'mail:remove', args: ['m'] })
+  })
+
   it('ascolta le notizie del principale e smette quando richiesto', () => {
     const seen: unknown[] = []
     const stop = exposed.onPendingCount((n: unknown) => seen.push(n)) as () => void

@@ -82,7 +82,7 @@ contextBridge.exposeInMainWorld('arnia', {
   getLoginItem: () => ipcRenderer.invoke('system:login'),
   setLoginItem: (on: boolean) => ipcRenderer.invoke('system:login-set', on),
   cleanupAutomations: () => ipcRenderer.invoke('system:cleanup'),
-  // Canali che il processo principale deve ancora registrare (docs/tappa-3-U.md, "Per i collegamenti").
+  // Il pannello delle automazioni (docs/tappa-3-U.md, "Per i collegamenti").
   listAutomations: () => ipcRenderer.invoke('automations:list'),
   saveAutomationOptions: (options: unknown) => ipcRenderer.invoke('automation:options', options),
   setAutomationEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke('automation:enabled', { id, on: enabled }),
@@ -97,4 +97,12 @@ contextBridge.exposeInMainWorld('arnia', {
   onPanelTarget: (handler: (message: unknown) => void) => listen('panel:target', handler),
   onAutomationsChanged: (handler: (message: unknown) => void) => listen('automations:changed', handler),
   onPendingCount: (handler: (message: unknown) => void) => listen('pending:count', handler),
+  // Gli inneschi (C, W, E). La chiave del webhook si legge solo per un'automazione webhook già consentita; la password
+  // di un account email va al principale, che la cifra, e non torna mai indietro.
+  webhookSecret: (id: string) => ipcRenderer.invoke('webhook:secret', id),
+  renewWebhookSecret: (id: string) => ipcRenderer.invoke('webhook:renew', id),
+  listMailAccounts: () => ipcRenderer.invoke('mail:accounts'),
+  saveMailAccount: (input: unknown) => ipcRenderer.invoke('mail:save', input),
+  testMailAccount: (id: string) => ipcRenderer.invoke('mail:test', id),
+  removeMailAccount: (id: string) => ipcRenderer.invoke('mail:remove', id),
 })

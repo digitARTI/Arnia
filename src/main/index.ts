@@ -7,6 +7,7 @@ import { setEngineNotices } from './handlers/runs'
 import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
 import { createLogin, startedInBackground } from './login'
 import { createNotifier, systemNotice, type NoticeTarget } from './notify'
+import { createPanelWindow, panelTargetOfNotice } from './panel'
 import { registerServices } from './services'
 import { createSystemTray } from './tray'
 import { createWindow, currentWindow } from './windows'
@@ -65,10 +66,45 @@ function start(): void {
     const login = createLogin({ app, platform, execPath: process.execPath })
     const background = startedInBackground(process.argv, platform, platform === 'darwin' ? app.getLoginItemSettings() : undefined)
 
+    // --- Il pannello delle automazioni -----------------------------------------------------------------------
+    // La seconda finestra (decisione 11.1): stessa pagina e stesso preload, con `?view=panel&tab=…`.
+    const panel = createPanelWindow({
+      create: (query) => {
+        const win = createWindow(
+          (w) => {
+            if (devUrl) {
+              const url = new URL(devUrl)
+              for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
+              void w.loadURL(url.toString())
+            } else void w.loadFile(join(__dirname, '../renderer/index.html'), { query })
+          },
+          { title: services.lang() === 'it' ? 'Arnia: Automazioni' : 'Arnia: Automations', scenario: false },
+        )
+        return {
+          isDestroyed: () => win.isDestroyed(),
+          show: () => {
+            if (win.isMinimized()) win.restore()
+            win.show()
+            if (process.platform === 'darwin') app.focus({ steal: true })
+            win.focus()
+          },
+          send: (channel, target) => win.webContents.send(channel, target),
+        }
+      },
+    })
+    services.setPanelOpener((target) => panel.open(target))
+    /** A tutte le finestre: il pannello rilegge, la finestra del progetto annuncia (docs/tappa-3-U.md). */
+    const broadcast = (channel: string, payload?: unknown) => {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(channel, payload)
+    }
+
     // --- Notifiche e icona ---------------------------------------------------------------------------------
-    // Il clic su una notifica o su una voce dell'icona. Il pannello delle automazioni (seconda finestra,
-    // decisione 11.1) arriva col pacchetto U: fino ad allora si apre la finestra di Arnia.
-    const openTarget = (_target: NoticeTarget) => showWindow()
+    // Il clic su una notifica o su una voce dell'icona: il pannello, o la finestra di Arnia.
+    const openTarget = (target: NoticeTarget) => {
+      const where = panelTargetOfNotice(target)
+      if (where) panel.open(where)
+      else showWindow()
+    }
     const notifier = createNotifier({
       show: systemNotice,
       open: openTarget,
@@ -129,8 +165,14 @@ function start(): void {
     let awake: number | null = null
     setEngineNotices({
       notify: (notice) => notifier.engine(notice),
-      pendingChanged: (count) => tray.update({ pending: count }),
-      automationsChanged: () => void refresh(),
+      pendingChanged: (count) => {
+        tray.update({ pending: count })
+        broadcast('pending:count', count)
+      },
+      automationsChanged: () => {
+        void refresh()
+        broadcast('automations:changed')
+      },
       gaveUp: () => {
         tray.update({ engineDown: true })
         notifier.gaveUp()
@@ -217,29 +259,29 @@ function start(): void {
     powerMonitor.on('unlock-screen', () => engine.send('system', { event: 'resume' }))
 
     // Avvio all'accesso e "Togli automazioni e avvio all'accesso": i canali per le Impostazioni.
-    registerSystemChannels(ipcMain, {
-      login,
-      cleanup: () =>
-        cleanup({
-          confirm: (kind) =>
-            kind === 'cleanup'
-              ? ask(t().cleanup, t().cleanupDetail, t().cleanupYes, t().cancel)
-              : ask(t().archive, t().archiveDetail, t().archiveYes, t().archiveNo),
-          setLogin: (on) => login.set(on),
-          automationIds: async () => automationIdsOf(await engine.request('automations.list', {}, 10_000)),
-          disable: async (id) => {
-            const reply = (await engine.request('automation.setEnabled', { automationId: id, enabled: false }, 10_000)) as { ok?: unknown }
-            return reply.ok === true
-          },
-          deleteArchive: async () => {
-            await engine.stop('cleanup')
-            for (const name of readdirSync(userData)) {
-              if (/^archivio.*\.db(-wal|-shm|-journal)?$/.test(name)) rmSync(join(userData, name), { force: true })
-            }
-            app.quit()
-          },
-        }),
-    })
+    const cleanupAll = () =>
+      cleanup({
+        confirm: (kind) =>
+          kind === 'cleanup'
+            ? ask(t().cleanup, t().cleanupDetail, t().cleanupYes, t().cancel)
+            : ask(t().archive, t().archiveDetail, t().archiveYes, t().archiveNo),
+        setLogin: (on) => login.set(on),
+        automationIds: async () => automationIdsOf(await engine.request('automations.list', {}, 10_000)),
+        disable: async (id) => {
+          const reply = (await engine.request('automation.setEnabled', { automationId: id, enabled: false }, 10_000)) as { ok?: unknown }
+          return reply.ok === true
+        },
+        deleteArchive: async () => {
+          await engine.stop('cleanup')
+          for (const name of readdirSync(userData)) {
+            if (/^archivio.*\.db(-wal|-shm|-journal)?$/.test(name)) rmSync(join(userData, name), { force: true })
+          }
+          app.quit()
+        },
+      })
+    registerSystemChannels(ipcMain, { login, cleanup: cleanupAll })
+    // Menu Aiuto → "Togli automazioni e avvio all'accesso…": le stesse due conferme delle Impostazioni.
+    services.setMenuHooks({ cleanup: () => void cleanupAll() })
 
     // Partita all'accesso: niente finestra, solo l'icona. Il motore controlla l'archivio e dice le automazioni.
     if (!background) openWindow()

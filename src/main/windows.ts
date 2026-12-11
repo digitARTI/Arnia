@@ -33,11 +33,11 @@ export function windowOf(sender: WebContents): BrowserWindow | null {
   return win && !win.isDestroyed() ? win : null
 }
 
-export function createWindow(load: (win: BrowserWindow) => void): BrowserWindow {
+export function createWindow(load: (win: BrowserWindow) => void, options: { title?: string; scenario?: boolean } = {}): BrowserWindow {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
-    title: 'Arnia',
+    title: options.title ?? 'Arnia',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -67,7 +67,7 @@ export function createWindow(load: (win: BrowserWindow) => void): BrowserWindow 
     if (event.level === 'error' || event.level === 'warning') console.error(`[arnia] interfaccia: ${event.message}`)
   })
   // Solo in sviluppo: le prove automatiche guidate da ARNIA_PROVA (src/main/prove.ts).
-  startDevScenario(win)
+  if (options.scenario !== false) startDevScenario(win)
   load(win)
   return win
 }

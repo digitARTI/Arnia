@@ -2,13 +2,14 @@
 // server MCP, cancello di sicurezza e il motore delle esecuzioni. Ogni gestore trova la sua finestra
 // da event.sender, così una finestra si chiude e si riapre senza registrare di nuovo i canali.
 import { app, dialog, ipcMain, Menu, safeStorage, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Lang } from '../shared/modules'
 import { listModels, LlmError, streamChat, type ChatMessage, type ToolSpec } from '../shared/openai'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
 import { Broker, type Sender } from './broker'
 import { createConfirm } from './confirm'
+import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
@@ -17,13 +18,15 @@ import { Grants } from './grants'
 import { createAutomationHandlers, type AutomationHandlers } from './handlers/automations'
 import { automationsChangedHere, createRunHandlers, engineGaveUp } from './handlers/runs'
 import { createToolHandlers, type ToolHandlers } from './handlers/tools'
+import { createTriggerHandlers } from './handlers/triggers'
 import { knowledge } from './knowledge'
 import { McpHub, McpStore } from './mcp'
-import { buildMenu } from './menu'
+import { buildMenu, type MenuHooks } from './menu'
 import { notifyFromWindow } from './notify'
 import { ProfileStore, type SaveProfileInput } from './profiles'
 import { appLang, texts, type Texts } from './texts'
 import { runTool } from './tools'
+import { WebhookKeys } from './webhook-keys'
 import { currentWindow, setWindowHooks, windowOf } from './windows'
 
 export { appLang } from './texts'
@@ -56,6 +59,10 @@ export interface Services {
   running(): number
   /** Le impostazioni sono cambiate (anche la lingua). */
   onSettings(listener: () => void): void
+  /** Le voci del menu che chiamano il principale (Aiuto → Togli automazioni…): le dà index.ts (Y). */
+  setMenuHooks(hooks: MenuHooks): void
+  /** Chi apre la seconda finestra, quella del pannello (panel:open): la crea index.ts. */
+  setPanelOpener(open: (target: unknown) => void): void
   /** Solo fuori dal pacchetto: i gestori, per le prove end-to-end (index.ts li espone). */
   prove?: { automations: AutomationHandlers; tools: ToolHandlers }
 }
@@ -76,12 +83,18 @@ export function registerServices(): Services {
   const langOf = (): Lang => (settings.lang === 'system' ? appLang() : settings.lang)
   let lang = langOf()
   let t: Texts = texts[lang]
+  let menuHooks: MenuHooks = {}
   const setMenu = () =>
     Menu.setApplicationMenu(
-      buildMenu(lang, settings.shortcuts, (id, win) => {
-        const target = win ?? currentWindow()
-        if (target && !target.isDestroyed()) target.webContents.send('menu:command', id)
-      }),
+      buildMenu(
+        lang,
+        settings.shortcuts,
+        (id, win) => {
+          const target = win ?? currentWindow()
+          if (target && !target.isDestroyed()) target.webContents.send('menu:command', id)
+        },
+        menuHooks,
+      ),
     )
   setMenu()
 
@@ -210,6 +223,9 @@ export function registerServices(): Services {
     runTool,
     knowledge,
     confirm,
+    // Letta subito dopo la scelta: macOS chiede il permesso adesso, con la persona davanti, e non alla prima
+    // partenza dell'automazione (C, TCC).
+    probeFolder: (folder) => void readdirSync(folder),
     chooseFolder: async () => {
       if (fixedFolder) return fixedFolder
       const win = currentWindow()
@@ -252,6 +268,11 @@ export function registerServices(): Services {
       engineRef.current ? engineRef.current.request(type, body, timeout) : Promise.reject({ code: 'engine-stopped' }),
     send: (type: string, body?: Record<string, unknown>) => engineRef.current?.send(type, body),
   }
+  // Le chiavi dei webhook e gli account email: cifrate con safeStorage, solo qui (W, E). Al motore va l'impronta
+  // della chiave e, per un account usato da un'automazione consentita, la password.
+  const webhookKeys = new WebhookKeys(join(userData, 'webhook-chiavi.json'), systemCrypto)
+  const credentials = new CredentialStore(join(userData, 'credenziali.json'), systemCrypto)
+  const triggers = createTriggerHandlers({ grants, keys: webhookKeys, credentials, engine: engineCalls })
   // Le automazioni (pacchetto S): registro consentito, gate.begin e gate.authorize, coda delle conferme, verdetti.
   const automations = createAutomationHandlers({
     gate,
@@ -262,6 +283,7 @@ export function registerServices(): Services {
     // Il numero dell'icona somma le conferme in coda e le domande del motore (runs.queueChanged).
     queueChanged: () => runs.queueChanged(),
     automationsChanged: automationsChangedHere,
+    triggers: { ensureWebhookKey: (id) => webhookKeys.ensure(id) !== null, accountAddress: triggers.accountAddress, forget: triggers.forget },
   })
   const runs = createRunHandlers({
     tools,
@@ -281,6 +303,7 @@ export function registerServices(): Services {
         const profile = store.resolve(id)
         return profile ? (profile.apiKey ?? '') : null
       },
+      trigger: triggers.secret,
     },
     serverName: (id) => mcpStore.get(id)?.name ?? id,
     automations,
@@ -324,6 +347,19 @@ export function registerServices(): Services {
   ipcMain.handle('history:query', (_event, req: unknown) => automations['history:query'](req))
   ipcMain.handle('history:run', (_event, runId: unknown) => automations['history:run'](runId))
   ipcMain.handle('pending:list', () => automations['pending:list']())
+  // Il pannello delle automazioni: una seconda finestra, aperta da index.ts (la crea lì, come la prima).
+  let openPanel: ((target: unknown) => void) | null = null
+  ipcMain.on('panel:open', (_event, target: unknown) => openPanel?.(target))
+  ipcMain.handle('automation:options', (_event, req: unknown) => automations['automation:options'](req))
+  ipcMain.handle('history:rerun', (_event, runId: unknown) => automations['history:rerun'](runId))
+  // Gli inneschi (C, W, E): la chiave del webhook si legge solo per un'automazione webhook consentita; le password
+  // degli account email non tornano mai all'interfaccia.
+  ipcMain.handle('webhook:secret', (_event, id: unknown) => triggers['webhook:secret'](id))
+  ipcMain.handle('webhook:renew', (_event, id: unknown) => triggers['webhook:renew'](id))
+  ipcMain.handle('mail:accounts', () => triggers['mail:accounts']())
+  ipcMain.handle('mail:save', (_event, input: unknown) => triggers['mail:save'](input))
+  ipcMain.handle('mail:test', (_event, id: unknown) => triggers['mail:test'](id))
+  ipcMain.handle('mail:remove', (_event, id: unknown) => triggers['mail:remove'](id))
 
   setWindowHooks({
     onClose: files.onClose,
@@ -342,6 +378,13 @@ export function registerServices(): Services {
     lang: () => lang,
     running: () => broker.all().length,
     onSettings: (listener) => void settingsListeners.push(listener),
+    setPanelOpener: (open) => {
+      openPanel = open
+    },
+    setMenuHooks: (hooks) => {
+      menuHooks = hooks
+      setMenu()
+    },
     ...(app.isPackaged ? {} : { prove: { automations, tools } }),
   }
   return registered
