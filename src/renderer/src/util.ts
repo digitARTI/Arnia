@@ -35,3 +35,6 @@ export const money = (value: number, lang: Lang): string => value.toLocaleString
 
 /** Vero per i moduli che interrogano un modello: hanno un servizio e un modello da scegliere. */
 export const usesModel = (module: { type: string }): boolean => module.type === 'model' || module.type === 'agent'
+
+/** Ciò che un ascoltatore restituisce per smettere: una funzione, oppure niente (un finto nelle prove). */
+export const stopper = (stop: unknown): (() => void) | undefined => (typeof stop === 'function' ? (stop as () => void) : undefined)

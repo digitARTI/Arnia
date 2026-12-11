@@ -288,6 +288,28 @@ describe('server MCP nell’interfaccia', () => {
     expect((await axe.run(group, { rules: { 'color-contrast': { enabled: false } } })).violations.map((v) => v.id)).toEqual([])
   })
 
+  it('durante un’esecuzione l’elenco dei server si aggiorna con ciò che il motore ha letto, solo per questo progetto', async () => {
+    const user = userEvent.setup()
+    const { services } = fake([], [conti()])
+    let seen: ((projectId: string, server: McpServerInfo) => void) | null = null
+    services.onServerSeen = (handler) => {
+      seen = handler
+      return () => {
+        seen = null
+      }
+    }
+    render(<App lang="it" initial={project({ servers: ['conti'] })} services={services} />)
+    await user.keyboard('{ArrowDown}')
+    const group = await screen.findByRole('group', { name: 'Server MCP' })
+    await within(group).findByLabelText('Conti, 3 strumenti')
+    act(() => seen!('altro-progetto', { ...conti(), tools: [] }))
+    expect(within(group).getByLabelText('Conti, 3 strumenti')).toBeTruthy()
+    act(() => seen!('con-server', { ...conti(), tools: [tool('somma', 'ask', true)] }))
+    expect(within(group).getByLabelText('Conti, 1 strumento')).toBeTruthy()
+    act(() => seen!('con-server', { ...conti(), id: 'nuovo', name: 'Nuovo' }))
+    expect(within(group).getByLabelText('Conti, 1 strumento')).toBeTruthy()
+  })
+
   const start = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.keyboard('{F5}')
     await screen.findByRole('dialog', { name: 'Domanda' })

@@ -353,7 +353,8 @@ const replies = {
   /** `cycleRisk` per le automazioni su cartella (vedi sopra); manca per gli altri inneschi. */
   'automations.list': z.strictObject({ items: z.array(z.looseObject({ id: code, cycleRisk: cycleRisk.optional() })).max(10_000), paused: z.boolean() }),
   'system.events': z.strictObject({ items: z.array(systemEvent).max(500) }),
-  'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable() }),
+  /** `prunedOverCap`: quando la pulizia ha tolto esecuzioni perché l'archivio era oltre il tetto (solo prima pagina). */
+  'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable(), prunedOverCap: z.number().int().positive().optional() }),
   'pending.list': z.strictObject({ items: z.array(z.looseObject({ id: code, runId: code, kind: code })).max(10_000) }),
   'pending.answer': z.strictObject({ ok: z.boolean() }),
   'automation.setAskEffects': z.strictObject({ ok: z.boolean() }),

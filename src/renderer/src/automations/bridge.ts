@@ -89,7 +89,11 @@ export function automationServices(bridge: AutomationBridge): AutomationServices
         bridge,
         { rows: [], next: null },
         // Il motore filtra anche le esecuzioni a mano (filter.manual).
-        (v) => ({ rows: listOf<HistoryRow>(v, 'rows'), next: isObject(v) && typeof v.next === 'string' ? v.next : null }),
+        (v) => ({
+          rows: listOf<HistoryRow>(v, 'rows'),
+          next: isObject(v) && typeof v.next === 'string' ? v.next : null,
+          ...(isObject(v) && typeof v.prunedOverCap === 'number' && Number.isFinite(v.prunedOverCap) ? { prunedOverCap: v.prunedOverCap } : {}),
+        }),
         'queryHistory',
         { filter, ...(cursor ? { cursor } : {}), ...(limit ? { limit } : {}) },
       ),

@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('arnia', {
   setDraft: (draft: unknown) => ipcRenderer.send('draft:set', draft),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch: unknown) => ipcRenderer.invoke('settings:set', patch),
+  // Un'impostazione cambiata in un'altra finestra (l'editor o il pannello): arriva qui già salvata.
+  onSettingsChanged: (handler: (message: unknown) => void) => listen('settings:changed', handler),
   listProfiles: () => ipcRenderer.invoke('profiles:list'),
   saveProfile: (input: unknown) => ipcRenderer.invoke('profiles:save', input),
   removeProfile: (id: string) => ipcRenderer.invoke('profiles:remove', id),
@@ -65,6 +67,8 @@ contextBridge.exposeInMainWorld('arnia', {
   listServers: (project?: string) => ipcRenderer.invoke('mcp:list', project),
   saveServer: (input: unknown) => ipcRenderer.invoke('mcp:save', input),
   removeServer: (id: string) => ipcRenderer.invoke('mcp:remove', id),
+  // Un server letto dal motore durante un'esecuzione: `{ projectId, server }`.
+  onServerSeen: (handler: (message: unknown) => void) => listen('mcp:server', handler),
   discoverServer: (id: string, fresh: boolean, project?: string) => ipcRenderer.invoke('mcp:discover', { id, fresh, project }),
   // "always" vale solo per il progetto indicato, e il processo principale chiede conferma con una finestra di sistema.
   setToolPolicy: (id: string, tool: string, policy: string, project?: string) => ipcRenderer.invoke('mcp:policy', { id, tool, policy, project }),

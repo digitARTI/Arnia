@@ -77,6 +77,8 @@ export interface HistoryFilter {
 export interface HistoryPage {
   rows: HistoryRow[]
   next: string | null
+  /** Quando la pulizia ha tolto esecuzioni perché l'archivio era oltre il tetto di spazio (solo la prima pagina). */
+  prunedOverCap?: number
 }
 
 /** Un'esecuzione con i suoi eventi salvati (`history.run`). */

@@ -16,14 +16,14 @@ import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
 import { translator } from '../i18n'
 import type { Services } from '../services'
-import { isMac } from '../util'
+import { isMac, stopper } from '../util'
 import { PANEL_TABS, type PanelContext, type PanelTab } from './context'
 import { HistoryTab, type HistoryFocus } from './HistoryTab'
 import { AutomationsTab } from './AutomationsTab'
 import { PendingTab, queueRows, type QueueRow } from './PendingTab'
 
 /** Ciò che il pannello usa dei servizi dell'interfaccia. */
-export type PanelServices = Pick<Services, 'setSettings' | 'openProject' | 'openRecent' | 'onMenuCommand'> & { automations: AutomationServices }
+export type PanelServices = Pick<Services, 'setSettings' | 'openProject' | 'openRecent' | 'onMenuCommand' | 'onSettingsChanged'> & { automations: AutomationServices }
 
 /** I comandi della tabella unica che valgono anche nel pannello. */
 const PANEL_COMMANDS: readonly CommandId[] = ['automations', 'history', 'approvals', 'stopAll', 'pauseAutomations', 'newAutomation', 'settings', 'nextZone', 'prevZone']
@@ -66,6 +66,8 @@ export function Panel(props: {
   const now = props.now ?? Date.now
   const timeZone = props.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   useExperience(settings.ui)
+  // Un'impostazione cambiata nella finestra del progetto arriva qui già salvata.
+  useEffect(() => (typeof services?.onSettingsChanged === 'function' ? stopper(services.onSettingsChanged(setSettings)) : undefined), [services])
 
   useEffect(() => {
     document.title = t('auto.panel.window')

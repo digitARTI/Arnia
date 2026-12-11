@@ -1,7 +1,7 @@
 // Servizi del processo principale, registrati una volta all'avvio: impostazioni, servizi AI, file,
 // server MCP, cancello di sicurezza e il motore delle esecuzioni. Ogni gestore trova la sua finestra
 // da event.sender, così una finestra si chiude e si riapre senza registrare di nuovo i canali.
-import { app, dialog, ipcMain, Menu, safeStorage, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Lang } from '../shared/modules'
@@ -121,7 +121,7 @@ export function registerServices(): Services {
 
   const settingsListeners: (() => void)[] = []
   ipcMain.handle('settings:get', () => settings)
-  ipcMain.handle('settings:set', (_event, patch: unknown) => {
+  ipcMain.handle('settings:set', (event, patch: unknown) => {
     settings = mergeSettings(settings, patch)
     try {
       writeFileSync(settingsFile, JSON.stringify(settings, null, 2), 'utf8')
@@ -134,6 +134,10 @@ export function registerServices(): Services {
     setMenu()
     sendConfig()
     for (const listener of settingsListeners) listener()
+    // Le altre finestre aperte (l'editor, il pannello Automazioni) le ricevono già salvate; chi le ha cambiate no.
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && win.webContents !== event.sender) win.webContents.send('settings:changed', settings)
+    }
     return settings
   })
 
@@ -309,6 +313,10 @@ export function registerServices(): Services {
       trigger: triggers.secret,
     },
     serverName: (id) => mcpStore.get(id)?.name ?? id,
+    // L'elenco dei server nelle finestre si aggiorna con ciò che il motore ha letto (fonte F).
+    serverSeen: (projectId, server) => {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('mcp:server', { projectId, server })
+    },
     automations,
   })
   const engine = new EngineHost({

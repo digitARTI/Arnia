@@ -5,7 +5,7 @@ import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpRes
 import type { ChatResult } from '../../shared/openai'
 import type { Origin } from '../../shared/policy'
 import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
-import type { Settings } from '../../shared/settings'
+import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings'
 import type { AutomationServices } from './automations/api'
 import { automationServices, type AutomationBridge } from './automations/bridge'
 
@@ -79,6 +79,8 @@ export interface Services {
   setDraft(draft: Draft | null): void
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
+  /** Le impostazioni cambiate in un'altra finestra, intere e già salvate. Manca nelle prove che non lo usano. */
+  onSettingsChanged?(handler: (settings: Settings) => void): () => void
   listProfiles(): Promise<ProfileInfo[]>
   /** Senza id crea un servizio; con id ne cambia nome, indirizzo o chiave. */
   saveProfile(input: { id?: string; name?: string; baseUrl?: string; key?: string }): Promise<SaveProfileResult>
@@ -111,6 +113,8 @@ export interface Services {
   removeServer(id: string): Promise<void>
   /** Si collega al server e ne legge gli strumenti. Con `fresh` chiude prima il collegamento aperto. */
   discoverServer(id: string, fresh: boolean, projectId?: string): Promise<DiscoverResult>
+  /** Un server letto dal motore durante un'esecuzione, con le scelte di quel progetto. Manca nelle prove che non lo usano. */
+  onServerSeen?(handler: (projectId: string, server: McpServerInfo) => void): () => void
   /**
    * "Consenti sempre" vale solo per il progetto indicato, e il processo principale chiede conferma con una finestra di sistema.
    * null se nulla è cambiato (la persona ha rifiutato, o manca il progetto).
@@ -132,7 +136,9 @@ export interface ToolFailure {
   message: string
 }
 
-interface Bridge extends Omit<Services, 'chat' | 'startRun'> {
+interface Bridge extends Omit<Services, 'chat' | 'startRun' | 'onSettingsChanged' | 'onServerSeen'> {
+  onServerSeen?(handler: (message: unknown) => void): () => void
+  onSettingsChanged?(handler: (message: unknown) => void): () => void
   chat(
     request: ModelCall & { requestId: string },
     onDelta: (text: string) => void,
@@ -201,6 +207,17 @@ function runRouter(bridge: Bridge) {
 
 let counter = 0
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/** `{ projectId, server }` dal principale, solo se ha la forma giusta: un server senza codice o senza strumenti non passa. */
+export function serverSeenOf(message: unknown): { projectId: string; server: McpServerInfo } | null {
+  if (!isRecord(message) || typeof message.projectId !== 'string' || !isRecord(message.server)) return null
+  const server = message.server
+  if (typeof server.id !== 'string' || typeof server.name !== 'string' || !Array.isArray(server.tools)) return null
+  if (!server.tools.every((tool) => isRecord(tool) && typeof tool.name === 'string')) return null
+  return { projectId: message.projectId, server: server as unknown as McpServerInfo }
+}
+
 export function bridgeServices(): Services | null {
   const bridge = (globalThis as { arnia?: Bridge }).arnia
   if (!bridge?.chat) return null
@@ -217,6 +234,15 @@ export function bridgeServices(): Services | null {
     setDraft: (draft) => bridge.setDraft(draft),
     getSettings: () => bridge.getSettings(),
     setSettings: (patch) => bridge.setSettings(patch),
+    // Si fida solo di ciò che mergeSettings riconosce: un messaggio storto non cambia niente.
+    ...(typeof bridge.onSettingsChanged === 'function'
+      ? {
+          onSettingsChanged: (handler: (settings: Settings) => void) =>
+            bridge.onSettingsChanged!((message) => {
+              if (typeof message === 'object' && message !== null) handler(mergeSettings(DEFAULT_SETTINGS, message))
+            }),
+        }
+      : {}),
     listProfiles: () => bridge.listProfiles(),
     saveProfile: (input) => bridge.saveProfile(input),
     removeProfile: (id) => bridge.removeProfile(id),
@@ -242,6 +268,15 @@ export function bridgeServices(): Services | null {
     saveServer: (input) => bridge.saveServer(input),
     removeServer: (id) => bridge.removeServer(id),
     discoverServer: (id, fresh, projectId) => bridge.discoverServer(id, fresh, projectId),
+    ...(typeof bridge.onServerSeen === 'function'
+      ? {
+          onServerSeen: (handler: (projectId: string, server: McpServerInfo) => void) =>
+            bridge.onServerSeen!((message) => {
+              const seen = serverSeenOf(message)
+              if (seen) handler(seen.projectId, seen.server)
+            }),
+        }
+      : {}),
     setToolPolicy: (id, tool, policy, projectId) => bridge.setToolPolicy(id, tool, policy, projectId),
     notify: (title, body) => bridge.notify(title, body),
     automations: automationServices(bridge as unknown as AutomationBridge),

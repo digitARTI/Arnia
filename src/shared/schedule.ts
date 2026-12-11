@@ -276,5 +276,18 @@ export function summary(rule: ScheduleRule, nowUtc: number, timeZone: string, la
   const when = describeInstant(nextAfter(rule, nowUtc, timeZone), timeZone, lang, nowUtc)
   const text = `${describe(rule, lang)}. ${it ? 'Prossima' : 'Next'}: ${when}.`
   if (rule.repeat !== 'hours') return text
-  return `${text} ${it ? 'Conta le ore reali: con il cambio dell’ora legale l’orario si sposta di un’ora.' : 'Counts real hours: when daylight saving time changes, the times shift by one hour.'}`
+  return `${text}${drift(rule, lang)} ${it ? 'Conta le ore reali: con il cambio dell’ora legale l’orario si sposta di un’ora.' : 'Counts real hours: when daylight saving time changes, the times shift by one hour.'}`
+}
+
+/**
+ * Con "ogni N ore" e N che non divide 24 l'ora di partenza vale solo il primo giorno: poi gli orari scorrono. La
+ * frase lo dice con i primi cinque orari ("8:00, 13:00, 18:00, 23:00, 4:00…"); vuota se N divide 24.
+ */
+function drift(rule: Extract<ScheduleRule, { repeat: 'hours' }>, lang: Lang): string {
+  if (24 % rule.every === 0) return ''
+  const [h, m] = rule.from.split(':').map(Number)
+  const times = [0, 1, 2, 3, 4].map((i) => clock(`${String((h + i * rule.every) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`))
+  return lang === 'it'
+    ? ` L’ora di partenza vale solo il primo giorno: poi gli orari scorrono (${times.join(', ')}…).`
+    : ` The start time holds only on the first day: after that the times move along (${times.join(', ')}…).`
 }
