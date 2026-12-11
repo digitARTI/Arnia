@@ -5,6 +5,7 @@ import { embedded } from '../../shared/modules'
 import type { Project } from '../../shared/project'
 import { parseUiStart, type FromEngine } from '../../shared/protocol'
 import type { ServerTool } from '../../shared/engine'
+import type { McpServerInfo } from '../../shared/mcp'
 import type { Broker, Sender } from '../broker'
 import type { ToolGate } from '../gate'
 import type { AutomationHandlers } from './automations'
@@ -58,6 +59,11 @@ export interface RunHandlerDeps {
    */
   secrets: { profile(id: string): string | null; trigger?(kind: string, of: string): string | null }
   serverName(id: string): string
+  /**
+   * Un server letto per un'esecuzione (`mcp.tools`): l'interfaccia aggiorna l'elenco dei server, con gli strumenti e le
+   * scelte di quel progetto. services.ts lo manda a tutte le finestre (`mcp:server`).
+   */
+  serverSeen?(projectId: string, server: McpServerInfo): void
   /** Le automazioni (pacchetto S): gate.begin e gate.authorize del motore. Senza, rispondono not-implemented. */
   automations?: Pick<AutomationHandlers, 'gateBegin' | 'gateAuthorize'>
 }
@@ -204,6 +210,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
                 server: deps.serverName(id).slice(0, 200),
               })
             }
+            deps.serverSeen?.(project.id, r.server)
             for (const tool of r.server.tools) {
               if (tool.policy !== 'off') found.push({ server: id, serverName: r.server.name, name: tool.name, description: tool.description, parameters: tool.parameters })
             }

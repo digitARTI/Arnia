@@ -67,6 +67,8 @@ contextBridge.exposeInMainWorld('arnia', {
   listServers: (project?: string) => ipcRenderer.invoke('mcp:list', project),
   saveServer: (input: unknown) => ipcRenderer.invoke('mcp:save', input),
   removeServer: (id: string) => ipcRenderer.invoke('mcp:remove', id),
+  // Un server letto dal motore durante un'esecuzione: `{ projectId, server }`.
+  onServerSeen: (handler: (message: unknown) => void) => listen('mcp:server', handler),
   discoverServer: (id: string, fresh: boolean, project?: string) => ipcRenderer.invoke('mcp:discover', { id, fresh, project }),
   // "always" vale solo per il progetto indicato, e il processo principale chiede conferma con una finestra di sistema.
   setToolPolicy: (id: string, tool: string, policy: string, project?: string) => ipcRenderer.invoke('mcp:policy', { id, tool, policy, project }),

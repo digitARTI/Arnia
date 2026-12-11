@@ -5,7 +5,7 @@ import { App } from '../src/renderer/src/App'
 import { AutomationSettings } from '../src/renderer/src/automations/AutomationSettings'
 import { translator } from '../src/renderer/src/i18n'
 import { Panel, type PanelServices } from '../src/renderer/src/panel/Panel'
-import { bridgeServices } from '../src/renderer/src/services'
+import { bridgeServices, serverSeenOf } from '../src/renderer/src/services'
 import { DEFAULT_SETTINGS, type Settings } from '../src/shared/settings'
 import { fakeAutomations, NOW } from './fixtures/automazioni-finte'
 
@@ -103,5 +103,15 @@ describe('impostazioni tra finestre', () => {
     act(() => porta.focus())
     view.rerender(<AutomationSettings {...props} settings={{ ...DEFAULT_SETTINGS, webhookPort: 49000 }} />)
     expect(porta.value).toBe('48000')
+  })
+})
+
+describe('server letti durante un’esecuzione', () => {
+  it('passa solo un messaggio con il progetto e un server con codice, nome e strumenti', () => {
+    const server = { id: 's', name: 'S', kind: 'stdio', target: 'x', hasToken: false, tools: [{ name: 't', policy: 'ask' }] }
+    expect(serverSeenOf({ projectId: 'p', server })).toEqual({ projectId: 'p', server })
+    expect(serverSeenOf({ projectId: 'p', server: { ...server, tools: [1] } })).toBeNull()
+    expect(serverSeenOf({ server })).toBeNull()
+    expect(serverSeenOf('boh')).toBeNull()
   })
 })

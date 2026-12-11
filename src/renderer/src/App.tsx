@@ -438,6 +438,15 @@ export function App(props: {
     )
   }
 
+  // Durante un'esecuzione il motore legge i server (gli strumenti, le scelte di questo progetto): l'elenco si aggiorna.
+  useEffect(() => {
+    if (!services?.onServerSeen) return
+    return services.onServerSeen((projectId, server) => {
+      if (projectId !== project.id) return
+      setMcpServers((list) => (list.some((s) => s.id === server.id) ? list.map((s) => (s.id === server.id ? server : s)) : [...list, server]))
+    })
+  }, [services, project.id])
+
   // Le scelte sugli strumenti dei server valgono per progetto: si rileggono quando cambia il progetto.
   useEffect(() => {
     let cancelled = false

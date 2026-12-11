@@ -44,7 +44,7 @@ class FakeSender implements Sender {
   }
 }
 
-function setup(options: { origin?: Origin | null; answer?: boolean; engine?: (type: string, body: Record<string, unknown>) => unknown } = {}) {
+function setup(options: { origin?: Origin | null; answer?: boolean; engine?: (type: string, body: Record<string, unknown>) => unknown; seen?: unknown[] } = {}) {
   const grants = new Grants(join(dir, 'grants.json'))
   const store = new McpStore(join(dir, 'mcp.json'), crypto)
   const asked: Confirmation[] = []
@@ -83,8 +83,9 @@ function setup(options: { origin?: Origin | null; answer?: boolean; engine?: (ty
     },
     secrets: { profile: (id) => (id === 'openai' ? 'sk-prova' : id === 'ollama' ? '' : null) },
     serverName: (id) => id,
+    serverSeen: options.seen ? (projectId, server) => void options.seen!.push({ projectId, server: server.name }) : undefined,
   })
-  return { handlers, gate, grants, broker, toEngine, replies, asked }
+  return { handlers, gate, grants, broker, toEngine, replies, asked, store }
 }
 
 const startRequest = (p: Project = project(), extra: Record<string, unknown> = {}) => ({
@@ -185,6 +186,19 @@ describe('eventi e domande', () => {
 })
 
 describe('richieste del motore', () => {
+  it('i server che il motore legge durante un’esecuzione arrivano all’interfaccia, con il progetto', async () => {
+    const seen: unknown[] = []
+    const s = setup({ seen })
+    const saved = s.store.save({ name: 'Note', kind: 'stdio', target: 'npx server-note' })
+    if (!saved.ok) throw new Error('server non salvato')
+    const { runId } = (await s.handlers['run:start'](new FakeSender(1), startRequest())) as { runId: string }
+    await s.handlers.engineMessage({ v, type: 'mcp.tools', id: 9, runId, servers: [saved.server.id] })
+    expect(s.replies.at(-1)).toMatchObject({ re: 9, body: { ok: true } })
+    expect(seen).toEqual([{ projectId: 'progetto', server: 'Note' }])
+    await s.handlers.engineMessage({ v, type: 'mcp.tools', id: 10, runId, servers: ['manca'] })
+    expect(seen).toHaveLength(1)
+  })
+
   it('una chiave solo per un’esecuzione registrata che usa quel servizio', async () => {
     const s = setup()
     const { runId } = (await s.handlers['run:start'](new FakeSender(1), startRequest())) as { runId: string }

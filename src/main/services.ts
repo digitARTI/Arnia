@@ -310,6 +310,10 @@ export function registerServices(): Services {
       trigger: triggers.secret,
     },
     serverName: (id) => mcpStore.get(id)?.name ?? id,
+    // L'elenco dei server nelle finestre si aggiorna con ciò che il motore ha letto (fonte F).
+    serverSeen: (projectId, server) => {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('mcp:server', { projectId, server })
+    },
     automations,
   })
   const engine = new EngineHost({
