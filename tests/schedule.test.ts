@@ -191,4 +191,17 @@ group('describe e summary', () => {
       'Ogni 6 ore a partire dalle 8:00. Prossima: venerdì 11 dicembre alle 8:00. Conta le ore reali: con il cambio dell’ora legale l’orario si sposta di un’ora.',
     )
   })
+  it('con N che non divide 24 il riepilogo dice che l’ora di partenza vale solo il primo giorno', () => {
+    const rule = withAnchor({ repeat: 'hours', every: 5, from: '08:00' }, at('2026-12-11T06:00:00Z'), tz)
+    expect(summary(rule, at('2026-12-11T06:00:00Z'), tz, 'it')).toBe(
+      'Ogni 5 ore a partire dalle 8:00. Prossima: venerdì 11 dicembre alle 8:00. L’ora di partenza vale solo il primo giorno: poi gli orari scorrono (8:00, 13:00, 18:00, 23:00, 4:00…). Conta le ore reali: con il cambio dell’ora legale l’orario si sposta di un’ora.',
+    )
+    expect(summary(rule, at('2026-12-11T06:00:00Z'), tz, 'en')).toBe(
+      'Every 5 hours starting at 8:00. Next: Friday 11 December at 8:00. The start time holds only on the first day: after that the times move along (8:00, 13:00, 18:00, 23:00, 4:00…). Counts real hours: when daylight saving time changes, the times shift by one hour.',
+    )
+    const twentyFour = withAnchor({ repeat: 'hours', every: 24, from: '08:00' }, at('2026-12-11T06:00:00Z'), tz)
+    expect(summary(twentyFour, at('2026-12-11T06:00:00Z'), tz, 'it')).not.toContain('primo giorno')
+    const minuteFrom = withAnchor({ repeat: 'hours', every: 7, from: '22:30' }, at('2026-12-11T06:00:00Z'), tz)
+    expect(summary(minuteFrom, at('2026-12-11T06:00:00Z'), tz, 'en')).toContain('(22:30, 5:30, 12:30, 19:30, 2:30…)')
+  })
 })
