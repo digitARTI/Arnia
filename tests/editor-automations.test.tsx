@@ -1,0 +1,80 @@
+// Le automazioni dalla finestra del progetto (docs/tappa-3.md, 7.1): il menu e le scorciatoie aprono il pannello,
+// "Nuova automazione" apre il modulo con il progetto aperto, "Ferma tutto" parla nel canale urgente,
+// e un'approvazione nuova si annuncia una volta con il tasto per raggiungerla.
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { App } from '../src/renderer/src/App'
+import type { Services } from '../src/renderer/src/services'
+import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import { fakeAutomations, type FakeState } from './fixtures/automazioni-finte'
+import { fuoco, urgente } from './fixtures/pagina'
+
+function setup(init: Partial<FakeState> = {}) {
+  const { services: automations, state } = fakeAutomations(init)
+  const menu: ((id: string) => void)[] = []
+  const known: Partial<Services> = {
+    recentProjects: async () => [],
+    listProfiles: async () => [],
+    listServers: async () => [],
+    getDraft: async () => null,
+    listModels: async () => ({ ok: true, models: [] }),
+    onMenuCommand: (handler) => {
+      menu.push(handler)
+      return () => undefined
+    },
+    setDirty: () => {},
+    setDraft: () => {},
+    getSettings: async () => DEFAULT_SETTINGS,
+    setSettings: async () => DEFAULT_SETTINGS,
+    automations,
+  }
+  const services = new Proxy(known, {
+    get: (target, key: string) => (key in target ? target[key as keyof Services] : async () => null),
+  }) as Services
+  render(<App lang="it" services={services} />)
+  const command = (id: string) => act(() => menu.forEach((h) => h(id)))
+  return { state, command, user: userEvent.setup() }
+}
+
+const urgent = urgente
+const polite = () => screen.getAllByRole('status').at(-1)?.textContent ?? ''
+
+describe('automazioni dalla finestra del progetto', () => {
+  it('Ctrl+Maiusc+U apre il pannello; la cronologia e le approvazioni dal menu', async () => {
+    const { state, user, command } = setup()
+    await user.keyboard('{Control>}{Shift>}u{/Shift}{/Control}')
+    command('history')
+    command('approvals')
+    const opened = state.calls.filter((c) => c.name === 'openPanel').map((c) => c.args[0])
+    expect(opened).toEqual([{ view: 'automations' }, { view: 'history' }, { view: 'pending' }])
+  })
+
+  it('"Nuova automazione" apre il modulo con il progetto aperto', async () => {
+    const { command } = setup()
+    command('newAutomation')
+    expect(await screen.findByRole('dialog', { name: /^Nuova automazione da / })).toBeTruthy()
+    expect(fuoco()).toBe(screen.getByRole('textbox', { name: 'Nome' }))
+  })
+
+  it('"Ferma tutto" dice quante esecuzioni ha fermato, nel canale urgente', async () => {
+    const { command, state } = setup({ answers: { stopAll: { stopped: 2 } } })
+    command('stopAll')
+    await waitFor(() => expect(urgent()).toMatch(/^Fermate 2 esecuzioni\./))
+    expect(state.calls.some((c) => c.name === 'stopAll')).toBe(true)
+  })
+
+  it('pausa e ripresa si dicono', async () => {
+    const { command } = setup()
+    command('pauseAutomations')
+    await waitFor(() => expect(polite()).toBe('Automazioni in pausa.'))
+  })
+
+  it('un’approvazione nuova si annuncia una volta, con il tasto', async () => {
+    const { state } = setup()
+    await waitFor(() => expect(state.emit.count).toBeTruthy())
+    act(() => state.emit.count?.(1))
+    await waitFor(() => expect(polite()).toBe('Un’approvazione aspetta. Ctrl+Maiusc+J apre la coda.'))
+    act(() => state.emit.count?.(0))
+    expect(polite()).toBe('Un’approvazione aspetta. Ctrl+Maiusc+J apre la coda.')
+  })
+})

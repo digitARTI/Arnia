@@ -86,6 +86,24 @@ export const COMMANDS = {
   nextZone: { label: { it: 'Zona successiva', en: 'Next zone' }, keys: ['F6'], scope: 'global', inFields: true },
   prevZone: { label: { it: 'Zona precedente', en: 'Previous zone' }, keys: ['Shift+F6'], scope: 'global', inFields: true },
   palette: { label: { it: 'Tutti i comandi', en: 'All commands' }, keys: ['Mod+Shift+P'], scope: 'global', inFields: true },
+  // Le automazioni (docs/tappa-3.md, 7.2). Il pannello è una finestra a parte; questi comandi valgono in tutte e due.
+  automations: { label: { it: 'Pannello automazioni', en: 'Automations panel' }, keys: ['Mod+Shift+U'], scope: 'global', inFields: true },
+  history: { label: { it: 'Cronologia delle esecuzioni', en: 'Run history' }, keys: ['Mod+Shift+H'], scope: 'global', inFields: true },
+  approvals: { label: { it: 'Approvazioni in attesa', en: 'Pending approvals' }, keys: ['Mod+Shift+J'], scope: 'global', inFields: true },
+  newAutomation: {
+    label: { it: 'Nuova automazione da questo progetto', en: 'New automation from this project' },
+    keys: [],
+    scope: 'global',
+    inFields: true,
+  },
+  pauseAutomations: {
+    label: { it: 'Metti in pausa o riprendi le automazioni', en: 'Pause or resume automations' },
+    keys: [],
+    scope: 'global',
+    inFields: true,
+  },
+  // Arresto d'emergenza: ferma anche le esecuzioni a mano (decisione 11.7). Nessuna conferma.
+  stopAll: { label: { it: 'Ferma tutto', en: 'Stop everything' }, keys: ['Mod+Shift+.'], scope: 'global', inFields: true },
 } as const satisfies Record<string, CommandInfo>
 
 export type CommandId = keyof typeof COMMANDS

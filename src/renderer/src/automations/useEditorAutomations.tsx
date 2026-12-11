@@ -1,0 +1,90 @@
+// Le automazioni viste dalla finestra del progetto (docs/tappa-3.md, 7.1): i comandi del menu Automazioni,
+// il modulo per una nuova automazione dal progetto aperto, e l'avviso quando un'approvazione aspetta.
+// Il pannello vero è un'altra finestra: qui si chiede solo al principale di aprirla.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Lang } from '../../../shared/modules'
+import type { Project } from '../../../shared/project'
+import type { Settings } from '../../../shared/settings'
+import type { Translate } from '../i18n'
+import type { AutomationServices } from './api'
+import { AutomationForm } from './AutomationForm'
+import { stoppedText } from './words'
+
+export type EditorAutomationCommand = 'automations' | 'history' | 'approvals' | 'newAutomation' | 'pauseAutomations' | 'stopAll'
+
+export function useEditorAutomations(ctx: {
+  automations: AutomationServices | undefined
+  t: Translate
+  lang: Lang
+  settings: Settings
+  project: Project
+  path: string | null
+  /** L'annunciatore della finestra: testo, se resta nel registro, se è urgente. */
+  announce: (text: string, keep?: boolean, urgent?: boolean) => void
+  /** Il tasto che apre la coda, scritto come lo legge la persona. */
+  approvalsKeys: string
+}): { actions: Record<EditorAutomationCommand, () => void>; form: ReactNode } {
+  const { automations, t, announce } = ctx
+  const [form, setForm] = useState<{ firstActive: boolean } | null>(null)
+  const live = useRef(ctx)
+  useLayoutEffect(() => {
+    live.current = ctx
+  })
+
+  // Un'approvazione nuova si dice una volta, con il tasto per raggiungerla; un conteggio che scende tace.
+  useEffect(() => {
+    if (!automations) return
+    let last = 0
+    return automations.onPendingCount((count) => {
+      const { t: tr, announce: say, approvalsKeys } = live.current
+      if (count > last) say(count === 1 ? tr('auto.app.approvalWaiting', { keys: approvalsKeys }) : tr('auto.app.approvalsWaiting', { n: String(count), keys: approvalsKeys }), true)
+      last = count
+    })
+  }, [automations])
+
+  const unavailable = () => announce(t('auto.panel.unavailable'), false)
+  const actions: Record<EditorAutomationCommand, () => void> = {
+    automations: () => (automations ? automations.openPanel({ view: 'automations' }) : unavailable()),
+    history: () => (automations ? automations.openPanel({ view: 'history' }) : unavailable()),
+    approvals: () => (automations ? automations.openPanel({ view: 'pending' }) : unavailable()),
+    newAutomation: () => {
+      if (!automations) return unavailable()
+      void automations.list().then((list) => setForm({ firstActive: !list.items.some((item) => item.enabled) }))
+    },
+    pauseAutomations: () => {
+      if (!automations) return unavailable()
+      void (async () => {
+        const paused = !(await automations.list()).paused
+        await automations.pause(paused)
+        announce(t(paused ? 'auto.panel.pausedNow' : 'auto.panel.resumedNow'))
+      })()
+    },
+    stopAll: () => {
+      if (!automations) return unavailable()
+      void automations.stopAll().then(({ stopped }) => announce(stoppedText(stopped, t), true, true))
+    },
+  }
+
+  const shown =
+    form && automations ? (
+      <AutomationForm
+        t={t}
+        lang={ctx.lang}
+        now={Date.now}
+        timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+        automations={automations}
+        mode={{ kind: 'new', project: ctx.project, sourcePath: ctx.path }}
+        notifyDefaults={ctx.settings.notify}
+        firstActive={form.firstActive}
+        readProject={async () => (ctx.path ? { project: ctx.project, path: ctx.path } : null)}
+        announce={(text) => announce(text)}
+        onDone={() => {
+          setForm(null)
+          automations.openPanel({ view: 'automations' })
+        }}
+        onClose={() => setForm(null)}
+      />
+    ) : null
+
+  return { actions, form: shown }
+}

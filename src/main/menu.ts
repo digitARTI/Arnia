@@ -4,8 +4,26 @@ import { accelerator, COMMANDS, menuOwnsKeys, type CommandId } from '../shared/c
 import type { Lang } from '../shared/modules'
 import { texts } from './texts'
 
-export function buildMenu(lang: Lang, shortcuts: Record<string, string>, send: (id: CommandId, win: BrowserWindow | null) => void): Menu {
+/** I nomi delle voci del menu che non sono comandi dell'interfaccia. */
+const OWN: Record<Lang, { automations: string; cleanup: string }> = {
+  it: { automations: 'Automazioni', cleanup: 'Togli automazioni e avvio all’accesso…' },
+  en: { automations: 'Automations', cleanup: 'Remove automations and start at login…' },
+}
+
+/** Ciò che il menu chiede direttamente al processo principale, senza passare dall'interfaccia. */
+export interface MenuHooks {
+  /** "Togli automazioni e avvio all'accesso": le conferme sono finestre di sistema del principale. */
+  cleanup?: () => void
+}
+
+export function buildMenu(
+  lang: Lang,
+  shortcuts: Record<string, string>,
+  send: (id: CommandId, win: BrowserWindow | null) => void,
+  hooks: MenuHooks = {},
+): Menu {
   const t = texts[lang]
+  const own = OWN[lang]
   const mac = process.platform === 'darwin'
   // Su Windows e Linux i tasti li gestisce l'interfaccia e il menu li mostra soltanto.
   // Su Mac il menu risponde da sé ai tasti con Cmd validi ovunque (menuOwnsKeys) e
@@ -54,6 +72,7 @@ export function buildMenu(lang: Lang, shortcuts: Record<string, string>, send: (
         item('resume'),
         item('runFrom'),
         item('stop'),
+        item('stopAll'),
         item('chat'),
         separator,
         item('testModel'),
@@ -65,6 +84,19 @@ export function buildMenu(lang: Lang, shortcuts: Record<string, string>, send: (
         item('runTests'),
         item('limits'),
         item('variables'),
+      ],
+    },
+    {
+      label: own.automations,
+      submenu: [
+        item('automations'),
+        item('history'),
+        item('approvals'),
+        separator,
+        item('newAutomation'),
+        item('pauseAutomations'),
+        separator,
+        item('stopAll'),
       ],
     },
     {
@@ -82,7 +114,14 @@ export function buildMenu(lang: Lang, shortcuts: Record<string, string>, send: (
         ...(app.isPackaged ? [] : [separator, { role: 'toggleDevTools', label: t.devTools } as MenuItemConstructorOptions]),
       ],
     },
-    { label: t.help, submenu: [item('help'), item('shortcuts')] },
+    {
+      label: t.help,
+      submenu: [
+        item('help'),
+        item('shortcuts'),
+        ...(hooks.cleanup ? [separator, { label: own.cleanup, click: () => hooks.cleanup?.() }] : []),
+      ],
+    },
   ]
   return Menu.buildFromTemplate(template)
 }

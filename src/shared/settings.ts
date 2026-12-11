@@ -20,6 +20,29 @@ export interface Settings {
   speakStream: boolean
   /** Scorciatoie cambiate dalla persona: identificativo del comando e combinazione, per esempio "Mod+Shift+K". */
   shortcuts: Record<string, string>
+  /**
+   * Alla chiusura della finestra Arnia continua a lavorare, se c'è almeno un'automazione attiva (decisione 11.6:
+   * acceso). Lo legge il processo principale.
+   */
+  keepRunningWhenClosed: boolean
+  /** Esecuzioni automatiche insieme al massimo, da 1 a 5. Lo legge il motore. */
+  maxAutomationRuns: number
+  /** Per quanti giorni si conserva la cronologia delle esecuzioni. Lo legge il motore. */
+  historyDays: HistoryDays
+  /** Le notifiche proposte per un'automazione nuova: ognuna si può poi cambiare nell'automazione. */
+  notify: NotifyChoices
+}
+
+export const HISTORY_DAYS = [7, 30, 90, 365, 'always'] as const
+export type HistoryDays = (typeof HISTORY_DAYS)[number]
+
+export interface NotifyChoices {
+  /** Quando un'esecuzione riesce. */
+  success: boolean
+  /** Quando un'esecuzione non riesce. */
+  error: boolean
+  /** Quando un'esecuzione chiede un'approvazione. */
+  approval: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -32,6 +55,10 @@ export const DEFAULT_SETTINGS: Settings = {
   ui: 'visual',
   speakStream: false,
   shortcuts: {},
+  keepRunningWhenClosed: true,
+  maxAutomationRuns: 2,
+  historyDays: 30,
+  notify: { success: false, error: true, approval: true },
 }
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
@@ -50,6 +77,16 @@ export function mergeSettings(base: Settings, input: unknown): Settings {
   if (oneOf(raw.textSize, ['normal', 'large', 'larger'] as const)) next.textSize = raw.textSize
   if (oneOf(raw.ui, ['visual', 'essential'] as const)) next.ui = raw.ui
   if (typeof raw.speakStream === 'boolean') next.speakStream = raw.speakStream
+  if (typeof raw.keepRunningWhenClosed === 'boolean') next.keepRunningWhenClosed = raw.keepRunningWhenClosed
+  if (Number.isInteger(raw.maxAutomationRuns) && (raw.maxAutomationRuns as number) >= 1 && (raw.maxAutomationRuns as number) <= 5) {
+    next.maxAutomationRuns = raw.maxAutomationRuns as number
+  }
+  if ((HISTORY_DAYS as readonly unknown[]).includes(raw.historyDays)) next.historyDays = raw.historyDays as HistoryDays
+  if (typeof raw.notify === 'object' && raw.notify !== null) {
+    const notify = raw.notify as Record<string, unknown>
+    next.notify = { ...base.notify }
+    for (const key of ['success', 'error', 'approval'] as const) if (typeof notify[key] === 'boolean') next.notify[key] = notify[key]
+  }
   if (typeof raw.shortcuts === 'object' && raw.shortcuts !== null) {
     // L'elenco ricevuto sostituisce quello di prima: così una scorciatoia si può anche ripristinare.
     next.shortcuts = {}

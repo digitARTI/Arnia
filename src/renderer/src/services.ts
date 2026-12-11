@@ -6,6 +6,8 @@ import type { ChatResult } from '../../shared/openai'
 import type { Origin } from '../../shared/policy'
 import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
 import type { Settings } from '../../shared/settings'
+import type { AutomationServices } from './automations/api'
+import { automationServices, type AutomationBridge } from './automations/bridge'
 
 export type ModelsResult =
   | { ok: true; models: string[] }
@@ -116,6 +118,8 @@ export interface Services {
   setToolPolicy(id: string, tool: string, policy: McpPolicy, projectId?: string): Promise<McpServerInfo | null>
   /** Se la finestra non è in primo piano, mostra una notifica di sistema: il progetto aspetta la persona. */
   notify(title: string, body: string): void
+  /** Le automazioni: il pannello, la cronologia, la coda. Manca nelle prove che non le usano. */
+  automations?: AutomationServices
 }
 
 export interface ToolFailure {
@@ -240,5 +244,6 @@ export function bridgeServices(): Services | null {
     discoverServer: (id, fresh, projectId) => bridge.discoverServer(id, fresh, projectId),
     setToolPolicy: (id, tool, policy, projectId) => bridge.setToolPolicy(id, tool, policy, projectId),
     notify: (title, body) => bridge.notify(title, body),
+    automations: automationServices(bridge as unknown as AutomationBridge),
   }
 }
