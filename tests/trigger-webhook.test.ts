@@ -140,9 +140,9 @@ describe('chiavi, percorsi e configurazione', () => {
     expect(Buffer.from(secretDigest(SECRET)).toString('hex')).toBe(createHash('sha256').update(SECRET, 'utf8').digest('hex'))
   })
 
-  it('il registro non offre il webhook finché il motore non collega le chiavi; la porta predefinita è 47321', () => {
-    expect(factory).toBeNull()
-    expect(TRIGGER_FACTORIES.webhook).toBeUndefined()
+  it('il registro offre il webhook con la fabbrica condivisa (le chiavi le collega il motore); la porta predefinita è 47321', () => {
+    expect(factory).toBe(webhookFactory)
+    expect(TRIGGER_FACTORIES.webhook).toBe(webhookFactory)
     expect(DEFAULT_PORT).toBe(47321)
     expect(MAX_BODY).toBeLessThanOrEqual(1024 * 1024)
   })

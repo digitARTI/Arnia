@@ -85,7 +85,7 @@ describe('il distributore', () => {
     const id = await saveAutomation(r, agentProject(folder))
     const a = fire(r, id)
     const b = fire(r, id)
-    await r.until((m) => m.type === 'secret.get')
+    await r.until((m) => m.type === 'secret.get' && m.kind === 'profile')
     await settle()
     expect(((await r.request({ type: 'history.run', runId: b.runId })) as { run: { status: string } }).run.status).toBe('queued')
     release!()
@@ -271,7 +271,7 @@ describe('Ferma tutto e tempo massimo', () => {
     const { r, folder } = await rig(() => never())
     const id = await saveAutomation(r, agentProject(folder))
     const { runId } = fire(r, id)
-    await r.until((m) => m.type === 'secret.get')
+    await r.until((m) => m.type === 'secret.get' && m.kind === 'profile')
     await settle()
     r.clock.advance(90_000)
     const store = openStore(r.archive).store!

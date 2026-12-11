@@ -47,7 +47,7 @@ async function crash(point: Point) {
   const started = fire(first, automationId)
   expect(started.ok).toBe(true)
   const runId = started.runId!
-  if (point === 'before-intent') await first.until((m) => m.type === 'secret.get')
+  if (point === 'before-intent') await first.until((m) => m.type === 'secret.get' && m.kind === 'profile')
   else if (point === 'after-outcome') await first.until((m) => m.type === 'run.event' && (m.event as Message).type === 'tool')
   else await first.until((m) => m.type === 'tool.run')
   await settle()
@@ -178,12 +178,12 @@ describe('casi della ripresa', () => {
     await rig.hello()
     const automationId = await saveAutomation(rig, agentProject(folder))
     const { runId } = fire(rig, automationId)
-    await rig.until((m) => m.type === 'secret.get')
+    await rig.until((m) => m.type === 'secret.get' && m.kind === 'profile')
     for (let i = 0; i < 3; i++) {
       rig.engine.abandon()
       rig = new Rig(archive, clock, () => never(), writer(folder, counts))
       expect(await rig.hello()).toMatchObject({ recovering: true })
-      await rig.until((m) => m.type === 'secret.get')
+      await rig.until((m) => m.type === 'secret.get' && m.kind === 'profile')
     }
     rig.engine.abandon()
     rig = new Rig(archive, clock, () => never(), writer(folder, counts))

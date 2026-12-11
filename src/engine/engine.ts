@@ -21,6 +21,10 @@ import { pruneArchive, retentionDays } from './retention'
 import { dayKey, spendGuard } from './spend'
 import { executeRun, memoryOf, resumePlan, type RunPorts } from './runner'
 import { openStore, type EffectRow, type RunRow, type Store } from './store'
+import { loginFromSecret, testLogin } from './mail/account'
+import { imapSource } from './mail/imap'
+import type { MailSource } from './mail/source'
+import { configureWebhook, DEFAULT_PORT, webhookHub } from './triggers/webhook'
 import type { Clock } from './triggers/types'
 
 /** Un messaggio verso il principale, senza la versione (la aggiunge `send`). */
@@ -37,6 +41,19 @@ export interface EngineDeps {
   archive?: string
   /** Il controllo degli effetti verificabili dopo un arresto: finto nelle prove. */
   verify?: Verifier
+  /** La sorgente di posta (innesco email e mail.test): quella vera (imapflow) se manca, una finta nelle prove. */
+  mailSource?: MailSource
+}
+
+/** La porta del webhook dalle impostazioni: 47321 se manca o non è valida. 0 (una porta libera) solo per le prove. */
+function webhookPortOf(settings: Record<string, unknown>): number {
+  const port = settings.webhookPort
+  return typeof port === 'number' && Number.isInteger(port) && port >= 0 && port <= 65535 ? port : DEFAULT_PORT
+}
+
+/** L'impronta di una chiave del webhook come la dà il principale: 64 cifre esadecimali, 32 byte. */
+function digestOf(hex: string): Uint8Array | null {
+  return /^[0-9a-f]{64}$/.test(hex) ? new Uint8Array(Buffer.from(hex, 'hex')) : null
 }
 
 interface LiveRun {
@@ -252,9 +269,21 @@ export class Engine {
         this.shutdown()
         return this.reply(message.id, { ok: true })
       case 'system':
-        // Y inoltra il risveglio di powerMonitor (e lo sblocco dello schermo): l'orario controlla subito (O).
+        // Y inoltra il risveglio di powerMonitor (e lo sblocco dello schermo): l'orario e l'email controllano subito,
+        // la cartella si rilegge (O, C, E). Alla sospensione l'email chiude il collegamento.
         if (message.event === 'resume' || message.event === 'timezone') this.automations?.wake()
+        else if (message.event === 'suspend') this.automations?.sleep()
         return
+      case 'mail.test':
+        return this.reply(message.id, await this.mailTest(message.accountId))
+      case 'webhook.rekey':
+        return this.rekey(message.automationId, message.digest)
+      case 'automation.setAskEffects':
+        return this.reply(message.id, this.automations?.setAskEffects(message.automationId, message.askEffects) ?? { ok: false })
+      case 'automation.setOptions':
+        return this.reply(message.id, this.automations?.setOptions(message.automationId, message.options) ?? { ok: false, code: 'no-archive' })
+      case 'history.rerun':
+        return this.reply(message.id, this.automations?.rerun(message.runId) ?? { ok: false, code: 'no-archive' })
       default:
         // Richieste di pacchetti successivi: si risponde che non ci sono ancora.
         return this.reply(message.id, { ok: false, code: 'not-implemented' })
@@ -264,7 +293,58 @@ export class Engine {
   private configure(message: Extract<FromMain, { type: 'hello' } | { type: 'config.update' }>): void {
     if (message.lang) this.lang = message.lang
     if (message.profiles) this.profiles = new Map(message.profiles.map((p) => [p.id, p]))
-    if (message.settings) this.settings = { ...this.settings, ...message.settings }
+    if (message.settings) {
+      const before = webhookPortOf(this.settings)
+      this.settings = { ...this.settings, ...message.settings }
+      // La porta del webhook cambiata nelle Impostazioni: il server si riaccende sulla nuova (W).
+      if (this.store && webhookPortOf(this.settings) !== before) configureWebhook({ port: webhookPortOf(this.settings) })
+    }
+  }
+
+  /** La prova del collegamento di un account di posta (mail.test, E): la password la dà il principale solo per la prova. */
+  private async mailTest(accountId: string): Promise<{ ok: true; folders: { path: string; name: string; specialUse?: string }[] } | { ok: false; code: string }> {
+    const login = await this.mailLogin(accountId)
+    if (!login) return { ok: false, code: 'no-account' }
+    const result = await testLogin(this.deps.mailSource ?? imapSource(), login)
+    if (!result.ok) return result
+    // Al più 500 cartelle, con nomi corti: lo schema della risposta lo vuole.
+    return {
+      ok: true,
+      folders: result.folders.slice(0, 500).map((f) => ({
+        path: f.path.slice(0, 1000),
+        name: f.name.slice(0, 1000),
+        ...(f.specialUse ? { specialUse: f.specialUse.slice(0, 100) } : {}),
+      })),
+    }
+  }
+
+  /** L'account di posta con la password, dal principale. Il valore non si scrive mai in archivio né nel registro. */
+  private async mailLogin(accountId: string) {
+    try {
+      const secret = (await this.request('secret.get', { kind: 'imap', of: accountId })) as { ok: boolean; value?: string }
+      return secret.ok && typeof secret.value === 'string' ? loginFromSecret(secret.value) : null
+    } catch {
+      return null
+    }
+  }
+
+  /** L'impronta della chiave di un webhook, dal principale (solo per un'automazione registrata). */
+  private async webhookDigest(automationId: string): Promise<Uint8Array | null> {
+    try {
+      const secret = (await this.request('secret.get', { kind: 'webhook-digest', of: automationId })) as { ok: boolean; value?: string }
+      return secret.ok && typeof secret.value === 'string' ? digestOf(secret.value) : null
+    } catch {
+      return null
+    }
+  }
+
+  /** Una chiave nuova per un webhook avviato: la vecchia smette di valere subito, senza fermare l'innesco. */
+  private rekey(automationId: string, hex: string): void {
+    const row = this.store?.automationOf(automationId)
+    const digest = digestOf(hex)
+    if (!row || row.trigger_kind !== 'webhook' || !digest) return
+    const path = (JSON.parse(row.trigger_json) as { path?: unknown } | null)?.path
+    if (typeof path === 'string') webhookHub().rekey(path, digest)
   }
 
   /** Apre l'archivio e fa la ripresa (4.3): le esecuzioni a mano diventano interrotte, le automazioni ripartono. */
@@ -294,6 +374,17 @@ export class Engine {
       notify: (kind, title, body, ids) => this.notify(kind, title, body, ids),
       changed: () => this.send({ type: 'automations.changed' }),
       log: (level, text) => this.log(level, text),
+      mailLogin: (accountId) => this.mailLogin(accountId),
+      ...(this.deps.mailSource ? { mailSource: this.deps.mailSource } : {}),
+    })
+    // Il webhook locale (W): un solo server, con la porta delle Impostazioni e l'impronta delle chiavi dal principale.
+    const automationsRef = this.automations
+    configureWebhook({
+      port: webhookPortOf(this.settings),
+      lang: () => this.lang,
+      paused: () => automationsRef.paused(),
+      log: (level, text) => this.log(level, `webhook: ${text}`),
+      secretDigest: (automationId) => this.webhookDigest(automationId),
     })
     const plan = planRecovery(store, this.verify, this.now())
     if (plan.interrupted.length > 0) this.log('info', `archivio: ${plan.interrupted.length} esecuzioni interrotte`)
@@ -305,6 +396,8 @@ export class Engine {
     // Prima la risposta a hello, poi la ripresa: il principale deve poter rispondere a gate.begin.
     const pending = this.pending
     setImmediate(() => {
+      // Chiuso subito dopo l'apertura: niente da riprendere.
+      if (this.store !== store) return
       // Il numero delle domande in coda per l'icona, subito (Y): poi a ogni cambiamento.
       this.send({ type: 'pending.changed', count: pending.count() })
       automations.resume(plan.resume)
@@ -716,10 +809,12 @@ export class Engine {
     return stopped
   }
 
-  private history(runId: string): { ok: true; run: Record<string, unknown>; events: Record<string, unknown>[] } | { ok: false; code: string } {
+  private history(runId: string): { ok: true; run: Record<string, unknown>; events: Record<string, unknown>[]; snapshot?: unknown } | { ok: false; code: string } {
     const run = this.store?.runOf(runId)
     if (!run) return { ok: false, code: 'unknown-run' }
-    return { ok: true, run: { ...run }, events: this.store!.eventsOf(runId) }
+    // La copia congelata dell'esecuzione: il Registro del dettaglio mostra i nomi dei moduli invece dei codici.
+    const snapshot = run.snapshot_hash ? this.store!.snapshotOf(run.snapshot_hash) : null
+    return { ok: true, run: { ...run }, events: this.store!.eventsOf(runId), ...(snapshot ? { snapshot } : {}) }
   }
 
   /** La cronologia a pagine: `cursor` è l'ultima riga della pagina prima ("orario:codice"). */
@@ -826,7 +921,9 @@ export class Engine {
   shutdown(): void {
     if (this.ticker !== null) this.clock.clearTimeout(this.ticker)
     this.ticker = null
-    void this.automations?.stopAll()
+    void this.automations?.close()
+    // La porta del webhook si libera subito.
+    void webhookHub().close()
     for (const [runId, run] of this.runs) {
       run.controller.abort()
       try {
@@ -849,5 +946,8 @@ export class Engine {
     if (this.ticker !== null) this.clock.clearTimeout(this.ticker)
     this.ticker = null
     this.store = null
+    // Con il processo spariscono anche gli inneschi e il server del webhook.
+    void this.automations?.close()
+    void webhookHub().close()
   }
 }

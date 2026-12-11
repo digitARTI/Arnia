@@ -3,13 +3,19 @@
 // si salta o si rifiuta (valvola delle esecuzioni al giorno, limiti di spesa, concorrenza).
 // Ogni pacchetto di innesco riempie il suo file in triggers/ (il registro è triggers/index.ts).
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { z } from 'zod'
+import { automationOptions } from '../shared/protocol'
 import { loadProject } from '../shared/project'
 import { describe, describeInstant, parseRule } from '../shared/schedule'
 import { canStart, globalLimit, onArrival } from './concurrency'
 import { capReached, firstNotice, startOfDay } from './spend'
 import type { AutomationRow, RunRow, Store } from './store'
 import { TRIGGER_FACTORIES } from './triggers'
+import type { MailSource } from './mail/source'
+import type { MailLogin } from '../shared/mail'
+import { createEmailTrigger, type EmailNote, type EmailTrigger } from './triggers/email'
+import { createFileTrigger, type FileNote, type FileTrigger } from './triggers/file'
 import { createScheduleTrigger, type ScheduleNote, type ScheduleTrigger } from './triggers/schedule'
 import type { AutomationDef, Clock, Trigger, TriggerKind, TriggerPayload } from './triggers/types'
 
@@ -91,6 +97,22 @@ export interface AutomationsDeps {
   notify(kind: NotifyKind, title: string, body: string, ids: { automationId?: string; runId?: string }): void
   changed(): void
   log(level: 'info' | 'warn' | 'error', text: string): void
+  /** L'account di posta con la password, chiesto al principale (`secret.get { kind: 'imap' }`): per l'innesco email (E). */
+  mailLogin?(accountId: string): Promise<MailLogin | null>
+  /** La sorgente di posta: quella vera (imapflow) se manca, una finta nelle prove. */
+  mailSource?: MailSource
+}
+
+/** Quanto indietro guardare nel diario degli effetti per riconoscere un file scritto da Arnia (C, `ownWrite`). */
+const OWN_WRITE_WINDOW = 24 * 3_600_000
+
+/** Il percorso vero di un file (sul Mac `/var` è `/private/var`): se non si risolve, quello dato. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
 }
 
 const TEXTS = {
@@ -129,6 +151,8 @@ export class Automations {
   /** Esecuzioni di automazioni in corso: codice dell'esecuzione → automazione. */
   private running = new Map<string, string>()
   private triggers = new Map<string, Trigger>()
+  /** Il motore si chiude: gli inneschi che finiscono un lavoro a metà non toccano più l'archivio. */
+  private closed = false
 
   constructor(private deps: AutomationsDeps) {}
 
@@ -259,13 +283,70 @@ export class Automations {
     return this.deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   }
 
-  /** Crea l'innesco di un tipo. L'orario riceve la lingua, il fuso e il modo di scrivere le sue note. */
+  /**
+   * Crea l'innesco di un tipo, con le sue opzioni: l'orario (O) e la cartella (C) con lingua e note, la cartella
+   * anche con il riconoscimento delle scritture di Arnia, l'email (E) con l'account chiesto al principale.
+   * Il webhook (W) usa la fabbrica del registro, collegata dal motore con `configureWebhook`.
+   */
   private makeTrigger(kind: TriggerKind): Trigger | null {
-    if (kind === 'schedule') {
-      return createScheduleTrigger({ timeZone: () => this.zone(), lang: () => this.deps.lang(), note: (automation, note) => this.note(automation, note) })
+    const lang = () => this.deps.lang()
+    if (kind === 'schedule') return createScheduleTrigger({ timeZone: () => this.zone(), lang, note: (automation, note) => this.note(automation, note) })
+    if (kind === 'file') {
+      return createFileTrigger({ lang, note: (automation, note) => this.fileNote(automation, note), ownWrite: (path, sha256) => this.ownWrite(path, sha256) })
+    }
+    if (kind === 'email') {
+      return createEmailTrigger({
+        ...(this.deps.mailSource ? { source: this.deps.mailSource } : {}),
+        login: async (accountId) => (this.deps.mailLogin ? await this.deps.mailLogin(accountId) : null),
+        lang,
+        timeZone: () => this.deps.timeZone?.(),
+        note: (automation, note) => this.emailNote(automation, note),
+      })
     }
     const make = TRIGGER_FACTORIES[kind]
     return make ? make() : null
+  }
+
+  /**
+   * Vero se il file con questo percorso e questa impronta l'ha scritto Arnia nelle ultime 24 ore: un'automazione su
+   * cartella non riparte per colpa di sé stessa. I percorsi si confrontano risolti (collegamenti, `/private/var`).
+   */
+  private ownWrite(path: string, sha256: string): boolean {
+    const written = this.store.writtenFiles(sha256, this.now() - OWN_WRITE_WINDOW)
+    if (written.length === 0) return false
+    const target = realPath(path)
+    return written.some((other) => other === path || realPath(other) === target)
+  }
+
+  /** Una riga `skipped` della cronologia, con il testo pronto; la chiave evita i doppioni dopo un arresto. */
+  private skippedRow(automation: AutomationDef, detail: string, trigger: Record<string, unknown>, dedupKey: string): void {
+    const row = this.store.automationOf(automation.id)
+    if (!row) return
+    const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
+    const inserted = this.store.insertAutomationRun({
+      id: randomUUID(),
+      automationId: automation.id,
+      snapshotHash: row.snapshot_hash,
+      projectName: typeof project?.name === 'string' ? project.name : '',
+      trigger: { fields: {}, untrusted: false, ...trigger },
+      dedupKey,
+      status: 'skipped',
+      detail,
+      at: this.now(),
+    })
+    if (inserted) this.deps.changed()
+  }
+
+  /** Una nota della cartella: i file arrivati con Arnia spenta e saltati vanno nella cronologia, il resto nel registro. */
+  private fileNote(automation: AutomationDef, note: FileNote): void {
+    if (note.kind === 'unstable') return this.deps.log('info', `${automation.name}: ${note.text}`)
+    this.skippedRow(automation, 'missed', { count: note.count, text: note.text }, `skipped:files:${this.now()}`)
+  }
+
+  /** Una nota dell'email: la ripartenza da capo (UIDVALIDITY cambiato) va nella cronologia (5.4), il resto nel registro. */
+  private emailNote(automation: AutomationDef, note: EmailNote): void {
+    if (note.kind !== 'reset') return this.deps.log('info', `${automation.name}: ${note.text}`)
+    this.skippedRow(automation, 'email-reset', { text: note.text }, `reset:${this.now()}`)
   }
 
   /**
@@ -275,26 +356,75 @@ export class Automations {
    */
   private note(automation: AutomationDef, note: ScheduleNote): void {
     if (note.kind === 'zone') return this.deps.log('info', `${automation.name}: ${note.text}`)
-    const row = this.store.automationOf(automation.id)
-    if (!row) return
-    const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
-    const inserted = this.store.insertAutomationRun({
-      id: randomUUID(),
-      automationId: automation.id,
-      snapshotHash: row.snapshot_hash,
-      projectName: typeof project?.name === 'string' ? project.name : '',
-      trigger: { fields: {}, untrusted: false, due: note.due, count: note.count, text: note.text },
-      dedupKey: `skipped:${note.due}`,
-      status: 'skipped',
-      detail: 'missed',
-      at: this.now(),
-    })
-    if (inserted) this.deps.changed()
+    this.skippedRow(automation, 'missed', { due: note.due, count: note.count, text: note.text }, `skipped:${note.due}`)
   }
 
-  /** Il computer si è svegliato (o il fuso è cambiato): gli inneschi a orario controllano subito. */
+
+  /**
+   * Il computer si è svegliato (o il fuso è cambiato): l'orario e l'email controllano subito, la cartella si confronta
+   * di nuovo con l'elenco di base (`fs.watch` di solito riferisce ciò che è successo durante la sospensione, ma non
+   * è garantito).
+   */
   wake(): void {
-    for (const trigger of this.triggers.values()) (trigger as Partial<ScheduleTrigger>).wake?.()
+    for (const trigger of this.triggers.values()) {
+      ;(trigger as Partial<ScheduleTrigger | EmailTrigger>).wake?.()
+      const rescan = (trigger as Partial<FileTrigger>).rescan
+      if (rescan) void rescan.call(trigger).catch((error: unknown) => this.deps.log('warn', `cartella: ${String(error)}`))
+    }
+  }
+
+  /** Il computer va in sospensione: l'email chiude il collegamento e IDLE fino al risveglio. */
+  sleep(): void {
+    for (const trigger of this.triggers.values()) (trigger as Partial<EmailTrigger>).sleep?.()
+  }
+
+  /** "Chiedi prima delle azioni con effetti esterni" cambiata nel registro del principale: la tabella la mostra. */
+  setAskEffects(automationId: string, askEffects: boolean): { ok: boolean } {
+    const ok = this.store.setAskEffects(automationId, askEffects, this.now())
+    if (ok) this.deps.changed()
+    return { ok }
+  }
+
+  /** Le scelte che non cambiano che cosa l'automazione può fare (automation:options): niente finestra di sistema. */
+  setOptions(automationId: string, raw: unknown): { ok: true } | { ok: false; code: string } {
+    const parsed = automationOptions.safeParse(raw)
+    if (!parsed.success) return { ok: false, code: 'invalid' }
+    const o = parsed.data
+    const ok = this.store.setAutomationOptions(
+      automationId,
+      {
+        source_path: o.sourcePath,
+        inputs_json: o.inputs === undefined ? undefined : JSON.stringify(o.inputs),
+        missed: o.missed,
+        concurrency: o.concurrency,
+        max_parallel: o.maxParallel,
+        notify_json: o.notify === undefined ? undefined : JSON.stringify(o.notify),
+        day_cap_usd: o.dayCapUsd,
+        month_cap_usd: o.monthCapUsd,
+        max_runs_day: o.maxRunsDay,
+        pending_hours: o.pendingHours,
+      },
+      this.now(),
+    )
+    if (!ok) return { ok: false, code: 'unknown-automation' }
+    // "Se il computer era spento" vale per l'innesco: riparte con la scelta nuova.
+    if (o.missed !== undefined) void this.stopTrigger(automationId).then(() => this.startTrigger(automationId))
+    this.deps.changed()
+    return { ok: true }
+  }
+
+  /** "Esegui di nuovo": un'esecuzione nuova della stessa automazione con gli stessi dati dell'innesco. */
+  rerun(runId: string): DispatchResult {
+    const run = this.store.runOf(runId)
+    if (!run?.automation_id) return { ok: false, code: 'unknown-run' }
+    let payload: TriggerPayload = { fields: {}, untrusted: false }
+    try {
+      const saved = JSON.parse(run.trigger_json ?? 'null') as Partial<TriggerPayload> | null
+      if (saved && typeof saved.fields === 'object' && saved.fields !== null) payload = { fields: saved.fields, untrusted: saved.untrusted !== false }
+    } catch {
+      // Dati illeggibili: si riparte senza.
+    }
+    return this.dispatch(run.automation_id, payload, null, true)
   }
 
   /** La scadenza più vicina tra gli inneschi a orario accesi, oppure null. */
@@ -319,6 +449,12 @@ export class Automations {
     await Promise.all([...this.triggers.keys()].map((automationId) => this.stopTrigger(automationId)))
   }
 
+  /** Il motore si chiude: si fermano gli inneschi e nessuno tocca più l'archivio. */
+  close(): Promise<void> {
+    this.closed = true
+    return this.stopAll()
+  }
+
   private startTrigger(automationId: string): void {
     const row = this.store.automationOf(automationId)
     if (!row || row.enabled !== 1 || row.state !== 'ok' || this.paused() || this.triggers.has(automationId)) return
@@ -326,16 +462,30 @@ export class Automations {
     if (!trigger) return
     this.triggers.set(automationId, trigger)
     const automation = defOf(row)
+    // Dopo la chiusura un innesco che finisce un lavoro a metà (una lettura, un'attesa) non tocca l'archivio chiuso.
+    const open = () => !this.closed && this.triggers.get(automationId) === trigger
     trigger
       .start({
         automation,
         clock: this.deps.clock,
-        state: { get: () => this.store.triggerState(automationId), set: (value) => this.store.setTriggerState(automationId, value) },
-        seen: (key) => this.store.seen(automationId, key, this.now()),
-        fire: (payload, dedupKey) => void this.dispatch(automationId, payload, dedupKey),
-        fail: (code, detail) => this.fail(automationId, code, detail),
+        state: {
+          get: () => (this.closed ? null : this.store.triggerState(automationId)),
+          set: (value) => {
+            if (open()) this.store.setTriggerState(automationId, value)
+          },
+        },
+        // Chiuso: "già vista", così l'innesco non parte.
+        seen: (key) => (open() ? this.store.seen(automationId, key, this.now()) : true),
+        fire: (payload, dedupKey) => {
+          if (open()) void this.dispatch(automationId, payload, dedupKey)
+        },
+        fail: (code, detail) => {
+          if (open()) this.fail(automationId, code, detail)
+        },
       })
-      .catch((error: unknown) => this.fail(automationId, 'trigger-failed', String(error)))
+      .catch((error: unknown) => {
+        if (open()) this.fail(automationId, 'trigger-failed', String(error))
+      })
   }
 
   private async stopTrigger(automationId: string): Promise<void> {

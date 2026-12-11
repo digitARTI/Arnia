@@ -111,6 +111,8 @@ export type AutomationOptions = z.infer<typeof automationOptions>
 /** Il filtro della cronologia: lo stesso per il motore e per il canale dell'interfaccia. */
 export const historyFilter = z.strictObject({
   automationId: code.optional(),
+  /** Solo le esecuzioni a mano (senza automazione). */
+  manual: z.boolean().optional(),
   status: code.optional(),
   from: z.number().optional(),
   to: z.number().optional(),
@@ -168,6 +170,17 @@ const fromMain = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('confirm.answer'), pendingId: code, allowed: z.boolean() }),
   z.strictObject({ v, type: z.literal('mcp.discover'), id, server: code, fresh: z.boolean() }),
   z.strictObject({ v, type: z.literal('mail.test'), id, accountId: code }),
+  /**
+   * La chiave di un webhook è cambiata (webhook:renew): l'impronta nuova, SHA-256 in esadecimale. La vecchia chiave
+   * smette di valere subito. La chiave in chiaro resta nel principale.
+   */
+  z.strictObject({ v, type: z.literal('webhook.rekey'), automationId: code, digest: z.string().regex(/^[0-9a-f]{64}$/) }),
+  /** "Chiedi prima delle azioni con effetti esterni" cambiata nel registro del principale: il pannello mostra il valore nuovo. */
+  z.strictObject({ v, type: z.literal('automation.setAskEffects'), id, automationId: code, askEffects: z.boolean() }),
+  /** Le scelte di un'automazione che non cambiano che cosa può fare (automation:options): senza finestra di sistema. */
+  z.strictObject({ v, type: z.literal('automation.setOptions'), id, automationId: code, options: z.unknown() }),
+  /** "Esegui di nuovo" dalla cronologia: un'esecuzione nuova della stessa automazione, con gli stessi dati. */
+  z.strictObject({ v, type: z.literal('history.rerun'), id, runId: code }),
   z.strictObject({ v, type: z.literal('system'), event: z.enum(['resume', 'suspend', 'timezone', 'shutdown']) }),
   z.strictObject({ v, type: z.literal('shutdown'), id, reason: text(200) }),
   z.strictObject({ v, type: z.literal('ping'), id }),
@@ -203,7 +216,11 @@ const fromEngine = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('tool.abort'), requestId: code }),
   /** Gli strumenti consentiti dei server scelti da un Agente, per un'esecuzione registrata. */
   z.strictObject({ v, type: z.literal('mcp.tools'), id, runId: code, servers: z.array(code).max(50) }),
-  z.strictObject({ v, type: z.literal('secret.get'), id, kind: z.enum(['profile', 'mcp', 'imap']), of: code, runId: code.optional() }),
+  /**
+   * Un segreto custodito dal principale. `webhook-digest`: solo l'impronta SHA-256 (esadecimale) della chiave di un
+   * webhook, per un'automazione registrata; la chiave in chiaro non attraversa mai il motore.
+   */
+  z.strictObject({ v, type: z.literal('secret.get'), id, kind: z.enum(['profile', 'mcp', 'imap', 'webhook-digest']), of: code, runId: code.optional() }),
   z.strictObject({
     v,
     type: z.literal('notify'),
@@ -259,7 +276,13 @@ const replies = {
   'run.start': z.union([z.strictObject({ ok: z.literal(true), kept: z.array(code) }), z.strictObject({ ok: z.literal(false), code })]),
   'runs.stopAll': z.strictObject({ stopped: z.number().int().nonnegative() }),
   'history.run': z.union([
-    z.strictObject({ ok: z.literal(true), run: z.record(z.string(), z.unknown()), events: z.array(z.record(z.string(), z.unknown())) }),
+    z.strictObject({
+      ok: z.literal(true),
+      run: z.record(z.string(), z.unknown()),
+      events: z.array(z.record(z.string(), z.unknown())),
+      /** La copia congelata del progetto dell'esecuzione: il Registro del dettaglio mostra i nomi dei moduli. */
+      snapshot: z.unknown().optional(),
+    }),
     z.strictObject({ ok: z.literal(false), code }),
   ]),
   shutdown: z.strictObject({ ok: z.boolean() }),
@@ -284,6 +307,17 @@ const replies = {
   'history.query': z.strictObject({ rows: z.array(z.record(z.string(), z.unknown())).max(101), next: code.nullable() }),
   'pending.list': z.strictObject({ items: z.array(z.looseObject({ id: code, runId: code, kind: code })).max(10_000) }),
   'pending.answer': z.strictObject({ ok: z.boolean() }),
+  'automation.setAskEffects': z.strictObject({ ok: z.boolean() }),
+  'automation.setOptions': z.union([z.strictObject({ ok: z.literal(true) }), z.strictObject({ ok: z.literal(false), code })]),
+  'history.rerun': z.union([z.strictObject({ ok: z.literal(true), runId: code }), z.strictObject({ ok: z.literal(false), code, runId: code.optional() })]),
+  /** La prova del collegamento di un account di posta: le cartelle trovate, oppure il motivo. */
+  'mail.test': z.union([
+    z.strictObject({
+      ok: z.literal(true),
+      folders: z.array(z.strictObject({ path: text(1000), name: text(1000), specialUse: text(100).optional() })).max(500),
+    }),
+    z.strictObject({ ok: z.literal(false), code }),
+  ]),
   /** Le richieste che un pacchetto successivo riempirà rispondono così finché non ci sono. */
   generic: z.union([z.strictObject({ ok: z.literal(false), code }), z.record(z.string(), z.unknown())]),
 } as const

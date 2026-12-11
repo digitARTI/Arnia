@@ -566,7 +566,7 @@ export class Store {
   }
 
   /** La cronologia, dalla più recente, a pagine. */
-  queryRuns(filter: { automationId?: string; status?: string; from?: number; to?: number; text?: string }, before: { at: number; id: string } | null, limit: number): RunRow[] {
+  queryRuns(filter: { automationId?: string; manual?: boolean; status?: string; from?: number; to?: number; text?: string }, before: { at: number; id: string } | null, limit: number): RunRow[] {
     const where: string[] = []
     const args: (string | number)[] = []
     const add = (clause: string, ...values: (string | number)[]): void => {
@@ -574,6 +574,8 @@ export class Store {
       args.push(...values)
     }
     if (filter.automationId) add('automation_id = ?', filter.automationId)
+    // Solo le esecuzioni a mano: nessuna automazione.
+    if (filter.manual) add('automation_id IS NULL')
     if (filter.status) add('status = ?', filter.status)
     if (filter.from !== undefined) add('queued_at >= ?', filter.from)
     if (filter.to !== undefined) add('queued_at <= ?', filter.to)
@@ -652,6 +654,37 @@ export class Store {
   /** Le esecuzioni di automazioni in fila, dalla più vecchia. */
   queuedRuns(): RunRow[] {
     return this.db.prepare("SELECT * FROM runs WHERE kind = 'automation' AND status = 'queued' ORDER BY queued_at, rowid").all() as unknown as RunRow[]
+  }
+
+  /**
+   * Le impronte dei file che Arnia ha scritto dopo `since` (effetti `done` con `verify_json` di tipo file e quella
+   * impronta): percorsi assoluti come li ha calcolati il diario. Per l'innesco su cartella (C, `ownWrite`).
+   */
+  writtenFiles(sha256: string, since: number): string[] {
+    const rows = this.db
+      .prepare(
+        "SELECT json_extract(verify_json, '$.path') AS path FROM effects WHERE status = 'done' AND done_at >= ? AND json_extract(verify_json, '$.kind') = 'file' AND json_extract(verify_json, '$.sha256') = ? LIMIT 50",
+      )
+      .all(since, sha256) as { path: unknown }[]
+    return rows.map((r) => r.path).filter((path): path is string => typeof path === 'string')
+  }
+
+  /** Solo le scelte che non cambiano che cosa l'automazione può fare (automation:options). */
+  setAutomationOptions(
+    id: string,
+    options: Partial<Pick<AutomationRow, 'source_path' | 'inputs_json' | 'missed' | 'concurrency' | 'max_parallel' | 'notify_json' | 'day_cap_usd' | 'month_cap_usd' | 'max_runs_day' | 'pending_hours'>>,
+    at: number,
+  ): boolean {
+    const allowed = ['source_path', 'inputs_json', 'missed', 'concurrency', 'max_parallel', 'notify_json', 'day_cap_usd', 'month_cap_usd', 'max_runs_day', 'pending_hours']
+    const keys = allowed.filter((key) => (options as Record<string, unknown>)[key] !== undefined)
+    if (keys.length === 0) return this.automationOf(id) !== null
+    const sql = `UPDATE automations SET ${keys.map((key) => `${key} = ?`).join(', ')}, updated_at = ? WHERE id = ?`
+    const values = keys.map((key) => (options as Record<string, string | number | null>)[key])
+    return Number(this.db.prepare(sql).run(...values, at, id).changes) > 0
+  }
+
+  setAskEffects(id: string, askEffects: boolean, at: number): boolean {
+    return Number(this.db.prepare('UPDATE automations SET ask_effects = ?, updated_at = ? WHERE id = ?').run(askEffects ? 1 : 0, at, id).changes) > 0
   }
 
   // Stato degli inneschi.

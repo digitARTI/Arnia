@@ -35,4 +35,10 @@ describe('impostazioni delle automazioni', () => {
     mergeSettings(DEFAULT_SETTINGS, { notify: { success: true } })
     expect(DEFAULT_SETTINGS.notify.success).toBe(false)
   })
+
+  it('tengono la porta del webhook (47321 se manca), solo tra 1024 e 65535', () => {
+    expect(DEFAULT_SETTINGS.webhookPort).toBe(47321)
+    expect(mergeSettings(DEFAULT_SETTINGS, { webhookPort: 48000 }).webhookPort).toBe(48000)
+    for (const bad of [0, 80, 1023, 65536, 48000.5, '48000', null]) expect(mergeSettings(DEFAULT_SETTINGS, { webhookPort: bad }).webhookPort).toBe(47321)
+  })
 })

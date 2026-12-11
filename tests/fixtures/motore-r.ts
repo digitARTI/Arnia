@@ -1,11 +1,11 @@
 // Attrezzi per le prove del pacchetto R: il motore nello stesso processo, con orologio finto, un finto
 // processo principale (gate.begin, tool.run, secret.get) e un finto modello con un copione. Un "arresto"
 // si simula abbandonando il motore a metà (nessuna scrittura in più) e aprendone un altro sullo stesso archivio.
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Engine } from '../../src/engine/engine'
+import { Engine, type EngineDeps } from '../../src/engine/engine'
 import type { Clock } from '../../src/engine/triggers/types'
 import type { ModelCall } from '../../src/shared/engine'
 import type { ChatResult } from '../../src/shared/openai'
@@ -53,6 +53,11 @@ export interface ToolHandler {
 
 export const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
 
+/** La chiave dei webhook delle prove: il finto principale dà al motore solo la sua impronta. */
+export const WEBHOOK_KEY = 'chiave-di-prova'
+/** Un percorso valido per un webhook: 32 byte casuali in base64url. */
+export const webhookPath = (): string => randomBytes(32).toString('base64url')
+
 export class Rig {
   engine: Engine
   received: Message[] = []
@@ -63,14 +68,20 @@ export class Rig {
   gate: (m: Message) => unknown = () => ({ ok: true })
   /** Gli strumenti dei server che il finto principale offre. */
   serverTools: Record<string, unknown>[] = []
+  /** L'impronta della chiave di un webhook, come la dà il custode del principale (W). */
+  webhookDigest: (automationId: string) => unknown = () => ({ ok: true, value: sha(WEBHOOK_KEY) })
+  /** La risposta a secret.get: la chiave vuota di un servizio, l'impronta di un webhook; si cambia per l'email. */
+  secret: (m: Message) => unknown = (m) => (m.kind === 'webhook-digest' ? this.webhookDigest(m.of as string) : { ok: true, value: '' })
 
   constructor(
     public archive: string,
     public clock: FakeClock,
     public script: Script,
     public onTool: ToolHandler,
+    extra: Partial<EngineDeps> = {},
   ) {
     this.engine = new Engine({
+      ...extra,
       send: (raw) => this.receive(raw as Message),
       clock,
       archive,
@@ -88,7 +99,7 @@ export class Rig {
   private receive(m: Message): void {
     this.received.push(m)
     if (m.type === 'reply') this.waiting.get(m.re as number)?.(m.body)
-    else if (m.type === 'secret.get') this.reply(m, { ok: true, value: '' })
+    else if (m.type === 'secret.get') this.reply(m, this.secret(m))
     else if (m.type === 'gate.begin') this.reply(m, this.gate(m))
     else if (m.type === 'mcp.tools') this.reply(m, { ok: true, tools: this.serverTools })
     else if (m.type === 'tool.run') this.onTool(m.request as Record<string, unknown>, (body) => this.reply(m, body))
@@ -126,7 +137,11 @@ export class Rig {
     })
   }
 
-  hello(profiles = [{ id: 'ollama', baseUrl: 'http://127.0.0.1:1', local: true }, { id: 'rete', baseUrl: 'https://example.invalid', local: false }], settings: Record<string, unknown> = {}): Promise<unknown> {
+  hello(
+    profiles = [{ id: 'ollama', baseUrl: 'http://127.0.0.1:1', local: true }, { id: 'rete', baseUrl: 'https://example.invalid', local: false }],
+    // Il webhook su una porta libera: le prove non usano la 47321 vera.
+    settings: Record<string, unknown> = { webhookPort: 0 },
+  ): Promise<unknown> {
     return this.request({ type: 'hello', userData: tmpdir(), lang: 'it', settings, profiles, mcpServers: [] })
   }
 
@@ -210,7 +225,7 @@ export const writeThenAnswer =
 export async function saveAutomation(rig: Rig, project: Record<string, unknown>, definition: Record<string, unknown> = {}): Promise<string> {
   const saved = (await rig.request({
     type: 'automation.save',
-    definition: { name: 'Riepilogo', trigger: { kind: 'webhook', config: {} }, inputs: { domanda: 'testo' }, enabled: true, ...definition },
+    definition: { name: 'Riepilogo', trigger: { kind: 'webhook', config: { path: webhookPath() } }, inputs: { domanda: 'testo' }, enabled: true, ...definition },
     snapshot: project,
     ledger: 'firma',
   })) as { ok: boolean; id: string; errors?: string[] }

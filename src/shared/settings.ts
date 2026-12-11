@@ -31,7 +31,12 @@ export interface Settings {
   historyDays: HistoryDays
   /** Le notifiche proposte per un'automazione nuova: ognuna si può poi cambiare nell'automazione. */
   notify: NotifyChoices
+  /** La porta del webhook locale, solo su 127.0.0.1 (decisione 11.6: 47321). Lo legge il motore. */
+  webhookPort: number
 }
+
+/** La porta predefinita del webhook locale (decisione 11.6). */
+export const DEFAULT_WEBHOOK_PORT = 47321
 
 export const HISTORY_DAYS = [7, 30, 90, 365, 'always'] as const
 export type HistoryDays = (typeof HISTORY_DAYS)[number]
@@ -59,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxAutomationRuns: 2,
   historyDays: 30,
   notify: { success: false, error: true, approval: true },
+  webhookPort: DEFAULT_WEBHOOK_PORT,
 }
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
@@ -82,6 +88,8 @@ export function mergeSettings(base: Settings, input: unknown): Settings {
     next.maxAutomationRuns = raw.maxAutomationRuns as number
   }
   if ((HISTORY_DAYS as readonly unknown[]).includes(raw.historyDays)) next.historyDays = raw.historyDays as HistoryDays
+  // Sotto 1024 le porte sono del sistema: non si scelgono.
+  if (Number.isInteger(raw.webhookPort) && (raw.webhookPort as number) >= 1024 && (raw.webhookPort as number) <= 65535) next.webhookPort = raw.webhookPort as number
   if (typeof raw.notify === 'object' && raw.notify !== null) {
     const notify = raw.notify as Record<string, unknown>
     next.notify = { ...base.notify }
