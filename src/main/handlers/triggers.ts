@@ -12,6 +12,8 @@ export interface TriggerHandlerDeps {
   grants: Grants
   keys: WebhookKeys
   credentials: CredentialStore
+  /** L'automazione di un'esecuzione registrata nel cancello (gate.automationOf): per la bozza di "Esegui ora". */
+  runAutomation?(runId: string): string | null
   engine: {
     request(type: string, body: Record<string, unknown>, timeout?: number): Promise<unknown>
     send(type: string, body?: Record<string, unknown>): void
@@ -36,8 +38,17 @@ export function createTriggerHandlers(deps: TriggerHandlerDeps) {
 
   /** Un'automazione webhook consentita dalla persona: solo per quella esistono chiave e impronta. */
   const isWebhook = (id: unknown): id is string => code.safeParse(id).success && grants.automation(id as string)?.trigger.kind === 'webhook'
-  /** Un account che un'automazione consentita usa davvero (docs/tappa-3.md 2.7). */
-  const usedByAllowed = (accountId: string) => grants.automationTriggers().some(([, trigger]) => usesAccount(trigger, accountId))
+  /** Un account che un'automazione consentita e accesa usa davvero (docs/tappa-3.md 2.7). */
+  const usedByActive = (accountId: string) => grants.activeTriggers().some(([, trigger]) => usesAccount(trigger, accountId))
+  /**
+   * Un account usato dall'automazione di un'esecuzione registrata nel cancello: "Esegui ora" parte anche con
+   * l'automazione spenta, e la sua Salva bozza email deve poter aprire la casella, solo per quell'esecuzione.
+   */
+  const usedByRun = (accountId: string, runId: string | undefined) => {
+    const automationId = runId ? deps.runAutomation?.(runId) : null
+    const grant = automationId ? grants.automation(automationId) : null
+    return !!grant && usesAccount(grant.trigger, accountId)
+  }
 
   return {
     /** La chiave del webhook, solo quando la persona chiede di vederla o copiarla. */
@@ -86,12 +97,12 @@ export function createTriggerHandlers(deps: TriggerHandlerDeps) {
 
     /**
      * La risposta a `secret.get` per gli inneschi. `webhook-digest`: l'impronta, solo per un'automazione webhook
-     * consentita. `imap`: l'account con la password, solo se un'automazione consentita lo usa o è in prova.
-     * Il valore non va mai nel registro. Null per tutto il resto.
+     * consentita. `imap`: l'account con la password, solo se un'automazione consentita e accesa lo usa, se l'usa
+     * l'automazione dell'esecuzione `runId`, o se è in prova. Il valore non va mai nel registro. Null per il resto.
      */
-    secret: (kind: string, of: string): string | null => {
+    secret: (kind: string, of: string, runId?: string): string | null => {
       if (kind === 'webhook-digest') return isWebhook(of) ? keys.digest(of) : null
-      if (kind === 'imap') return credentials.secretFor(of, usedByAllowed)
+      if (kind === 'imap') return credentials.secretFor(of, (accountId) => usedByActive(accountId) || usedByRun(accountId, runId))
       return null
     },
   }

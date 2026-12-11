@@ -273,6 +273,8 @@ describe('nel motore, dopo il cancello', () => {
     // Ogni accesso (anche quelli del controllo della casella) è con l'account dell'innesco.
     expect(new Set(box.logins.map((l) => l.user))).toEqual(new Set(['io@gmail.com']))
     expect(box.appended).toHaveLength(1)
+    // La bozza chiede la password con il codice dell'esecuzione: il principale la dà anche a "Esegui ora" con l'automazione spenta.
+    expect(rig.received.some((m) => m.type === 'secret.get' && m.kind === 'imap' && m.runId === started.runId)).toBe(true)
     rig.engine.shutdown()
   })
 })

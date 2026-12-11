@@ -267,10 +267,8 @@ function start(): void {
             : ask(t().archive, t().archiveDetail, t().archiveYes, t().archiveNo),
         setLogin: (on) => login.set(on),
         automationIds: async () => automationIdsOf(await engine.request('automations.list', {}, 10_000)),
-        disable: async (id) => {
-          const reply = (await engine.request('automation.setEnabled', { automationId: id, enabled: false }, 10_000)) as { ok?: unknown }
-          return reply.ok === true
-        },
+        // Come dal pannello: anche il registro del principale la ricorda spenta (niente più password al motore).
+        disable: (id) => services.disableAutomation(id),
         deleteArchive: async () => {
           await engine.stop('cleanup')
           for (const name of readdirSync(userData)) {

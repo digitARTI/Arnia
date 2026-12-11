@@ -28,6 +28,11 @@ export interface AutomationGrant {
   trigger: Record<string, unknown>
   /** "Chiedi prima di ogni azione con effetti esterni" (2.6, punto 4). */
   confirmEffects: boolean
+  /**
+   * Accesa o spenta, come l'ha lasciata la persona: i segreti degli inneschi (la password IMAP) vanno al motore solo
+   * per un'automazione accesa. Manca nei registri di prima: vale accesa, finché la persona non la spegne.
+   */
+  enabled?: boolean
 }
 
 function readAutomations(value: unknown): Map<string, AutomationGrant> {
@@ -35,10 +40,10 @@ function readAutomations(value: unknown): Map<string, AutomationGrant> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return map
   for (const [id, raw] of Object.entries(value)) {
     if (id === '__proto__' || typeof raw !== 'object' || raw === null) continue
-    const { name, fingerprint, trigger, confirmEffects } = raw as Record<string, unknown>
+    const { name, fingerprint, trigger, confirmEffects, enabled } = raw as Record<string, unknown>
     if (!isString(name) || !isString(fingerprint) || !/^[0-9a-f]{64}$/.test(fingerprint)) continue
     if (typeof trigger !== 'object' || trigger === null || Array.isArray(trigger) || typeof confirmEffects !== 'boolean') continue
-    map.set(id, { name, fingerprint, trigger: trigger as Record<string, unknown>, confirmEffects })
+    map.set(id, { name, fingerprint, trigger: trigger as Record<string, unknown>, confirmEffects, enabled: enabled !== false })
   }
   return map
 }
@@ -114,9 +119,20 @@ export class Grants {
     this.write()
   }
 
-  /** Gli inneschi delle automazioni consentite, per codice: per i segreti degli inneschi (email). */
-  automationTriggers(): [string, Record<string, unknown>][] {
-    return [...this.automations].map(([id, grant]) => [id, { ...grant.trigger }])
+  /** Accende o spegne un'automazione consentita (la scelta della persona). Falso se non è consentita. */
+  setAutomationEnabled(id: string, enabled: boolean): boolean {
+    const grant = this.automations.get(id)
+    if (!grant) return false
+    if (grant.enabled !== enabled) {
+      this.automations.set(id, { ...grant, enabled })
+      this.write()
+    }
+    return true
+  }
+
+  /** Gli inneschi delle automazioni consentite e accese, per codice: per i segreti degli inneschi (email). */
+  activeTriggers(): [string, Record<string, unknown>][] {
+    return [...this.automations].filter(([, grant]) => grant.enabled !== false).map(([id, grant]) => [id, { ...grant.trigger }])
   }
 
   removeAutomation(id: string): void {

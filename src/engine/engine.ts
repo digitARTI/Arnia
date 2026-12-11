@@ -325,10 +325,13 @@ export class Engine {
     }
   }
 
-  /** L'account di posta con la password, dal principale. Il valore non si scrive mai in archivio né nel registro. */
-  private async mailLogin(accountId: string) {
+  /**
+   * L'account di posta con la password, dal principale. Il valore non si scrive mai in archivio né nel registro.
+   * `runId`: per la bozza di un'esecuzione, così il principale la concede anche a "Esegui ora" con l'automazione spenta.
+   */
+  private async mailLogin(accountId: string, runId?: string) {
     try {
-      const secret = (await this.request('secret.get', { kind: 'imap', of: accountId })) as { ok: boolean; value?: string }
+      const secret = (await this.request('secret.get', { kind: 'imap', of: accountId, ...(runId ? { runId } : {}) })) as { ok: boolean; value?: string }
       return secret.ok && typeof secret.value === 'string' ? loginFromSecret(secret.value) : null
     } catch {
       return null
@@ -875,7 +878,7 @@ export class Engine {
           | { ok: false; code: string; message?: string; confirmId?: string }
         if (!allowed.ok) return { ok: false, code: allowed.code, message: allowed.code === 'needs-confirm' ? (allowed.confirmId ?? '') : (allowed.message ?? '') }
         try {
-          return { ok: true, text: await runEngineTool(request, this.engineToolContext(run)) }
+          return { ok: true, text: await runEngineTool(request, this.engineToolContext(runId, run)) }
         } catch (error) {
           const code = (error as { code?: unknown }).code
           return { ok: false, code: typeof code === 'string' ? code : 'unknown', message: error instanceof Error ? error.message : String(error) }
@@ -908,7 +911,7 @@ export class Engine {
   }
 
   /** Per la bozza: la casella dell'innesco email dell'automazione, se l'esecuzione ne viene. */
-  private engineToolContext(run: LiveRun): EngineToolContext {
+  private engineToolContext(runId: string, run: LiveRun): EngineToolContext {
     const row = run.automationId ? this.store?.automationOf(run.automationId) : null
     if (row?.trigger_kind !== 'email') return {}
     let accountId: unknown
@@ -918,7 +921,7 @@ export class Engine {
       return {}
     }
     if (typeof accountId !== 'string' || !accountId) return {}
-    return { mail: { source: this.deps.mailSource ?? imapSource(), login: () => this.mailLogin(accountId) } }
+    return { mail: { source: this.deps.mailSource ?? imapSource(), login: () => this.mailLogin(accountId, runId) } }
   }
 
   /** Aspetta la risposta della persona a una conferma in coda: vero se ha consentito. */

@@ -253,6 +253,11 @@ export class ToolGate {
     return this.runs.get(runId)?.project ?? null
   }
 
+  /** L'automazione di un'esecuzione registrata, o null (a mano, o non registrata). */
+  automationOf(runId: string): string | null {
+    return this.runs.get(runId)?.automationId ?? null
+  }
+
   /** Il codice del progetto di un'esecuzione registrata. */
   projectOf(runId: string): string | null {
     return this.runs.get(runId)?.project.id ?? null

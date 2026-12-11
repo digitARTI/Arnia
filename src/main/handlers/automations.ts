@@ -143,6 +143,8 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
     'automation:enabled': async (raw: unknown) => {
       const parsed = effects.safeParse(raw)
       if (!parsed.success) return INVALID
+      // Prima il registro: spenta, il motore non riceve più la password del suo account; accesa, l'innesco la può chiedere.
+      grants.setAutomationEnabled(parsed.data.id, parsed.data.on)
       const reply = await ask('automation.setEnabled', { automationId: parsed.data.id, enabled: parsed.data.on })
       deps.automationsChanged?.()
       return reply
@@ -219,7 +221,7 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       // La chiave del webhook nasce con l'automazione, cifrata nel principale; il motore ne chiederà l'impronta (W).
       if (trigger.kind === 'webhook' && deps.triggers && !deps.triggers.ensureWebhookKey(id)) return { ok: false, code: 'no-keychain' }
       const ledger = automationFingerprint(id, project, trigger)
-      const grant: AutomationGrant = { name, fingerprint: ledger, trigger, confirmEffects }
+      const grant: AutomationGrant = { name, fingerprint: ledger, trigger, confirmEffects, enabled: true }
       grants.setAutomation(id, grant)
       // Per il motore l'innesco è tipo e configurazione; attivata vuol dire accesa. Le approvazioni le decide il
       // registro (grants), il motore le tiene solo per il pannello.

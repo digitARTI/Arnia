@@ -74,7 +74,7 @@ function app(options: { answer?: (q: Confirmation) => boolean } = {}) {
   }
   const keys = new WebhookKeys(join(dir, 'webhook-chiavi.json'), crypto)
   const credentials = new CredentialStore(join(dir, 'credenziali.json'), crypto)
-  const triggers = createTriggerHandlers({ grants, keys, credentials, engine: calls })
+  const triggers = createTriggerHandlers({ grants, keys, credentials, engine: calls, runAutomation: (runId) => gate.automationOf(runId) })
   const automations = createAutomationHandlers({
     gate,
     grants,
@@ -299,6 +299,49 @@ describe('email: account e segreti nel principale (E)', () => {
     expect(JSON.parse(a.triggers.secret('imap', accountId)!)).toMatchObject({ user: 'anna@gmail.com', password: 'abcdefghijklmnop' })
     expect(a.triggers.secret('imap', 'altro')).toBeNull()
     expect(a.triggers['mail:save']({ kind: 'gmail', address: 'x', extra: 1 })).toEqual({ ok: false, code: 'bad-host' })
+    a.engine.shutdown()
+  })
+
+  it('la password va al motore solo per un’automazione accesa: spenta non più, anche dopo un riavvio; riaccesa sì (rifiniture, voce 1)', async () => {
+    const a = app()
+    await hello(a)
+    const saved = a.triggers['mail:save']({ kind: 'gmail', address: 'anna@gmail.com', password: 'abcdefghijklmnop' })
+    if (!saved.ok) throw new Error('account non salvato')
+    const accountId = saved.account.id
+    const trigger = { kind: 'email', accountId, folder: 'INBOX', from: '', subject: '', check: 5 }
+    expect(await a.automations['automation:activate']({ id: 'm', name: 'Posta', trigger, project: agentProject(a.folder) })).toMatchObject({ ok: true })
+    expect(a.triggers.secret('imap', accountId)).not.toBeNull()
+    expect(await a.automations['automation:enabled']({ id: 'm', on: false })).toMatchObject({ ok: true })
+    expect(a.triggers.secret('imap', accountId)).toBeNull()
+    // Il registro del principale lo ricorda: dopo un riavvio di Arnia resta spenta.
+    expect(new Grants(join(dir, 'autorizzazioni.json')).automation('m')).toMatchObject({ enabled: false })
+    // La prova del collegamento chiesta dalla persona vale lo stesso, solo per la sua durata.
+    a.credentials.beginTest(accountId)
+    expect(a.triggers.secret('imap', accountId)).not.toBeNull()
+    a.credentials.endTest(accountId)
+    expect(a.triggers.secret('imap', accountId)).toBeNull()
+    expect(await a.automations['automation:enabled']({ id: 'm', on: true })).toMatchObject({ ok: true })
+    expect(a.triggers.secret('imap', accountId)).not.toBeNull()
+    a.engine.shutdown()
+  })
+
+  it('"Esegui ora" di un’automazione email spenta: la bozza ha la password solo per l’esecuzione registrata di quell’automazione', async () => {
+    const a = app()
+    await hello(a)
+    const saved = a.triggers['mail:save']({ kind: 'gmail', address: 'anna@gmail.com', password: 'abcdefghijklmnop' })
+    if (!saved.ok) throw new Error('account non salvato')
+    const accountId = saved.account.id
+    const project = agentProject(a.folder)
+    const trigger = { kind: 'email', accountId, folder: 'INBOX', from: '', subject: '', check: 5 }
+    await a.automations['automation:activate']({ id: 'm', name: 'Posta', trigger, project })
+    await a.automations['automation:enabled']({ id: 'm', on: false })
+    const { kind, ...config } = trigger
+    expect(a.automations.gateBegin({ runId: 'r1', project, automationId: 'm', trigger: { kind, config } })).toEqual({ ok: true })
+    expect(a.triggers.secret('imap', accountId, 'r1')).not.toBeNull()
+    expect(a.triggers.secret('imap', accountId, 'altra')).toBeNull()
+    expect(a.triggers.secret('imap', accountId)).toBeNull()
+    a.gate.end('r1')
+    expect(a.triggers.secret('imap', accountId, 'r1')).toBeNull()
     a.engine.shutdown()
   })
 

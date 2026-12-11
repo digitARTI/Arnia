@@ -63,6 +63,8 @@ export interface Services {
   setMenuHooks(hooks: MenuHooks): void
   /** Chi apre la seconda finestra, quella del pannello (panel:open): la crea index.ts. */
   setPanelOpener(open: (target: unknown) => void): void
+  /** Spegne un'automazione come la persona dal pannello: nel registro del principale e nel motore. */
+  disableAutomation(id: string): Promise<boolean>
   /** Solo fuori dal pacchetto: i gestori, per le prove end-to-end (index.ts li espone). */
   prove?: { automations: AutomationHandlers; tools: ToolHandlers }
 }
@@ -272,7 +274,7 @@ export function registerServices(): Services {
   // della chiave e, per un account usato da un'automazione consentita, la password.
   const webhookKeys = new WebhookKeys(join(userData, 'webhook-chiavi.json'), systemCrypto)
   const credentials = new CredentialStore(join(userData, 'credenziali.json'), systemCrypto)
-  const triggers = createTriggerHandlers({ grants, keys: webhookKeys, credentials, engine: engineCalls })
+  const triggers = createTriggerHandlers({ grants, keys: webhookKeys, credentials, engine: engineCalls, runAutomation: (runId) => gate.automationOf(runId) })
   // Le automazioni (pacchetto S): registro consentito, gate.begin e gate.authorize, coda delle conferme, verdetti.
   const automations = createAutomationHandlers({
     gate,
@@ -374,6 +376,7 @@ export function registerServices(): Services {
   engine.start()
   registered = {
     engine,
+    disableAutomation: async (id) => ((await automations['automation:enabled']({ id, on: false })) as { ok?: unknown }).ok === true,
     settings: () => settings,
     lang: () => lang,
     running: () => broker.all().length,

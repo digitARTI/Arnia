@@ -1,7 +1,7 @@
 // Gli account di posta (pacchetto E, docs/tappa-3.md 2.7 e 5.4). Le password per le app sono cifrate dal sistema
 // operativo (safeStorage: Portachiavi sul Mac, DPAPI su Windows) in `credenziali.json`, con la stessa scrittura
 // atomica di `services.json`. Non escono mai dal processo principale, tranne verso il motore con `secret.get
-// { kind: 'imap' }`, e solo per un account che un'automazione consentita usa davvero o durante una prova del
+// { kind: 'imap' }`, e solo per un account che un'automazione consentita e accesa usa davvero o durante una prova del
 // collegamento chiesta dalla persona. Mai nei progetti, mai nei registri, mai nell'interfaccia: lì arriva solo se
 // la password c'è. Non importa Electron: la cifratura arriva da fuori (`SystemCrypto`), come per i servizi AI.
 import { randomUUID } from 'node:crypto'
@@ -142,12 +142,12 @@ export class CredentialStore {
 
   /**
    * La risposta a `secret.get { kind: 'imap', of }`: il JSON dell'account, oppure null. Concessa solo se l'account
-   * è in prova (`beginTest`) oppure se `usedByAllowed` dice che un'automazione consentita e attiva lo usa
+   * è in prova (`beginTest`) oppure se `usedByActive` dice che un'automazione consentita e accesa lo usa
    * (docs/tappa-3.md 2.7: "imap: concesso solo per l'account di un'automazione attiva consentita, o per mail.test").
    * Il valore non va mai scritto nel registro.
    */
-  secretFor(id: string, usedByAllowed: (accountId: string) => boolean): string | null {
-    if (!this.testing.has(id) && !usedByAllowed(id)) return null
+  secretFor(id: string, usedByActive: (accountId: string) => boolean): string | null {
+    if (!this.testing.has(id) && !usedByActive(id)) return null
     const login = this.login(id)
     return login ? JSON.stringify(login) : null
   }
