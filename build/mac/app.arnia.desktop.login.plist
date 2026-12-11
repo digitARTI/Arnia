@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Avvio all'accesso di Arnia sul Mac (docs/tappa-3.md, 6.3; src/main/login.ts).
+  electron-builder lo copia in Arnia.app/Contents/Library/LaunchAgents; Arnia lo registra con
+  app.setLoginItemSettings({ type: 'agentService' }), cioè SMAppService. A differenza dell'app principale,
+  un LaunchAgent passa argomenti: con --background Arnia parte senza finestra, con l'icona nella barra dei menu.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>app.arnia.desktop.login</string>
+  <key>BundleProgram</key>
+  <string>Contents/MacOS/Arnia</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>Contents/MacOS/Arnia</string>
+    <string>--background</string>
+  </array>
+  <key>AssociatedBundleIdentifiers</key>
+  <array>
+    <string>app.arnia.desktop</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
