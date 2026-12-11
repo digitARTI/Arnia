@@ -4,6 +4,7 @@
 // parte con `untrusted: true`. Gli allegati non si aprono: se ne passano solo i nomi.
 import { simpleParser, type AddressObject } from 'mailparser'
 import type { Lang } from '../../shared/modules'
+import { checkAddress } from '../../shared/mail'
 import { wrapUntrusted } from '../../shared/policy'
 
 /** Il tetto del messaggio letto dal server: oltre, si taglia (5.4, "corpo letto fino a 1 MB"). */
@@ -25,6 +26,11 @@ export interface MailFields {
   testo: string
   allegati: string
   id: string
+  /**
+   * Solo l'indirizzo del mittente, controllato con `checkAddress`, oppure vuoto: è l'unico campo fuori
+   * dall'involucro, perché serve come destinatario a Salva bozza email (docs/tappa-3-HT.md).
+   */
+  rispondi_a: string
 }
 
 /** Ciò che serve ai filtri e alla cronologia, prima dell'involucro. */
@@ -71,6 +77,13 @@ function addresses(value: AddressObject | AddressObject[] | undefined): string {
       .filter(Boolean)
       .join(', '),
   )
+}
+
+/** L'indirizzo a cui rispondere: un solo mittente con un indirizzo valido. Reply-To non conta, apposta. */
+function replyAddress(value: AddressObject | AddressObject[] | undefined): string {
+  const list = (Array.isArray(value) ? value : value ? [value] : []).flatMap((a) => a.value)
+  if (list.length !== 1 || list[0].group) return ''
+  return checkAddress(oneLine(list[0].address ?? '', 254)) ?? ''
 }
 
 function dateText(date: Date | undefined, lang: Lang, timeZone?: string): string {
@@ -124,6 +137,7 @@ export async function readMessage(
       testo: wrapUntrusted('email', { from, subject, date }, text),
       allegati: wrap('allegati', names.join('\n')),
       id: wrap('id', id),
+      rispondi_a: replyAddress(mail.from),
     },
   }
 }

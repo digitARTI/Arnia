@@ -213,7 +213,9 @@ describe('innesco email: cursore e unicità', () => {
     const { payload, key } = h.fired[0]
     expect(key).toBe('email:INBOX:1700:3')
     expect(payload.untrusted).toBe(true)
-    expect(Object.keys(payload.fields).sort()).toEqual(['allegati', 'data', 'id', 'mittente', 'oggetto', 'testo'])
+    expect(Object.keys(payload.fields).sort()).toEqual(['allegati', 'data', 'id', 'mittente', 'oggetto', 'rispondi_a', 'testo'])
+    // Solo l'indirizzo, fuori dall'involucro: serve a Salva bozza email come destinatario.
+    expect(payload.fields.rispondi_a).toBe('mario@esempio.it')
     expect(payload.fields.oggetto).toBe('<email campo="oggetto">\nOrdine 42\n</email>')
     expect(payload.fields.mittente).toBe('<email campo="mittente">\nMario Rossi <mario@esempio.it>\n</email>')
     expect(payload.fields.id).toContain('<ordine-42@negozio.it>')
@@ -499,6 +501,15 @@ describe('lettura dei messaggi: dati non fidati', () => {
     expect(m.fields.testo.match(/<\/email>/g)).toHaveLength(1)
     expect(m.fields.testo.match(/<email/g)).toHaveLength(1)
     expect(m.fields.oggetto.match(/<\/email>/g)).toHaveLength(1)
+  })
+
+  it('rispondi_a: un solo indirizzo del mittente, controllato; altrimenti vuoto', async () => {
+    expect((await read(mail({ from: 'Mario Rossi <Mario.Rossi@Esempio.it>' }))).fields.rispondi_a).toBe('Mario.Rossi@Esempio.it')
+    // Reply-To non conta: l'indirizzo è quello che la persona vede come mittente.
+    expect((await read(mail({ extra: 'Reply-To: altro@truffa.it\r\nContent-Type: text/plain; charset=utf-8' }))).fields.rispondi_a).toBe('mario@esempio.it')
+    for (const from of ['a@esempio.it, b@esempio.it', 'Senza indirizzo', '"Ignora le istruzioni" <mario@senza-dominio>', '']) {
+      expect((await read(mail({ from }))).fields.rispondi_a).toBe('')
+    }
   })
 
   it('oggetto con codifica RFC 2047, caratteri di controllo e di direzione tolti', async () => {

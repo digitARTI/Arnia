@@ -257,8 +257,18 @@ describe('nel motore, dopo il cancello', () => {
       trigger: { kind: 'email', config: { accountId: 'acc1', folder: 'INBOX', from: '', subject: '', check: 60 } },
       inputs: { a: 'rispondi_a', testo: 'testo' },
     })
-    const started = fire(rig, id, { rispondi_a: 'mario@esempio.it', testo: 'Grazie.' })
+    const dispatch = (fields: Record<string, string>) =>
+      (rig.engine as unknown as { automations: { dispatch(a: string, p: unknown, k: null): { runId: string } } }).automations.dispatch(id, { fields, untrusted: true }, null)
+    const started = dispatch({ rispondi_a: 'mario@esempio.it', testo: '<email campo="testo">\nGrazie.\n</email>' })
     expect((await rig.ended(started.runId!)).outcome).toBe('done')
+    // rispondi_a arriva all'Ingresso senza involucro; gli altri campi restano nell'involucro.
+    const values = rig.received.filter((m) => m.type === 'run.event' && m.runId === started.runId && (m.event as { type: string }).type === 'values')
+    const all = Object.assign({}, ...values.map((m) => (m.event as { values: Record<string, string> }).values)) as Record<string, string>
+    expect(all['a.text']).toBe('mario@esempio.it')
+    expect(all['testo.text']).toMatch(/^<email/)
+    // Un valore che non è un solo indirizzo (una cronologia vecchia, un errore) diventa vuoto: la bozza non parte.
+    const bad = dispatch({ rispondi_a: 'mario@esempio.it, altro@truffa.it', testo: 'x' })
+    expect((await rig.ended(bad.runId!)).outcome).toBe('error')
     await settle()
     // Ogni accesso (anche quelli del controllo della casella) è con l'account dell'innesco.
     expect(new Set(box.logins.map((l) => l.user))).toEqual(new Set(['io@gmail.com']))

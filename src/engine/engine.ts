@@ -22,6 +22,7 @@ import { dayKey, spendGuard } from './spend'
 import { executeRun, memoryOf, resumePlan, type RunPorts } from './runner'
 import { openStore, type EffectRow, type RunRow, type Store } from './store'
 import { loginFromSecret, testLogin } from './mail/account'
+import { checkAddress } from '../shared/mail'
 import { ENGINE_TOOLS, runEngineTool, type EngineToolContext } from './tools'
 import { imapSource } from './mail/imap'
 import type { MailSource } from './mail/source'
@@ -652,7 +653,13 @@ export class Engine {
     const inputs = JSON.parse(automation.inputs_json) as Record<string, string>
     // Un testo da fuori arriva all'Ingresso chiuso nell'involucro, che il testo non può chiudere (2.6, punto 5).
     const source: UntrustedSource = automation.trigger_kind === 'email' || automation.trigger_kind === 'file' ? automation.trigger_kind : 'webhook'
-    const valueOf = (field: string, value: string) => (trigger.untrusted !== true || alreadyWrapped(value, source) ? value : wrapUntrusted(source, { field }, value))
+    // L'eccezione: rispondi_a dell'innesco email è solo un indirizzo, ricontrollato qui; se non lo è, resta vuoto.
+    const valueOf = (field: string, value: string) =>
+      source === 'email' && field === 'rispondi_a'
+        ? (checkAddress(value) ?? '')
+        : trigger.untrusted !== true || alreadyWrapped(value, source)
+          ? value
+          : wrapUntrusted(source, { field }, value)
     const answers = Object.fromEntries(
       Object.entries(inputs)
         .filter(([, field]) => trigger.fields?.[field] !== undefined)
