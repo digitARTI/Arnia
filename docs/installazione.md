@@ -41,7 +41,9 @@ L'installatore crea un collegamento nel menu Start e sul desktop. Arnia si trova
 
 ### Disinstallare
 
-Impostazioni (Windows+I), App, App installate; si scrive "Arnia" nella casella di ricerca, poi "Altre opzioni" accanto al risultato e "Disinstalla". I progetti salvati non vengono toccati; impostazioni e chiavi restano nella cartella `%APPDATA%\Arnia` e si possono cancellare a mano.
+Prima, con Arnia aperta, usa "Togli automazioni e avvio all'accesso…": è nel menu Aiuto e in fondo alle Impostazioni (Ctrl+Virgola), nella sezione Automazioni. Spegne tutte le automazioni e toglie l'avvio all'accesso, con una conferma in una finestra di sistema; poi chiede se cancellare anche la cronologia delle esecuzioni. Il programma di disinstallazione toglie comunque l'avvio all'accesso e chiude Arnia anche se lavora solo nell'area di notifica, ma così le automazioni si fermano in modo ordinato.
+
+Poi: Impostazioni (Windows+I), App, App installate; si scrive "Arnia" nella casella di ricerca, poi "Altre opzioni" accanto al risultato e "Disinstalla". I progetti salvati non vengono toccati; impostazioni e chiavi restano nella cartella `%APPDATA%\Arnia` e si possono cancellare a mano.
 
 ## macOS
 
@@ -76,7 +78,9 @@ Chi usa il Terminale può togliere la segnalazione di file scaricato in un solo 
 
 ### Disinstallare
 
-Nel Finder, cartella Applicazioni, seleziona Arnia e premi Cmd+Cancella per spostarla nel Cestino. Impostazioni e chiavi restano in `~/Library/Application Support/Arnia` e si possono cancellare a mano.
+Prima di spostare Arnia nel Cestino, con Arnia aperta, usa "Togli automazioni e avvio all'accesso…": è nel menu Aiuto e in fondo alle Impostazioni (Cmd+Virgola), nella sezione Automazioni. Spegne tutte le automazioni e toglie Arnia dagli elementi di login, con una conferma in una finestra di sistema; poi chiede se cancellare anche la cronologia delle esecuzioni. Sul Mac è importante: un'app nel Cestino non si toglie da sola dagli elementi di login, e con automazioni attive Arnia può restare in esecuzione a finestra chiusa. Se Arnia è già nel Cestino, l'avvio all'accesso si toglie da Impostazioni di Sistema, Generali, Elementi login.
+
+Poi chiudi Arnia (Cmd+Q). Nel Finder, cartella Applicazioni, seleziona Arnia e premi Cmd+Cancella per spostarla nel Cestino. Impostazioni e chiavi restano in `~/Library/Application Support/Arnia` e si possono cancellare a mano.
 
 ## Linux
 
