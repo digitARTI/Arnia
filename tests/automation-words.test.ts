@@ -117,6 +117,23 @@ describe('parole del pannello', () => {
     expect(historyTriggerText(row({ trigger_json: '{rotto' }), 'it', ti, TZ)).toBe('innesco')
   })
 
+  it('l’innesco come lo scrive il motore, senza kind: dal tipo dell’automazione o dai campi', () => {
+    const file = JSON.stringify({ fields: { percorso: '/In arrivo/fattura.pdf', nome: 'fattura.pdf', testo: '…' }, untrusted: true })
+    expect(historyTriggerText(row({ trigger_json: file }), 'it', ti, TZ)).toBe('file fattura.pdf')
+    expect(historyTriggerText(row({ trigger_json: JSON.stringify({ fields: { quando: 'oggi', recuperata: 'no' }, due: Date.parse('2026-12-11T07:00:00Z') }) }), 'it', ti, TZ)).toBe(
+      'ore 8:00',
+    )
+    expect(historyTriggerText(row({ trigger_json: JSON.stringify({ fields: { corpo: '<webhook>x</webhook>', tipo: 'text' } }) }), 'it', ti, TZ)).toBe(
+      historyTriggerText(row({ trigger_json: JSON.stringify({ kind: 'webhook' }) }), 'it', ti, TZ),
+    )
+    expect(historyTriggerText(row({ trigger_json: JSON.stringify({ fields: { da: 'anna@example.com' } }) }), 'it', ti, TZ, 'email')).toBe('email da anna@example.com')
+    const email = JSON.stringify({ fields: { mittente: '<email campo="mittente">Anna</email>', oggetto: '<email>Ciao</email>', rispondi_a: 'anna@example.com' } })
+    expect(historyTriggerText(row({ trigger_json: email }), 'it', ti, TZ)).toBe('email da anna@example.com')
+    expect(historyTriggerText(row({ trigger_json: JSON.stringify({ fields: {} }) }), 'it', ti, TZ, 'webhook')).toBe(
+      historyTriggerText(row({ trigger_json: JSON.stringify({ kind: 'webhook' }) }), 'it', ti, TZ),
+    )
+  })
+
   it('che cosa chiede una domanda in coda', () => {
     expect(pendingWhat({ kind: 'review', question: { moduleId: 'controllo' } }, ti)).toBe('Approvare il testo di controllo')
     expect(pendingWhat({ kind: 'input', question: { moduleId: 'domanda' } }, ti)).toBe('Rispondere a domanda')

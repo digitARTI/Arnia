@@ -96,6 +96,8 @@ contextBridge.exposeInMainWorld('arnia', {
   queryHistory: (request: unknown) => ipcRenderer.invoke('history:query', request),
   getRun: (runId: string) => ipcRenderer.invoke('history:run', runId),
   rerun: (runId: string) => ipcRenderer.invoke('history:rerun', runId),
+  // Le righe di sistema (sospensione, risveglio, fuso, avvio, chiusura): `{ from?, to?, limit? }`.
+  systemEvents: (filter: unknown) => ipcRenderer.invoke('history:system', filter),
   listPending: () => ipcRenderer.invoke('pending:list'),
   openPanel: (target: unknown) => ipcRenderer.send('panel:open', target),
   onPanelTarget: (handler: (message: unknown) => void) => listen('panel:target', handler),

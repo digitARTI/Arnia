@@ -1,8 +1,8 @@
 // La scheda Automazioni (3.8): barra dei comandi e una tabella vera. Nome come intestazione di riga, stato a parole,
 // pulsanti con il nome dell'automazione nel nome accessibile. Nessuna griglia ARIA: si legge con i comandi delle tabelle.
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { AutomationItem, AutomationList } from '../automations/api'
-import { stateText, triggerText } from '../automations/words'
+import { cycleText, stateText, triggerText } from '../automations/words'
 import { statusText } from '../automations/words'
 import { when, type PanelContext } from './context'
 import { onTableKeyDown } from './tableKeys'
@@ -22,7 +22,10 @@ export function AutomationsTab(props: {
 }): ReactNode {
   const { ctx, list } = props
   const { t, lang } = ctx
+  const id = useId()
   const items = list?.items ?? []
+  // Le automazioni su cartella che possono ripartire da sole: non sono errori, restano accese, ma vanno dette.
+  const looping = items.filter((i) => i.cycleRisk && i.cycleRisk.length > 0)
   const active = items.filter((i) => i.enabled).length
   const caption =
     items.length === 0
@@ -54,6 +57,16 @@ export function AutomationsTab(props: {
         </button>
       </div>
       {list?.paused && <p className="panel-note">{t('auto.panel.paused')}</p>}
+      {looping.length > 0 && (
+        <section className="panel-note panel-check" aria-labelledby={`${id}-check`}>
+          <h2 id={`${id}-check`}>{t('auto.panel.check')}</h2>
+          <ul>
+            {looping.map((item) => (
+              <li key={item.id}>{cycleText(item, t)}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div data-region="content">
         {list === null ? (
           <p>{t('auto.panel.loading')}</p>

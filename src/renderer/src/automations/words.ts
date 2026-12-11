@@ -58,8 +58,17 @@ export function stateText(item: AutomationItem, paused: boolean, t: Translate): 
   if (item.state === 'error') return t('auto.panel.state.error', { why: whyText(item.stateDetail, t) })
   const base = !item.enabled ? t('auto.panel.state.off') : paused ? t('auto.panel.state.paused') : t('auto.panel.state.on')
   const extra = [item.running > 0 ? t('auto.panel.state.running') : '', item.queued > 0 ? t('auto.panel.state.queued', { n: String(item.queued) }) : '']
-  return [base, ...extra].filter(Boolean).join(', ')
+  const text = [base, ...extra].filter(Boolean).join(', ')
+  return item.cycleRisk?.length ? `${text}. ${t('auto.panel.state.cycle')}` : text
 }
+
+/** "a, b e c": un elenco per la persona. */
+export const listText = (items: readonly string[], t: Translate): string =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')}${t('auto.list.and')}${items.at(-1)}`
+
+/** Il rischio di ciclo di un'automazione su cartella, per intero (la sezione "Da controllare" del pannello). */
+export const cycleText = (item: AutomationItem, t: Translate): string =>
+  t('auto.panel.cycle', { name: item.name, folders: listText(item.cycleRisk ?? [], t), n: String(item.maxRunsDay) })
 
 const KIND_KEY = {
   schedule: 'auto.form.trigger.schedule',
@@ -106,7 +115,14 @@ function clockOf(utc: number, timeZone: string): string {
 }
 
 /** Da che cosa è partita un'esecuzione: "a mano", "file fattura.pdf", "ore 8:00, recuperata". */
-export function historyTriggerText(row: Pick<HistoryRow, 'kind' | 'automation_id' | 'trigger_json'>, _lang: Lang, t: Translate, timeZone: string): string {
+export function historyTriggerText(
+  row: Pick<HistoryRow, 'kind' | 'automation_id' | 'trigger_json'>,
+  _lang: Lang,
+  t: Translate,
+  timeZone: string,
+  /** Il tipo dell'innesco dell'automazione, se si conosce: il motore non lo scrive in `trigger_json`. */
+  triggerKind?: string,
+): string {
   if (row.kind === 'rerun') return t('auto.history.trigger.rerun')
   if (!row.automation_id || row.kind === 'manual' || row.kind === 'chat' || row.kind === 'case') return t('auto.history.trigger.manual')
   let data: unknown = null
@@ -117,13 +133,20 @@ export function historyTriggerText(row: Pick<HistoryRow, 'kind' | 'automation_id
   }
   if (!isObject(data)) return t('auto.history.trigger.unknown')
   const fields = isObject(data.fields) ? data.fields : {}
-  switch (data.kind) {
+  // Il motore salva solo i campi: il tipo viene dall'automazione, oppure si riconosce dai campi che ogni innesco scrive.
+  const kind =
+    typeof data.kind === 'string'
+      ? data.kind
+      : (triggerKind ??
+        (typeof data.due === 'number' ? 'schedule' : 'percorso' in fields ? 'file' : 'corpo' in fields ? 'webhook' : 'da' in fields || 'oggetto' in fields ? 'email' : undefined))
+  switch (kind) {
     case 'file': {
       const name = str(fields.nome) || str(fields.name) || str(fields.file)
       return name ? t('auto.history.trigger.file', { name }) : kindText('file', t)
     }
     case 'email': {
-      const from = str(fields.da) || str(fields.from) || str(fields.mittente)
+      // `mittente` arriva chiuso nell'involucro dei dati non fidati: si mostra l'indirizzo semplice di `rispondi_a`.
+      const from = str(fields.da) || str(fields.from) || str(fields.rispondi_a) || (str(fields.mittente).startsWith('<') ? '' : str(fields.mittente))
       return from ? t('auto.history.trigger.email', { from }) : kindText('email', t)
     }
     case 'webhook':

@@ -91,6 +91,10 @@ export function fakeAutomations(init: Partial<FakeState> = {}): { services: Auto
       log('list')
       return { items: state.items, paused: state.paused }
     },
+    systemEvents: async (filter) => {
+      log('systemEvents', filter)
+      return answer('systemEvents', [])
+    },
     chooseFolder: async (projectId) => {
       log('chooseFolder', projectId)
       return answer('chooseFolder', '/Utenti/anna/Fatture')

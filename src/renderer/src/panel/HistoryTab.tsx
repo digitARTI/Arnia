@@ -1,7 +1,7 @@
 // La scheda Cronologia (3.9): filtri come campi normali, una tabella vera, "Mostra altre 50" (mai lo scorrimento
 // infinito) e il dettaglio che sostituisce la tabella, con il Registro rifatto dagli eventi salvati.
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import type { AutomationItem, HistoryFilter, HistoryRow, RunDetail, RunStatus } from '../automations/api'
+import type { AutomationItem, HistoryFilter, HistoryRow, RunDetail, RunStatus, SystemEvent } from '../automations/api'
 import { costText, durationText, historyTriggerText, statusText, whyText } from '../automations/words'
 import { automationName, when, type PanelContext } from './context'
 import { projectOf, replayEvents, type Replayed } from './replay'
@@ -41,6 +41,16 @@ function filterOf(filters: Filters, now: number): HistoryFilter {
   return out
 }
 
+/**
+ * Le esecuzioni e le righe di sistema in un solo elenco, dalla più recente. Se ci sono altre pagine, le righe di
+ * sistema più vecchie dell'ultima esecuzione mostrata aspettano: arriveranno con "Mostra altre", al loro posto.
+ */
+function merged(rows: HistoryRow[], system: SystemEvent[], more: boolean): (HistoryRow | SystemEvent)[] {
+  const oldest = more ? (rows.at(-1)?.queued_at ?? Infinity) : -Infinity
+  const shown = system.filter((e) => e.at >= oldest)
+  return [...rows, ...shown].sort((a, b) => ('event' in b ? b.at : b.queued_at) - ('event' in a ? a.at : a.queued_at))
+}
+
 type Detail = { row: HistoryRow; data: Extract<RunDetail, { ok: true }>; replayed: Replayed }
 
 export function HistoryTab(props: { ctx: PanelContext; items: readonly AutomationItem[]; focus: HistoryFocus | null }): ReactNode {
@@ -52,10 +62,15 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
   const [rows, setRows] = useState<HistoryRow[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
   const [prunedAt, setPrunedAt] = useState<number | null>(null)
+  /** Le righe di sistema (sospensione, risveglio, fuso…): solo senza filtri per automazione, esito o testo. */
+  const [system, setSystem] = useState<SystemEvent[]>([])
   const [detail, setDetail] = useState<Detail | null>(null)
   const returnTo = useRef<string | null>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const latest = useRef(0)
+
+  const systemText = (entry: SystemEvent) =>
+    entry.event === 'timezone' ? t('auto.history.system.timezone', { zone: entry.detail ?? '' }) : t(`auto.history.system.${entry.event}`)
 
   /** "Giovedì 10 dicembre alle 3:15 Arnia ha tolto…": la data in testa, con la maiuscola. */
   const prunedText = (at: string) => {
@@ -75,8 +90,14 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
   const load = useCallback(
     async (wanted: Filters) => {
       const ask = ++latest.current
-      const page = await automations.queryHistory(filterOf(wanted, ctx.now()), undefined, PAGE)
+      const filter = filterOf(wanted, ctx.now())
+      const plain = !wanted.automation && !wanted.status && !wanted.text.trim()
+      const [page, events] = await Promise.all([
+        automations.queryHistory(filter, undefined, PAGE),
+        plain ? automations.systemEvents({ ...(filter.from ? { from: filter.from } : {}), limit: 500 }) : Promise.resolve([]),
+      ])
       if (ask !== latest.current) return
+      setSystem(events)
       setRows(page.rows)
       setNext(page.next)
       setPrunedAt(page.prunedOverCap ?? null)
@@ -313,25 +334,32 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} data-run={row.id}>
-                    <th scope="row">{when(ctx, row.queued_at)}</th>
-                    <td>{nameOf(row)}</td>
-                    <td>{historyTriggerText(row, lang, t, ctx.timeZone)}</td>
-                    <td data-state={row.status}>{outcome(row)}</td>
-                    <td>{durationText(row, t)}</td>
-                    <td>{costText(row.cost_usd, lang, t)}</td>
+                {merged(rows, system, next !== null).map((entry) =>
+                  'event' in entry ? (
+                    <tr key={`s-${entry.at}-${entry.event}`} className="system-row">
+                      <th scope="row">{when(ctx, entry.at)}</th>
+                      <td colSpan={6}>{systemText(entry)}</td>
+                    </tr>
+                  ) : (
+                  <tr key={entry.id} data-run={entry.id}>
+                    <th scope="row">{when(ctx, entry.queued_at)}</th>
+                    <td>{nameOf(entry)}</td>
+                    <td>{historyTriggerText(entry, lang, t, ctx.timeZone, items.find((i) => i.id === entry.automation_id)?.triggerKind)}</td>
+                    <td data-state={entry.status}>{outcome(entry)}</td>
+                    <td>{durationText(entry, t)}</td>
+                    <td>{costText(entry.cost_usd, lang, t)}</td>
                     <td>
-                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => void openRun(row.id, row)}>
+                      <button type="button" onKeyDown={onTableKeyDown} onClick={() => void openRun(entry.id, entry)}>
                         {t('auto.history.details')}
                         <span className="visually-hidden">
                           {' '}
-                          {nameOf(row)}, {when(ctx, row.queued_at)}
+                          {nameOf(entry)}, {when(ctx, entry.queued_at)}
                         </span>
                       </button>
                     </td>
                   </tr>
-                ))}
+                  ),
+                )}
               </tbody>
             </table>
           </div>
