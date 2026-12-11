@@ -110,44 +110,43 @@ class FakeMailbox implements MailSource {
     this.logins.push(login)
     if (this.openError) throw this.openError
     this.opened++
-    const box = this
     let closed = false
     const session: MailSession = {
-      canIdle: box.canIdle,
-      folders: async () => box.folders,
+      canIdle: this.canIdle,
+      folders: async () => this.folders,
       examine: async (folder) => {
         if (closed) throw new MailError('network', 'chiuso')
-        if (box.examineError) throw box.examineError
-        box.examined.push(folder)
-        return { uidValidity: box.uidValidity, uidNext: box.uidNext }
+        if (this.examineError) throw this.examineError
+        this.examined.push(folder)
+        return { uidValidity: this.uidValidity, uidNext: this.uidNext }
       },
-      newer: async (after) => box.messages.filter((m) => m.uid > after).map((m) => m.uid),
+      newer: async (after) => this.messages.filter((m) => m.uid > after).map((m) => m.uid),
       read: async (uids, maxBytes) => {
-        box.reads.push(uids)
-        box.maxBytes.push(maxBytes)
-        return box.messages
+        this.reads.push(uids)
+        this.maxBytes.push(maxBytes)
+        return this.messages
           .filter((m) => uids.includes(m.uid))
           .map((m): RawMessage => ({ uid: m.uid, source: m.raw.length > maxBytes ? m.raw.subarray(0, maxBytes) : m.raw, size: m.raw.length }))
       },
       waitForNews: (_ms, signal) =>
         new Promise<boolean>((resolve, reject) => {
           const done = (news: boolean) => {
-            box.waiters.delete(done)
+            this.waiters.delete(done)
             if (news) resolve(true)
             else if (signal.aborted) resolve(false)
             else reject(Object.assign(new Error('socket chiuso'), { code: 'ECONNRESET' }))
           }
-          box.waiters.add(done)
+          this.waiters.add(done)
           signal.addEventListener('abort', () => {
-            box.waiters.delete(done)
+            this.waiters.delete(done)
             resolve(false)
           })
         }),
       append: async (folder, raw, flags) => {
-        box.appended.push({ folder, raw: Buffer.from(raw).toString('utf8'), flags })
+        this.appended.push({ folder, raw: Buffer.from(raw).toString('utf8'), flags })
       },
       close: async () => {
-        if (!closed) box.closed++
+        if (!closed) this.closed++
         closed = true
       },
     }

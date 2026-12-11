@@ -32,10 +32,20 @@ export interface ReadMessage {
   fields: MailFields
 }
 
+/** Caratteri di controllo C0 e C1. */
+const isControl = (code: number) => code < 0x20 || (code >= 0x7f && code <= 0x9f)
+/** Caratteri invisibili: spazi a larghezza zero, segni di direzione e di isolamento, BOM. */
+const isInvisible = (code: number) => (code >= 0x200b && code <= 0x200f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) || code === 0xfeff
+/** Toglie i caratteri che `drop` indica, mettendo `put` al loro posto. */
+function strip(text: string, drop: (code: number) => boolean, put: string): string {
+  let out = ''
+  for (const ch of text) out += drop(ch.codePointAt(0)!) ? put : ch
+  return out
+}
+
 /** Una riga sola, senza caratteri di controllo né caratteri invisibili che cambiano il verso del testo. */
 function oneLine(text: string, max = MAX_LINE): string {
-  return text
-    .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]+/g, ' ')
+  return strip(text, (c) => isControl(c) || isInvisible(c), ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max)
@@ -43,9 +53,8 @@ function oneLine(text: string, max = MAX_LINE): string {
 
 /** Il testo del corpo: senza caratteri di controllo (tranne a capo e tabulazione) e senza quelli che cambiano verso. */
 function body(text: string): string {
-  return text
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩﻿]/g, '')
+  const keep = (c: number) => c === 0x0a || c === 0x09
+  return strip(text.replace(/\r\n?/g, '\n'), (c) => (isControl(c) && !keep(c)) || (isInvisible(c) && c > 0x200f), '')
     .replace(/\n{4,}/g, '\n\n\n')
     .trim()
 }

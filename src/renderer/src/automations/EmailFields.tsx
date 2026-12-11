@@ -73,7 +73,9 @@ export function EmailFields(props: TriggerFieldsProps & { mail?: MailApi | null 
   const focusField = useRef<string | null>(null)
 
   const emit = useRef(props.onChange)
-  emit.current = props.onChange
+  useEffect(() => {
+    emit.current = props.onChange
+  })
 
   const fieldId = (key: string) => `${id}-${key}`
 
