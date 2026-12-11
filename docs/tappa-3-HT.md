@@ -104,7 +104,7 @@ Nessun sito (`fetch_url` non passa mai), nessuna scrittura in più, nessun serve
 - `npm test`: 1133 prove, tutte passano.
 - `npm run build`: riuscito.
 - `npm run lint`: 158 errori, gli stessi di prima (nessuno nuovo). Nel worktree serve un collegamento temporaneo `tools/lint/node_modules` alla cartella del checkout principale, tolto dopo.
-- `npm run e2e`: vedi il resoconto finale della sessione. La prova nuova `e2e/template-automazione.spec.ts` passa: sceglie il template dalla galleria, completa modello e cartella nelle Proprietà, apre "Nuova automazione da questo progetto" (già su cartella, Ingressi collegati, *Chiedi prima* accesa), sceglie la cartella e attiva. Poi un file nuovo: lo spostamento chiede in coda, la persona consente, il file è in "Da guardare" e il modello è stato chiamato una volta sola.
+- `npm run e2e`: 34 prove passano, 1 saltata (era già saltata prima). La prova nuova `e2e/template-automazione.spec.ts` passa: sceglie il template dalla galleria, completa modello e cartella nelle Proprietà, apre "Nuova automazione da questo progetto" (già su cartella, Ingressi collegati, *Chiedi prima* accesa), sceglie la cartella e attiva. Poi un file nuovo: lo spostamento chiede in coda, la persona consente, il file è in "Da guardare" e il modello è stato chiamato una volta sola.
 
 Nessuna CI in remoto. Nessuna dipendenza nuova.
 
