@@ -15,7 +15,7 @@ import type { Checkpoint } from '../shared/resume'
 import { Automations, type NotifyKind } from './automations'
 import { draftIdOf, journalTool, type Verify } from './journal'
 import { PendingQueue, type Outcome, type PendingItem, type UnknownEffectAnswer } from './pending'
-import { checkpointOf, fileVerifier, planRecovery, resumePoint, unknownQuestion, type Verifier } from './recovery'
+import { checkpointOf, fileVerifier, planRecovery, resumePoint, settleIntents, unknownQuestion, type Verifier } from './recovery'
 import { replayChat } from './replay'
 import { pruneArchive, retentionDays } from './retention'
 import { dayKey, spendGuard } from './spend'
@@ -598,9 +598,13 @@ export class Engine {
     try {
       const hash = this.store?.saveSnapshot(project)
       if (hash) this.store!.insertRun({ id: runId, kind: message.kind, snapshotHash: hash, projectName: project.name, conversationId: message.conversationId, at })
-      // "Riprendi" dopo un arresto, sulla stessa copia del progetto: il diario dell'esecuzione interrotta passa a
-      // questa, così il modulo che era a metà non ripete effetti né richieste (decisione 11.5).
-      if (hash && plan && before && before.last.snapshotHash === hash && this.store!.runOf(before.last.id)?.status === 'interrupted') {
+      // "Riprendi" dopo un arresto o dopo Ferma, sulla stessa copia del progetto: il diario dell'esecuzione passa a
+      // questa, così il modulo che era a metà non ripete effetti né richieste (decisioni 11.5 e 11). Gli intenti
+      // rimasti senza esito si decidono come dopo un arresto: verificati fatti, oppure sconosciuti (si chiede).
+      // Dopo un errore no: riprendere serve a ritentare. Con il progetto cambiato nemmeno: il modulo si rifà.
+      const status = before ? this.store!.runOf(before.last.id)?.status : undefined
+      if (hash && plan && before && before.last.snapshotHash === hash && (status === 'interrupted' || status === 'stopped')) {
+        settleIntents(this.store!, before.last.id, this.verify, at)
         this.store!.adoptJournal(before.last.id, runId)
       }
       // I valori dei moduli tenuti restano nel punto di ripresa di questa esecuzione.
