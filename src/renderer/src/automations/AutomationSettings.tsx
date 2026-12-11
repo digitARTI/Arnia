@@ -3,6 +3,9 @@
 // disinstallare. L'avvio all'accesso e la pulizia passano dal processo principale, con le sue conferme.
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { HISTORY_DAYS, type HistoryDays, type Settings } from '../../../shared/settings'
+
+/** Le porte che il principale accetta (src/shared/settings.ts): sotto 1024 servono permessi di sistema. */
+const validPort = (text: string): number | null => (/^\d{4,5}$/.test(text.trim()) && Number(text) >= 1024 && Number(text) <= 65535 ? Number(text) : null)
 import type { Translate } from '../i18n'
 import type { AutomationServices, LoginStatus } from './api'
 import { whyText } from './words'
@@ -19,6 +22,8 @@ export function AutomationSettings(props: {
   const { t, settings, automations, onChange, announce } = props
   const id = useId()
   const [login, setLogin] = useState<{ on: boolean; status: LoginStatus } | null>(null)
+  const [port, setPort] = useState(String(settings.webhookPort))
+  const [portError, setPortError] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -42,6 +47,13 @@ export function AutomationSettings(props: {
   const change = (patch: Partial<Settings>) => {
     onChange(patch)
     announce(t('auto.settings.changed'))
+  }
+
+  /** La porta si salva all'uscita dal campo o con Invio, solo se valida: un numero a metà non chiude il webhook. */
+  const savePort = () => {
+    const value = validPort(port)
+    setPortError(value === null)
+    if (value !== null && value !== settings.webhookPort) change({ webhookPort: value })
   }
 
   return (
@@ -100,6 +112,33 @@ export function AutomationSettings(props: {
       </select>
       <p className="help" id={`${id}-history-help`}>
         {t('auto.settings.history.help')}
+      </p>
+      <label htmlFor={`${id}-port`}>{t('auto.settings.port')}</label>
+      <input
+        id={`${id}-port`}
+        className="short"
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={port}
+        aria-invalid={portError}
+        aria-describedby={`${id}-port-help${portError ? ` ${id}-port-error` : ''}`}
+        onChange={(e) => setPort(e.target.value)}
+        onBlur={savePort}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            savePort()
+          }
+        }}
+      />
+      {portError && (
+        <p className="field-error" id={`${id}-port-error`}>
+          {t('auto.settings.port.error')}
+        </p>
+      )}
+      <p className="help" id={`${id}-port-help`}>
+        {t('auto.settings.port.help')}
       </p>
       <fieldset aria-describedby={`${id}-notify-help`}>
         <legend>{t('auto.settings.notify')}</legend>

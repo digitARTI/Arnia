@@ -43,6 +43,23 @@ describe('impostazioni delle automazioni', () => {
     await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Avvia Arnia all’accesso al computer' }) as HTMLInputElement).disabled).toBe(false))
   })
 
+  it('la porta dei webhook si salva all’uscita dal campo, solo se valida; l’errore si legge e il valore resta', async () => {
+    const { user, patches, announced } = setup()
+    const porta = screen.getByRole('textbox', { name: 'Porta dei webhook' }) as HTMLInputElement
+    expect(porta.value).toBe('47321')
+    await user.clear(porta)
+    await user.type(porta, '80')
+    await user.tab()
+    expect(patches).toEqual([])
+    expect(porta.getAttribute('aria-invalid')).toBe('true')
+    expect(porta.getAttribute('aria-describedby')).toContain(screen.getByText(/da 1024 a 65535/).id)
+    await user.clear(porta)
+    await user.type(porta, '48000{Enter}')
+    expect(patches).toEqual([{ webhookPort: 48000 }])
+    expect(porta.getAttribute('aria-invalid')).toBe('false')
+    expect(announced).toEqual(['Impostazione salvata.'])
+  })
+
   it('ogni scelta si salva subito e si dice', async () => {
     const { user, patches, announced } = setup()
     await user.click(screen.getByRole('checkbox', { name: 'Alla chiusura della finestra continua a lavorare' }))
