@@ -126,6 +126,8 @@ export interface FileOptions {
    * (`effects.verify_json`). Così l'automazione non riparte per colpa di sé stessa.
    */
   ownWrite?: (path: string, sha256: string) => boolean
+  /** Solo per le prove: al posto di `fs.watch`. */
+  watch?: typeof watch
 }
 
 export interface FileTrigger extends Trigger {
@@ -429,6 +431,13 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
     } catch (error) {
       if (w.rel === '') return fatal(error)
       drop(w)
+      // Su macOS fs.watch a volte riferisce il nome della cartella osservata al posto del file cambiato: se non c'è
+      // un file con quel nome, si riguarda tutta la cartella, o quel file si perderebbe.
+      if (codeOf(error) === 'ENOENT' && w.rel === basename(config.folder)) {
+        forget(w.rel)
+        void keep(reconcile('', 'event'))
+        return
+      }
       if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') forget(w.rel)
       else schedule(w, SAMPLE_MS)
       return
@@ -598,7 +607,7 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
       const saved = readState(context.state.get())
       try {
         // Prima si osserva, poi si legge la cartella: così nessun file arrivato in mezzo si perde.
-        watcher = watch(config.folder, { recursive: config.recursive, persistent: false }, (_event, filename) => onEvent(filename))
+        watcher = (options.watch ?? watch)(config.folder, { recursive: config.recursive, persistent: false }, (_event, filename) => onEvent(filename))
         watcher.on('error', (error) => fatal(error))
       } catch (error) {
         fatal(error)

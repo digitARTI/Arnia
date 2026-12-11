@@ -4,7 +4,8 @@
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { EventEmitter } from 'node:events'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TRIGGER_FACTORIES } from '../src/engine/triggers'
 import {
@@ -508,6 +509,20 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
     const again = await started(def, {}, harness(def, store))
     await pass(again.h, again.trigger, 4000)
     expect(again.h.fired).toHaveLength(0)
+  })
+
+  it('quando fs.watch riferisce il nome della cartella osservata invece del file (macOS), la riguarda tutta', async () => {
+    const dir = folder()
+    let report: ((event: string, filename: string | null) => void) | null = null
+    const watchSpy = ((_: string, __: unknown, listener: (event: string, filename: string | null) => void) => {
+      report = listener
+      return Object.assign(new EventEmitter(), { close: () => {} })
+    }) as never
+    const { h, trigger } = await started(automation(config(dir)), { watch: watchSpy })
+    writeFileSync(join(dir, 'nascosto.txt'), 'riferito solo come cartella')
+    report!('rename', basename(dir))
+    await pass(h, trigger, 4000)
+    expect(h.fired.map((f) => f.payload.fields.nome)).toEqual(['nascosto.txt'])
   })
 
   it('al risveglio (rescan) trova i file che fs.watch non ha riferito', async () => {
