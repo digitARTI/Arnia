@@ -8,6 +8,8 @@ import type { Project } from './project'
 export type Power = {
   /** Il nome del modulo, preceduto dai moduli esterni se sta in un progetto incluso. */
   module: string
+  /** Il tipo del modulo (per l'icona della sua famiglia). */
+  type: string
   /** Vero se il modulo sta in un progetto incluso: lì ogni strumento che agisce chiede sempre il permesso. */
   inner: boolean
 } & (
@@ -33,7 +35,7 @@ const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 export function powersOf(project: Project, trail: string[] = []): Power[] {
   const found: Power[] = []
   for (const m of project.modules) {
-    const base = { module: [...trail, m.name].join(' › '), inner: trail.length > 0 }
+    const base = { module: [...trail, m.name].join(' › '), type: m.type, inner: trail.length > 0 }
     const c = m.config
     if (m.type === 'model' || m.type === 'agent') {
       found.push({ ...base, kind: 'model', profile: str(c.profile), model: str(c.model) })

@@ -85,19 +85,19 @@ const rich = (): Project => {
 describe('che cosa può fare un progetto: l’elenco', () => {
   it('raccoglie modelli, file, web, server e approvazioni, anche dei progetti inclusi', () => {
     expect(powersOf(rich())).toEqual([
-      { module: 'Bozza', inner: false, kind: 'model', profile: 'remoto', model: 'grande-1' },
-      { module: 'Agente', inner: false, kind: 'model', profile: 'ollama', model: 'llama3.2' },
-      { module: 'Agente', inner: false, kind: 'read', folder: 'C:\\Lavoro' },
-      { module: 'Agente', inner: false, kind: 'write', folder: 'C:\\Lavoro', asks: false },
-      { module: 'Agente', inner: false, kind: 'web' },
-      { module: 'Agente', inner: false, kind: 'server', server: 'conti' },
-      { module: 'Agente', inner: false, kind: 'server', server: 'rete' },
-      { module: 'Agente', inner: false, kind: 'server', server: 'manca' },
-      { module: 'Controllo', inner: false, kind: 'review' },
-      { module: 'Archivia › Scrivano', inner: true, kind: 'model', profile: 'ollama', model: 'llama3.2' },
+      { module: 'Bozza', type: 'model', inner: false, kind: 'model', profile: 'remoto', model: 'grande-1' },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'model', profile: 'ollama', model: 'llama3.2' },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'read', folder: 'C:\\Lavoro' },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'write', folder: 'C:\\Lavoro', asks: false },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'web' },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'server', server: 'conti' },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'server', server: 'rete' },
+      { module: 'Agente', type: 'agent', inner: false, kind: 'server', server: 'manca' },
+      { module: 'Controllo', type: 'approval', inner: false, kind: 'review' },
+      { module: 'Archivia › Scrivano', type: 'agent', inner: true, kind: 'model', profile: 'ollama', model: 'llama3.2' },
       // In un progetto incluso "senza chiedere" non vale: chiede sempre.
-      { module: 'Archivia › Scrivano', inner: true, kind: 'write', folder: 'C:\\Archivio', asks: true },
-      { module: 'Archivia › Scrivano', inner: true, kind: 'server', server: 'conti' },
+      { module: 'Archivia › Scrivano', type: 'agent', inner: true, kind: 'write', folder: 'C:\\Archivio', asks: true },
+      { module: 'Archivia › Scrivano', type: 'agent', inner: true, kind: 'server', server: 'conti' },
     ])
   })
 
@@ -257,29 +257,29 @@ describe('il riepilogo nell’interfaccia', () => {
     await user.keyboard('che cosa può{Enter}')
     const dialog = await screen.findByRole('dialog', { name: `Che cosa può fare ${project.name}` })
     const lines = (id: string) => [...dialog.querySelectorAll(`[data-powers=${id}] li`)].map((li) => li.textContent)
-    return { user, dialog, lines, brief: dialog.querySelector('.brief')!.textContent }
+    return {
+      user,
+      dialog,
+      lines,
+      signs: dialog.querySelector('.powers-signs')!.textContent,
+      none: dialog.querySelector('.powers-none')?.textContent ?? null,
+      headings: () => within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent),
+    }
   }
 
-  it('dice in parole semplici tutto ciò che il progetto può fare', async () => {
-    const { dialog, lines, brief } = await open(rich())
-    expect(brief).toBe(
-      'In breve: manda dati fuori da questo computer; legge file; scrive file senza chiedere; usa 3 server MCP; si ferma per farti approvare.',
-    )
-    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
-      'Modelli AI',
-      'File',
-      'Pagine web',
-      'Server MCP',
-      'Approvazioni',
-      'Limiti',
-    ])
+  it('dice in parole semplici tutto ciò che il progetto può fare, per argomento', async () => {
+    const { lines, signs, none, headings } = await open(rich())
+    // Il progetto scrive anche senza chiedere: "Chiede il permesso" non c'è.
+    expect(signs).toBe('Si ferma per farti approvare. Usa internet o il computer.')
+    expect(none).toBeNull()
+    expect(headings()).toEqual(['Usa modelli AI', 'Legge file', 'Scrive o sposta file', 'Legge pagine web', 'Usa server MCP', 'Si ferma e chiede a te', 'Limiti'])
     expect(lines('models')).toEqual([
       'Bozza: manda i testi al servizio Servizio remoto, modello grande-1. I testi escono dal computer.',
       'Agente: usa il modello llama3.2 con Ollama, sul computer. I testi restano su questo computer.',
       'Archivia › Scrivano: usa il modello llama3.2 con Ollama, sul computer. I testi restano su questo computer.',
     ])
-    expect(lines('files')).toEqual([
-      'Agente: può leggere i file della cartella C:\\Lavoro, e solo di quella.',
+    expect(lines('read')).toEqual(['Agente: può leggere i file della cartella C:\\Lavoro, e solo di quella.'])
+    expect(lines('write')).toEqual([
       'Agente: può scrivere file nella cartella C:\\Lavoro, e solo lì, senza chiedere il permesso.',
       'Archivia › Scrivano: può scrivere file nella cartella C:\\Archivio, e solo lì. Chiede il permesso prima di ogni scrittura.',
       'Una cartella vale solo se l’hai scelta tu, su questo computer, con la finestra di sistema.',
@@ -298,34 +298,55 @@ describe('il riepilogo nell’interfaccia', () => {
     ])
   })
 
-  it('il focus va sul testo, la finestra non ha difetti di accessibilità ed Esc la chiude', async () => {
+  it('ogni riga che nomina un modulo ha l’icona della sua famiglia, nascosta allo screen reader', async () => {
+    const { dialog } = await open(rich())
+    const first = dialog.querySelector('[data-powers=models] li')!
+    expect(first.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(dialog.querySelector('[data-powers=limits] li svg')).toBeNull()
+  })
+
+  it('il focus va sul testo, la finestra non ha difetti di accessibilità, "Ho capito" la chiude', async () => {
     const { user, dialog } = await open(rich())
     expect(document.activeElement).toBe(dialog.querySelector('.guide'))
     const results = await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations).toEqual([])
-    await user.keyboard('{Escape}')
+    const ok = within(dialog).getByRole('button', { name: 'Ho capito' })
+    expect(ok.className).toContain('is-primary')
+    await user.click(ok)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('di un progetto che non fa nulla di tutto questo lo dice chiaramente', async () => {
-    const { lines, brief } = await open(single({}))
-    expect(brief).toBe('In breve: lavora solo su questo computer; non tocca file.')
-    expect(lines('files')).toEqual(['Il progetto non legge e non scrive file.'])
-    expect(lines('web')).toEqual(['Nessun modulo legge pagine web.'])
-    expect(lines('servers')).toEqual(['Nessun modulo usa server MCP.'])
-    expect(lines('review')).toEqual(['Nessun modulo aspetta l’approvazione di una persona.'])
+  it('di un progetto che non fa nulla di tutto questo lo dice in una riga', async () => {
+    const { signs, none, headings } = await open(single({}))
+    expect(signs).toBe('Resta sul computer.')
+    expect(none).toBe('Non legge né scrive file, non legge pagine web, non usa server MCP.')
+    expect(headings()).toEqual(['Usa modelli AI', 'Limiti'])
   })
 
   it('con un server MCP non promette che tutto resti sul computer', async () => {
-    const { brief } = await open(single({ servers: ['conti'] }))
-    expect(brief).toBe(
-      'In breve: modelli e file restano su questo computer, ma Arnia non sa che cosa fanno i server MCP; non tocca file; usa 1 server MCP.',
-    )
+    const { signs } = await open(single({ servers: ['conti'] }))
+    expect(signs).toBe('Usa internet o il computer.')
   })
 
-  it('un servizio che qui non esiste conta come dato che esce', async () => {
-    const { lines, brief } = await open(single({ profile: 'altrove' }))
-    expect(lines('models')).toEqual(['Agente: usa un servizio che non è configurato su questo computer.'])
-    expect(brief).toMatch(/^In breve: manda dati fuori da questo computer/)
+  it('un servizio che qui non esiste, o non scelto, conta come dato che esce', async () => {
+    const other = await open(single({ profile: 'altrove' }))
+    expect(other.lines('models')).toEqual(['Agente: usa un servizio che non è configurato su questo computer.'])
+    expect(other.signs).toBe('Usa internet o il computer.')
+  })
+
+  it('un modello senza servizio non promette di restare sul computer', async () => {
+    const { signs, lines } = await open(single({ profile: '' }))
+    expect(signs).toBe('Usa internet o il computer.')
+    expect(lines('models')[0]).toMatch(/^Agente: servizio o modello non ancora scelti/)
+  })
+
+  it('chiede il permesso solo se ogni scrittura chiede', async () => {
+    const asks = await open(single({ writeFiles: true, folder: 'C:\\L', confirmWrites: 'ask' }))
+    expect(asks.signs).toBe('Chiede il permesso. Resta sul computer.')
+  })
+
+  it('chi scrive senza chiedere non ha il segno', async () => {
+    const free = await open(single({ writeFiles: true, folder: 'C:\\L', confirmWrites: 'always' }))
+    expect(free.signs).toBe('Resta sul computer.')
   })
 })
