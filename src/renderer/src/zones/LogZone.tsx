@@ -10,6 +10,7 @@ export function LogZone(props: { t: Translate; result: string; steps: RunStep[];
       {result && (
         <>
           <h3>{t('result.title')}</h3>
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- il risultato si raggiunge con Tab per leggerlo e copiarlo. */}
           <p className="result" tabIndex={0}>
             {result}
           </p>

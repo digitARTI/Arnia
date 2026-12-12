@@ -64,6 +64,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
   return (
     <div className="backdrop">
       {/* Niente aria-modal: lo sfondo è già inert, e così gli annunci restano udibili anche a finestra aperta. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc chiude e Tab resta dentro la finestra, come vuole lo schema ARIA del dialogo. */}
       <div role="dialog" aria-labelledby={titleId} ref={ref} onKeyDown={onKeyDown}>
         <h2 id={titleId}>{props.title}</h2>
         {props.children}
@@ -91,7 +92,7 @@ export function ChoiceDialog(props: {
 }) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
-  const items = useRef<(HTMLLIElement | null)[]>([])
+  const items = useRef<(HTMLDivElement | null)[]>([])
   const input = useRef<HTMLInputElement>(null)
   const hintId = useId()
   const filtered = useMemo(() => {
@@ -162,9 +163,9 @@ export function ChoiceDialog(props: {
       {filtered.length === 0 ? (
         <p>{props.emptyText}</p>
       ) : (
-        <ul role="listbox" aria-label={props.title} aria-describedby={props.hint ? hintId : undefined}>
+        <div role="listbox" aria-label={props.title} aria-describedby={props.hint ? hintId : undefined}>
           {filtered.map((choice, i) => (
-            <li
+            <div
               key={choice.id}
               role="option"
               aria-selected={i === index}
@@ -178,9 +179,9 @@ export function ChoiceDialog(props: {
               onKeyDown={(event) => onItemKey(event, i)}
             >
               {choice.label}
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
       {props.filterLabel && (
         <p className="visually-hidden" role="status">
@@ -370,6 +371,7 @@ export function StepDialog(props: {
           <>
             <p id={`${messageId}-received`}>{props.receivedTitle}</p>
             {/* Si scorre da tastiera: raggiungibile con Tab, con il suo nome. */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- un elenco che scorre deve essere raggiungibile da tastiera (WCAG 2.1.1). */}
             <ul className="step-received" tabIndex={0} aria-labelledby={`${messageId}-received`}>
               {props.received.map((text, i) => (
                 <li key={i}>{text}</li>

@@ -21,7 +21,8 @@ const sandboxImports = {
       patterns: [
         { group: ['node:*'], message: 'Il renderer e shared girano senza Node: sposta il codice in src/main.' },
         {
-          group: ['fs', 'path', 'os', 'child_process', 'crypto', 'net', 'http', 'https', 'url', 'worker_threads'],
+          // Solo i moduli di Node per nome, non un file del progetto che si chiama allo stesso modo (./http).
+          regex: '^(fs|path|os|child_process|crypto|net|http|https|url|worker_threads)(/.*)?$',
           message: 'Il renderer e shared girano senza Node: sposta il codice in src/main.',
         },
       ],
@@ -56,6 +57,14 @@ export default tseslint.config(
   {
     files: ['**/*.tsx'],
     ...jsxA11y.flatConfigs.strict,
+  },
+  {
+    files: ['**/*.tsx'],
+    rules: {
+      // Un testo lungo in una finestra (guida, poteri, risultati dei casi) è un role="document" raggiungibile con Tab:
+      // così lo screen reader lo legge in modalità lettura anche dentro una finestra di dialogo. È voluto.
+      'jsx-a11y/no-noninteractive-tabindex': ['error', { tags: [], roles: ['tabpanel', 'document'], allowExpressionValues: true }],
+    },
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}', 'src/shared/**/*.ts'],

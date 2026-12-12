@@ -90,8 +90,11 @@ export function ChatDialog(props: {
       {lines.length === 0 ? (
         <p className="hint">{labels.empty}</p>
       ) : (
+        // Le frecce spostano il fuoco tra i messaggi (tabindex mobile): il tasto arriva dal messaggio che ha il fuoco.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- vedi sopra
         <div role="log" aria-live="off" aria-label={labels.messages} className="chat" ref={list} onKeyDown={onListKey}>
           {lines.map((line, i) => (
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- il messaggio che riceve il fuoco diventa quello corrente
             <article
               key={i}
               aria-posinset={i + 1}

@@ -20,7 +20,7 @@ function shown(onChoice: (c: string) => void, stop = () => {}) {
     review: null,
     inputRequest: null,
     unknownAsk: { moduleId: 'agente', tool: 'write_file', server: null, args: { path: 'uscita.txt' }, turn: 1 },
-    runRef: { current: session },
+    session: () => session,
     nameOf: (id) => (id === 'agente' ? 'Agente scrittore' : id),
     setInputRequest: () => {},
   })

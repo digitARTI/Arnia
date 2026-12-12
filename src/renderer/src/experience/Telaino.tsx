@@ -93,15 +93,14 @@ export function Telaino(props: {
   })
 
   // L'ape: quando un modulo comincia a lavorare vola dalla cella che gli ha passato il lavoro.
+  // Si decide durante il disegno, quando cambia il modulo che lavora (lo schema di React per lo stato che segue le prop).
   const [flight, setFlight] = useState<{ d: string; key: number } | null>(null)
-  const lastCurrent = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    if (run.current === lastCurrent.current) return
-    lastCurrent.current = run.current
-    if (!run.current || !props.motion) return
-    const from = edges.find((e) => e.to === run.current && run.cells[e.from] === 'done')
+  const [lastCurrent, setLastCurrent] = useState<string | undefined>(undefined)
+  if (run.current !== lastCurrent) {
+    setLastCurrent(run.current)
+    const from = run.current && props.motion ? edges.find((e) => e.to === run.current && run.cells[e.from] === 'done') : undefined
     if (from) setFlight((f) => ({ d: from.d, key: (f?.key ?? 0) + 1 }))
-  }, [run.current, run.cells, edges, props.motion])
+  }
   // Finito il volo l'ape se ne va davvero: niente ali che battono per sempre.
   useEffect(() => {
     if (!flight) return

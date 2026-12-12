@@ -1,7 +1,7 @@
 // Editor di Arnia: cinque zone, vista struttura, comandi da tastiera, annunci.
 // Qui stanno lo stato, le azioni e la disposizione; le zone, le finestre e le parole
 // delle esecuzioni sono nelle cartelle zones, dialogs e run.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   addModule,
   connect,
@@ -43,7 +43,7 @@ import {
   type Services,
 } from './services'
 import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, stopper, usesModel } from './util'
-import { ZONES, ZoneSection, type ZoneRefs } from './zones/ZoneSection'
+import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
 import { describeNode, flatten, Tree } from './zones/Tree'
 import { Properties } from './zones/Properties'
@@ -78,22 +78,25 @@ const newConversation = () => `c${Date.now().toString(36)}-${Math.random().toStr
 
 /** I modelli installati in un servizio, con la nota da leggere quando non ce ne sono o il servizio non risponde. */
 function useModels(services: Services | null, profileId: string, t: Translate, version: number): { list: string[]; note: string } {
-  const [models, setModels] = useState<{ list: string[]; note: string }>({ list: [], note: '' })
+  // Il risultato porta con sé la richiesta da cui viene: cambiato il servizio, quello vecchio non si mostra più.
+  const asked = `${profileId}\n${version}`
+  const [models, setModels] = useState<{ asked: string; list: string[]; note: string }>({ asked: '', list: [], note: '' })
   useEffect(() => {
-    setModels({ list: [], note: '' })
     if (!profileId || !services) return
     let cancelled = false
     void services.listModels(profileId).then((r) => {
       if (cancelled) return
-      if (r.ok) setModels({ list: r.models, note: r.models.length ? '' : t('models.none') })
-      else setModels({ list: [], note: r.code === 'unreachable' ? t('models.unreachable') : t('models.error', { message: r.message }) })
+      if (r.ok) setModels({ asked, list: r.models, note: r.models.length ? '' : t('models.none') })
+      else setModels({ asked, list: [], note: r.code === 'unreachable' ? t('models.unreachable') : t('models.error', { message: r.message }) })
     })
     return () => {
       cancelled = true
     }
-  }, [profileId, services, t, version])
-  return models
+  }, [asked, profileId, services, t])
+  return models.asked === asked && profileId && services ? models : NO_MODELS
 }
+
+const NO_MODELS = { list: [] as string[], note: '' }
 
 export function App(props: {
   lang: Lang
@@ -151,7 +154,7 @@ export function App(props: {
   // Casi di prova: la finestra aperta, l'esito dell'ultima esecuzione di ogni caso, e ciò che è stato scritto agli Ingressi l'ultima volta.
   const [caseStep, setCaseStep] = useState<CaseStep | null>(null)
   const [caseResults, setCaseResults] = useState<CaseResult[]>([])
-  const lastAnswers = useRef<Record<string, string>>({})
+  const [lastAnswers, setLastAnswers] = useState<Record<string, string>>({})
   /** Creazione da descrizione: il modello che leggerà la descrizione, mentre la finestra è aperta. */
   const [describeWith, setDescribeWith] = useState<DescribeWith | null>(null)
   /** La finestra "Che cosa può fare" aperta da sola, per un progetto ricevuto: in cima dice perché. */
@@ -215,6 +218,9 @@ export function App(props: {
   const [alarm, setAlarm] = useState('')
   const [log, setLog] = useState<string[]>([])
   const zoneRefs: ZoneRefs = useRef({})
+  const registerZone = useCallback((zone: Zone, el: HTMLElement | null) => {
+    zoneRefs.current[zone] = el
+  }, [])
 
   // Un solo annunciatore, con due canali: cortese per tutto, urgente per ciò che ferma il lavoro.
   // Lo stesso testo due volte di seguito: prima si svuota la regione, poi poco dopo si riscrive,
@@ -248,6 +254,9 @@ export function App(props: {
     defOf(id)?.[side].find((p) => p.id === portId)?.label[lang] ?? portId
 
   // Porta il focus su un modulo della struttura, o su un suo campo, dopo che la vista si è aggiornata.
+  // Le modifiche di stato qui sono i passi del passaggio del fuoco: prima si apre il nodo, poi, dopo il disegno,
+  // il fuoco ci arriva davvero. Per questo stanno in un effetto, che vede la pagina già aggiornata.
+  /* eslint-disable react-hooks/set-state-in-effect -- vedi sopra */
   useEffect(() => {
     if (!focusRequest) return
     const key = flat.find((f) => f.node.moduleId === focusRequest.moduleId && !f.node.reference)?.key
@@ -271,6 +280,7 @@ export function App(props: {
     // Solo all'avvio.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Salvataggio automatico: poco dopo ogni modifica la bozza viene messa al sicuro;
   // quando il progetto è salvato la bozza non serve più.
@@ -513,7 +523,7 @@ export function App(props: {
   }
 
   const replaceProject = (next: Project, path: string | null) => {
-    lastAnswers.current = {}
+    setLastAnswers({})
     setCaseResults([])
     setHistory(createHistory(next))
     setFile({ path, saved: next })
@@ -755,7 +765,7 @@ export function App(props: {
           session.resolveInput = null
           setInputRequest(null)
           // Ricordato per proporlo quando si crea un caso di prova.
-          if (value !== null) lastAnswers.current = { ...lastAnswers.current, [moduleId]: value }
+          if (value !== null) setLastAnswers((answers) => ({ ...answers, [moduleId]: value }))
           answer(value)
         }
         setInputRequest({ moduleId, question })
@@ -973,7 +983,7 @@ export function App(props: {
 
   // Le prove dell'editor danno servizi finti senza automazioni: qui si controlla che ci siano davvero.
   const automationServices = typeof services?.automations?.onPendingCount === 'function' ? services.automations : undefined
-  const automationCommands = useEditorAutomations({
+  const { actions: automationActions, form: automationForm } = useEditorAutomations({
     automations: automationServices,
     t,
     lang,
@@ -984,7 +994,7 @@ export function App(props: {
     approvalsKeys: shortcutText('approvals', lang, isMac, settings.shortcuts),
   })
   const actions: Record<CommandId, () => void> = {
-    ...automationCommands.actions,
+    ...automationActions,
     new: () => void doNew(),
     describe: () => void openDescribe(),
     template: () => setDialog('template'),
@@ -1034,7 +1044,10 @@ export function App(props: {
   const live = useRef({ actions, saveAndClose, busy: false, overrides })
   const busy =
     dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || unknownAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null
-  live.current = { actions, saveAndClose, busy, overrides }
+  // Le scorciatoie leggono sempre i valori dell'ultimo disegno.
+  useLayoutEffect(() => {
+    live.current = { actions, saveAndClose, busy, overrides }
+  })
 
   // Una finestra aperta da un'altra finestra (per esempio dall'elenco dei comandi) non sa dove
   // riportare il focus quando si chiude. Qui si ricorda l'ultimo elemento attivo dell'interfaccia
@@ -1120,7 +1133,7 @@ export function App(props: {
         project,
         cases,
         caseResults,
-        lastAnswers: lastAnswers.current,
+        lastAnswers,
         setCaseStep,
         setCases,
         setCaseResults,
@@ -1130,7 +1143,7 @@ export function App(props: {
       if (shown !== undefined) return shown
     }
     // Poi le domande di un'esecuzione in corso.
-    const asked = runDialog({ t, lang, project, stepAsk, review, inputRequest, unknownAsk, runRef, nameOf, setInputRequest })
+    const asked = runDialog({ t, lang, project, stepAsk, review, inputRequest, unknownAsk, session: () => runRef.current, nameOf, setInputRequest })
     if (asked !== undefined) return asked
     if (serviceStep) {
       return servicesFlow(serviceStep, { t, lang, common, profiles, setServiceStep, saveService, removeService, testService })
@@ -1138,7 +1151,7 @@ export function App(props: {
     if (mcpStep) {
       return serversFlow(mcpStep, { t, common, services, projectId: project.id, mcpServers, setMcpStep, putServer, saveServer, removeServer, testServer, announce })
     }
-    if (automationCommands.form) return automationCommands.form
+    if (automationForm) return automationForm
     if (!dialog) return null
     if (dialog === 'palette') return paletteDialog({ t, lang, common, overrides, close, actions })
     if (dialog === 'chat') return chatDialog({ t, project, chatLines, running, setChatLines, doRun, doStop, newChat, announce, close })
@@ -1190,10 +1203,10 @@ export function App(props: {
         />
         <p className="hint zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
         <div className={showDiagram ? 'zones' : 'zones no-diagram'}>
-          <ZoneSection zone="library" t={t} refs={zoneRefs} current={currentZone === 'library'}>
+          <ZoneSection zone="library" t={t} register={registerZone} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />
           </ZoneSection>
-          <ZoneSection zone="structure" t={t} refs={zoneRefs} current={currentZone === 'structure'}>
+          <ZoneSection zone="structure" t={t} register={registerZone} current={currentZone === 'structure'}>
             {flat.length === 0 ? (
               <p>{t('structure.empty')}</p>
             ) : (
@@ -1214,7 +1227,7 @@ export function App(props: {
               />
             )}
           </ZoneSection>
-          <ZoneSection zone="properties" t={t} refs={zoneRefs} current={currentZone === 'properties'}>
+          <ZoneSection zone="properties" t={t} register={registerZone} current={currentZone === 'properties'}>
             {selected && selectedDef ? (
               <Properties
                 key={selected.id}
@@ -1284,14 +1297,14 @@ export function App(props: {
               <p>{t('properties.none')}</p>
             )}
           </ZoneSection>
-          <ZoneSection zone="problems" t={t} refs={zoneRefs} current={currentZone === 'problems'}>
+          <ZoneSection zone="problems" t={t} register={registerZone} current={currentZone === 'problems'}>
             <Problems t={t} problems={problems} text={problemText} onGo={setFocusRequest} />
           </ZoneSection>
-          <ZoneSection zone="log" t={t} refs={zoneRefs} current={currentZone === 'log'}>
+          <ZoneSection zone="log" t={t} register={registerZone} current={currentZone === 'log'}>
             <LogZone t={t} result={result} steps={steps} log={log} />
           </ZoneSection>
           {showDiagram && (
-            <ZoneSection zone="diagram" t={t} refs={zoneRefs} wide current={currentZone === 'diagram'}>
+            <ZoneSection zone="diagram" t={t} register={registerZone} wide current={currentZone === 'diagram'}>
               {settings.ui === 'visual' ? (
                 <Telaino
                   project={project}
@@ -1318,6 +1331,9 @@ export function App(props: {
           )}
         </div>
       </main>
+      {/* Le finestre si costruiscono con funzioni che ricevono i gestori: i ref si leggono solo dentro i gestori,
+          quando la persona risponde o sceglie, mai durante il disegno. La regola non lo può sapere. */}
+      {/* eslint-disable-next-line react-hooks/refs -- vedi sopra */}
       {renderDialog()}
       {/* Fuori da main e dalle finestre, che non sono aria-modal: si sentono sempre. */}
       <div className="visually-hidden" aria-live="assertive" aria-atomic="true" data-channel="urgent">

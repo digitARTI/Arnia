@@ -37,7 +37,7 @@ export function Tree(props: {
   onEnter?: (key: string) => void
 }) {
   const { flat, activeKey, onActivate, describe } = props
-  const root = useRef<HTMLUListElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   // I rami chiusi: di partenza è tutto aperto, come prima.
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const typed = useRef({ text: '', at: 0 })
@@ -102,7 +102,9 @@ export function Tree(props: {
       const key = parentKey ? `${parentKey}/${i}` : String(i)
       const text = describe(node)
       return (
-        <li
+        // I tasti li gestisce l'albero (onKeyDown sotto), come vuole lo schema ARIA dell'albero: il clic è solo per il mouse.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- vedi sopra
+        <div
           key={key}
           role="treeitem"
           data-key={key}
@@ -126,15 +128,17 @@ export function Tree(props: {
           <span className="tree-label" data-pollen={node.reference ? undefined : pollenOfType(props.typeOf?.(node))}>
             {text}
           </span>
-          {node.children.length > 0 && !closed.has(key) && <ul role="group">{render(node.children, key, level + 1)}</ul>}
-        </li>
+          {node.children.length > 0 && !closed.has(key) && <div role="group">{render(node.children, key, level + 1)}</div>}
+        </div>
       )
     })
 
   return (
-    <ul role="tree" aria-label={props.label} ref={root} onKeyDown={onKeyDown}>
+    // Il fuoco sta sul nodo corrente (tabindex mobile), non sull'albero: così Tab porta subito a un nodo con il suo nome.
+    // eslint-disable-next-line jsx-a11y/interactive-supports-focus -- vedi sopra
+    <div role="tree" aria-label={props.label} ref={root} onKeyDown={onKeyDown}>
       {render(props.nodes, null, 1)}
-    </ul>
+    </div>
   )
 }
 

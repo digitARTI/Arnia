@@ -16,7 +16,7 @@ export function Properties(props: {
   /** I server MCP configurati su questo computer. */
   servers: { id: string; label: string }[]
   onChange: (field: FieldDef, value: unknown) => void
-  onPick: (field: FieldDef) => void
+  onPick: (field: FieldDef) => void | Promise<void>
 }) {
   const { lang, t, def, config, onChange } = props
   const baseId = useId()
@@ -46,7 +46,7 @@ export function Properties(props: {
             value={shown}
             placeholder={t(isProject ? 'properties.noProject' : 'properties.noFolder')}
           />
-          <button type="button" data-pick={f.id} onClick={() => props.onPick(f)}>
+          <button type="button" data-pick={f.id} onClick={() => void props.onPick(f)}>
             {t(isProject ? 'properties.chooseProject' : 'properties.chooseFolder')}
           </button>
         </>

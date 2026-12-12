@@ -9,7 +9,8 @@ export type ZoneRefs = MutableRefObject<Partial<Record<Zone, HTMLElement | null>
 export function ZoneSection(props: {
   zone: Zone
   t: Translate
-  refs: ZoneRefs
+  /** Ricorda la sezione per la zona, per portarci il fuoco con F6. */
+  register: (zone: Zone, el: HTMLElement | null) => void
   wide?: boolean
   /** La zona dove sta il focus: nell'esperienza visiva si illumina. */
   current?: boolean
@@ -23,9 +24,7 @@ export function ZoneSection(props: {
       data-zone={props.zone}
       data-current={props.current || undefined}
       tabIndex={-1}
-      ref={(el) => {
-        props.refs.current[props.zone] = el
-      }}
+      ref={(el) => props.register(props.zone, el)}
     >
       <h2 id={headingId}>{props.t(`zone.${props.zone}`)}</h2>
       {props.children}

@@ -8,7 +8,7 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
   const all = useMemo(() => [...builtinModules.values()], [])
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
-  const items = useRef<(HTMLLIElement | null)[]>([])
+  const items = useRef<(HTMLDivElement | null)[]>([])
   const hintId = useId()
   const searchId = useId()
   const wanted = query.trim().toLowerCase()
@@ -65,8 +65,8 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
   const [spoken, setSpoken] = useState('')
   const said = wanted ? count : ''
   useEffect(() => {
-    if (!said) return setSpoken('')
-    const timer = setTimeout(() => setSpoken(said), 450)
+    // Svuotato il campo, il conteggio sparisce subito; altrimenti dopo una pausa.
+    const timer = setTimeout(() => setSpoken(said), said ? 450 : 0)
     return () => clearTimeout(timer)
   }, [said])
 
@@ -90,9 +90,9 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
       <p className="hint" id={hintId}>
         {t('library.hint')}
       </p>
-      <ul role="listbox" aria-label={t('zone.library')} aria-describedby={hintId}>
+      <div role="listbox" aria-label={t('zone.library')} aria-describedby={hintId}>
         {defs.map((def, i) => (
-          <li
+          <div
             key={def.type}
             role="option"
             data-pollen={pollenOf(def.type)}
@@ -109,9 +109,9 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
           >
             {def.label[lang]}
             <small>{def.description[lang]}</small>
-          </li>
+          </div>
         ))}
-      </ul>
+      </div>
     </>
   )
 }

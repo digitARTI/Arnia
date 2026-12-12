@@ -1,7 +1,7 @@
 // Le domande che un'esecuzione fa alla persona: passo dopo passo, revisione, ingresso.
 // I permessi per scrivere file e usare i server non sono qui: li chiede il processo principale con una finestra di sistema.
 // E la conversazione con l'agente.
-import type { Dispatch, MutableRefObject, ReactNode, SetStateAction } from 'react'
+import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import { builtinModules, definitionOf, type Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import { ChatDialog, type ChatLine } from '../Chat'
@@ -21,14 +21,15 @@ export function runDialog(ctx: {
   review: ReviewAsk | null
   inputRequest: InputRequest | null
   unknownAsk?: UnknownAsk | null
-  runRef: MutableRefObject<RunSession | null>
+  /** L'esecuzione in corso, letta quando la persona risponde (non durante il disegno). */
+  session: () => RunSession | null
   nameOf: (id: string) => string
   setInputRequest: (value: InputRequest | null) => void
 }): ReactNode | undefined {
-  const { t, lang, project, stepAsk, review, inputRequest, unknownAsk, runRef, nameOf, setInputRequest } = ctx
+  const { t, lang, project, stepAsk, review, inputRequest, unknownAsk, session: current, nameOf, setInputRequest } = ctx
   if (unknownAsk) {
     const answer = (choice: 'redo' | 'done' | 'stop') => {
-      const session = runRef.current
+      const session = current()
       if (choice === 'stop') (session?.stop ?? (() => session?.controller.abort()))()
       session?.resolveUnknown?.(choice)
     }
@@ -60,7 +61,7 @@ export function runDialog(ctx: {
         allText={t('step.all')}
         stopText={t('review.stop')}
         onAnswer={(answer) => {
-          const session = runRef.current
+          const session = current()
           if (answer === 'stop') (session?.stop ?? (() => session?.controller.abort()))()
           session?.resolveStep?.(answer === 'stop' ? false : answer === 'all' ? 'all' : true)
         }}
@@ -81,7 +82,7 @@ export function runDialog(ctx: {
         noText={t('review.no')}
         stopText={t('review.stop')}
         onAnswer={(verdict) => {
-          const session = runRef.current
+          const session = current()
           if (verdict === null) (session?.stop ?? (() => session?.controller.abort()))()
           session?.resolveReview?.(verdict)
         }}
@@ -91,7 +92,7 @@ export function runDialog(ctx: {
   if (inputRequest) {
     const answer = (value: string | null) => {
       setInputRequest(null)
-      runRef.current?.resolveInput?.(value)
+      current()?.resolveInput?.(value)
     }
     return (
       <PromptDialog
