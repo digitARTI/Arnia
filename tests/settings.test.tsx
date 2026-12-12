@@ -19,8 +19,7 @@ const base = () => templates('it')[0].project
 
 describe('impostazioni', () => {
   it('dall’interfaccia non arrivano la cartella dei progetti né lo stato della migrazione: li decide il processo principale', () => {
-    const fromUi = fromRenderer({ projectsDir: '/Users/altri', migrated: true, ui: 'essential' })
-    expect(mergeSettings(DEFAULT_SETTINGS, fromUi)).toMatchObject({ projectsDir: null, migrated: false, ui: 'essential' })
+    expect(mergeSettings(DEFAULT_SETTINGS, fromRenderer({ projectsDir: '/Users/altri', migrated: true, ui: 'essential' }))).toMatchObject({ projectsDir: null, migrated: false, ui: 'essential' })
     expect(fromRenderer('niente')).toEqual({})
   })
 
