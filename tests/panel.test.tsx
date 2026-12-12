@@ -363,6 +363,32 @@ describe('coda delle approvazioni', () => {
     await waitFor(() => expect(state.calls.find((c) => c.name === 'answerPending')?.args).toEqual(['p3', 'Note']))
   })
 
+  it('con nome e tipo del modulo la finestra ha la sua intestazione, come nell’editor', async () => {
+    const named = { ...review, question: { ...review.question, name: 'Controllo', type: 'approval' } }
+    const { user } = setup({ pending: [named] }, { target: { view: 'pending' } })
+    await user.click(await screen.findByRole('button', { name: /^Rispondi.*controllo/i }))
+    expect(screen.getByRole('dialog', { name: 'Controlla il riepilogo', description: 'Da Controllo, Approvazione umana.' })).toBeTruthy()
+  })
+
+  it('un’approvazione da un progetto incluso è del modulo interno, "in" quello esterno', async () => {
+    const inner = {
+      ...review,
+      question: { moduleId: 'esperto', name: 'Esperto', type: 'subagent', request: { ...review.question.request, via: 'Controllo', viaType: 'approval' } },
+    }
+    const { user } = setup({ pending: [inner] }, { target: { view: 'pending' } })
+    await user.click(await screen.findByRole('button', { name: /^Rispondi/ }))
+    expect(screen.getByRole('dialog', { description: 'Da Controllo, Approvazione umana, in Esperto.' })).toBeTruthy()
+  })
+
+  it('una domanda con nome e tipo ha la domanda come titolo e "La tua risposta" come campo', async () => {
+    const input = { ...review, id: 'p4', kind: 'input' as const, question: { moduleId: 'domanda', name: 'Domanda', type: 'input', question: 'Quale cartella?' } }
+    const { user, state } = setup({ pending: [input] }, { target: { view: 'pending' } })
+    await user.click(await screen.findByRole('button', { name: /^Rispondi/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Quale cartella?', description: 'Da Domanda, Parte.' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'La tua risposta' }), 'Note{Enter}')
+    await waitFor(() => expect(state.calls.find((c) => c.name === 'answerPending')?.args).toEqual(['p4', 'Note']))
+  })
+
   it('senza domande dice che non c’è niente, e axe è contento', async () => {
     setup({}, { target: { view: 'pending' } })
     expect(await screen.findByRole('heading', { name: 'Nessuna approvazione in attesa' })).toBeTruthy()

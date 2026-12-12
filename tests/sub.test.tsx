@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { App } from '../src/renderer/src/App'
 import { motoreLocale, type LocalServices } from './fixtures/motore-locale'
-import { runProject, type ModelCall, type RunEvent, type RunHost, type ToolRequest } from '../src/shared/engine'
+import { runProject, type ModelCall, type ReviewRequest, type RunEvent, type RunHost, type ToolRequest } from '../src/shared/engine'
 import { connectionOptions, validate } from '../src/shared/graph'
 import { builtinModules, definitionOf, itemsOf } from '../src/shared/modules'
 import { loadProject, type Project } from '../src/shared/project'
@@ -146,6 +146,28 @@ describe('Sotto-agente', () => {
     expect(r.output).toBe('Letto.')
     expect(asked).toEqual([['sub', { name: 'read_file', args: { path: 'a.txt' }, folder: 'C:\\x', path: ['sub', 'agente'], inner: true, site: 'sub/agente#2' }]])
     expect(r.events.find((e) => e.type === 'tool')).toMatchObject({ moduleId: 'sub', via: 'Agente', ok: true })
+  })
+
+  it('un’approvazione da un progetto incluso dice nome e tipo del modulo interno', async () => {
+    const inner = shell(
+      [
+        { id: 'domanda', type: 'input', name: 'Domanda', config: { question: '?' } },
+        { id: 'controllo', type: 'approval', name: 'Controllo', config: { message: 'Va bene?', allowEdit: false } },
+        { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+      ],
+      [link('domanda.text', 'controllo.text'), link('controllo.approved', 'risposta.text')],
+    )
+    const asked: [string, ReviewRequest][] = []
+    await run(withSub(inner), 'Testo', {
+      review: async (moduleId, request) => {
+        asked.push([moduleId, request])
+        return { approved: true, text: request.text }
+      },
+    })
+    expect(asked).toHaveLength(1)
+    expect(asked[0][0]).toBe('sub')
+    expect(asked[0][1].via).toBe('Controllo')
+    expect(asked[0][1].viaType).toBe('approval')
   })
 
   it('rifiuta troppi progetti uno dentro l’altro', async () => {

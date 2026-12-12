@@ -66,6 +66,11 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
     return next
   }
   let stepping = spec.mode.step
+  /** Nome e tipo del modulo che chiede, per l'intestazione delle finestre (anche nella coda del pannello). */
+  const who = (moduleId: string): { name?: string; type?: string } => {
+    const m = spec.project.modules.find((x) => x.id === moduleId)
+    return m ? { name: m.name, type: m.type } : {}
+  }
 
   const host: RunHost = {
     memory: spec.memory,
@@ -82,7 +87,7 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
       if (spec.message !== undefined) return spec.message
       // In un'automazione un Ingresso senza dato dell'innesco chiede alla persona, dalla coda.
       if (spec.answers && (spec.kind !== 'automation' || Object.hasOwn(spec.answers, moduleId))) return spec.answers[moduleId] ?? ''
-      const answer = await inTurn(() => ports.ask({ kind: 'input', payload: { moduleId, question } }, site ?? `${moduleId}#input`, signal))
+      const answer = await inTurn(() => ports.ask({ kind: 'input', payload: { moduleId, ...who(moduleId), question } }, site ?? `${moduleId}#input`, signal))
       return typeof answer === 'string' ? answer : null
     },
     pause: spec.mode.step
@@ -90,7 +95,7 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
           if (!stepping) return Promise.resolve(true)
           return inTurn(async () => {
             if (signal.aborted) return false
-            const answer = await ports.ask({ kind: 'step', payload: { moduleId, received } }, site ?? `${moduleId}#pause`, signal)
+            const answer = await ports.ask({ kind: 'step', payload: { moduleId, ...who(moduleId), received } }, site ?? `${moduleId}#pause`, signal)
             // "Prosegui fino alla fine": non si ferma più.
             if (answer === 'all') stepping = false
             return answer === true || answer === 'all'
@@ -101,7 +106,7 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
       inTurn(async () => {
         if (s.aborted) return null
         const { site, ...shown } = request
-        const answer = await ports.ask({ kind: 'review', payload: { moduleId, request: shown } }, site ?? `${moduleId}#review`, s)
+        const answer = await ports.ask({ kind: 'review', payload: { moduleId, ...who(moduleId), request: shown } }, site ?? `${moduleId}#review`, s)
         return answer && typeof answer === 'object' ? answer : null
       }),
     serverTools: (ids, s) => ports.serverTools(ids, s),

@@ -506,7 +506,19 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         // Un'approvazione chiesta da un progetto incluso arriva alla stessa persona, a nome del modulo esterno.
         review: host.review
           ? (innerId, request, signal) =>
-              human(() => host.review!(outerId, { ...request, via: via({ moduleId: innerId, via: request.via }), site: outerSite(request.site) }, signal))
+              human(() =>
+                host.review!(
+                  outerId,
+                  {
+                    ...request,
+                    via: via({ moduleId: innerId, via: request.via }),
+                    // Il tipo del modulo che chiede davvero: quello più interno.
+                    viaType: request.via ? request.viaType : sub.modules.find((m) => m.id === innerId)?.type,
+                    site: outerSite(request.site),
+                  },
+                  signal,
+                ),
+              )
           : undefined,
         emit: (event) => {
           if (event.type === 'output') outputs.set(event.moduleId, event.text)

@@ -76,12 +76,16 @@ const reviewRequest = z.strictObject({
   allowEdit: z.boolean(),
   notify: z.boolean(),
   via: text(2000).optional(),
+  viaType: text(200).optional(),
 })
 
+/** Nome e tipo del modulo che chiede: per l'intestazione delle finestre, anche nella coda del pannello. */
+const asking = { name: text().optional(), type: text(200).optional() }
+
 export const runAsk = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('input'), payload: z.strictObject({ moduleId: code, question: text() }) }),
-  z.strictObject({ kind: z.literal('review'), payload: z.strictObject({ moduleId: code, request: reviewRequest }) }),
-  z.strictObject({ kind: z.literal('step'), payload: z.strictObject({ moduleId: code, received: z.array(text(1_000_000)) }) }),
+  z.strictObject({ kind: z.literal('input'), payload: z.strictObject({ moduleId: code, ...asking, question: text() }) }),
+  z.strictObject({ kind: z.literal('review'), payload: z.strictObject({ moduleId: code, ...asking, request: reviewRequest }) }),
+  z.strictObject({ kind: z.literal('step'), payload: z.strictObject({ moduleId: code, ...asking, received: z.array(text(1_000_000)) }) }),
   /**
    * Un effetto di cui non si sa l'esito, alla ripresa (4.3, punto 6): la risposta è 'redo' (rifalla), 'done'
    * (considerala fatta) o 'stop'. `args` sono gli argomenti registrati nel diario, solo da mostrare.

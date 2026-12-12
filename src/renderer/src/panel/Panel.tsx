@@ -12,6 +12,7 @@ import type { AutomationItem, AutomationList, AutomationServices, ConfirmItem, P
 import { stateText, stoppedText, whyText } from '../automations/words'
 import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { Dialog, DialogTexts, PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
+import { moduleAsk, type AskingModule } from '../dialogs/ModuleHeader'
 import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
 import { translator } from '../i18n'
@@ -423,12 +424,19 @@ export function Panel(props: {
     }
     const q = isObject(dialog.item.question) ? dialog.item.question : {}
     const module = str(q.moduleId)
+    // Nome e tipo arrivano dal motore; le voci salvate prima non li hanno, e la finestra resta quella di sempre.
+    const asked: AskingModule | null = str(q.name) && str(q.type) ? { name: str(q.name), type: str(q.type) } : null
     if (dialog.kind === 'review') {
       const request = isObject(q.request) ? q.request : {}
+      const message = str(request.message) || t('review.default')
+      const via = str(request.via)
+      // Da un progetto incluso l'intestazione è del modulo interno che chiede, "in" quello esterno.
+      const who: AskingModule | null = asked && via ? { name: via.split(' › ').pop() ?? via, type: str(request.viaType) || 'approval', inside: asked.name } : asked
       return (
         <ReviewDialog
-          title={t('review.title', { name: module })}
-          message={str(request.message) || t('review.default')}
+          {...(who ? moduleAsk(t, lang, who) : {})}
+          title={who ? message : t('review.title', { name: module })}
+          message={who ? '' : message}
           label={t(request.allowEdit === false ? 'review.text' : 'review.text.edit')}
           text={str(request.text)}
           allowEdit={request.allowEdit !== false}
@@ -443,8 +451,9 @@ export function Panel(props: {
     if (dialog.kind === 'input') {
       return (
         <PromptDialog
-          title={t('input.title', { name: module })}
-          label={str(q.question) || module}
+          {...(asked ? moduleAsk(t, lang, asked) : {})}
+          title={asked ? str(q.question) || asked.name : t('input.title', { name: module })}
+          label={asked ? t('input.answer') : str(q.question) || module}
           initial=""
           okText={t('dialog.ok')}
           cancelText={t('dialog.cancel')}
@@ -457,7 +466,8 @@ export function Panel(props: {
       const received = Array.isArray(q.received) ? q.received.filter((r): r is string => typeof r === 'string' && r !== '') : []
       return (
         <StepDialog
-          title={t('step.title', { name: module })}
+          {...(asked ? moduleAsk(t, lang, asked) : {})}
+          title={t('step.title', { name: asked?.name ?? module })}
           message={t(received.length > 0 ? 'step.next' : 'step.nothing', { name: module, type: '' }).replace(', .', '.')}
           received={received}
           receivedTitle={t('step.receives')}
