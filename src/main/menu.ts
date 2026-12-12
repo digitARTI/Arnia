@@ -40,7 +40,7 @@ export function buildMenu(
     ...(mac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
     {
       label: t.file,
-      submenu: [item('new'), item('template'), item('describe'), item('open'), item('recent'), separator, item('save'), item('saveAs'), separator, item('settings'), separator, { role: 'quit', label: t.quit }],
+      submenu: [item('projects'), separator, item('new'), item('template'), item('describe'), item('open'), item('recent'), separator, item('save'), item('saveAs'), separator, item('settings'), separator, { role: 'quit', label: t.quit }],
     },
     {
       label: t.edit,

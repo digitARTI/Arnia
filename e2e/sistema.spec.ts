@@ -51,7 +51,8 @@ function ambiente(dati: string, extra: Record<string, string> = {}): Record<stri
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('ARNIA_')) env[k] = v
   delete env.ELECTRON_RENDERER_URL
   delete env.ELECTRON_RUN_AS_NODE
-  return { ...env, ARNIA_DATI: dati, ARNIA_NOTIFICHE: 'registro', ...extra }
+  // Come in avviaArnia: si parte dall'editor, e la cartella dei progetti è quella temporanea.
+  return { ...env, ARNIA_DATI: dati, ARNIA_NOTIFICHE: 'registro', ARNIA_AVVIO: 'editor', ARNIA_PROGETTI: join(dati, 'Progetti'), ...extra }
 }
 
 /** Avvia Arnia come processo, e dice con che codice e dopo quanto termina (null se non termina entro `entro`). */

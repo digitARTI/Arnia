@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('arnia', {
     chooseDir: () => ipcRenderer.invoke('projects:choose-dir'),
   },
   screenReader: () => ipcRenderer.invoke('system:screen-reader'),
+  forcedStart: () => ipcRenderer.invoke('system:forced-start'),
   getDraft: () => ipcRenderer.invoke('draft:get'),
   setDraft: (draft: unknown) => ipcRenderer.send('draft:set', draft),
   getSettings: () => ipcRenderer.invoke('settings:get'),

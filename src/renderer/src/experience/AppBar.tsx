@@ -4,9 +4,9 @@
 import type { ReactNode } from 'react'
 import type { Translate } from '../i18n'
 import { Mark } from './Hex'
-import { IconAdd, IconCommands, IconRun, IconStop } from './Icons'
+import { IconAdd, IconCommands, IconProjects, IconRun, IconStop } from './Icons'
 
-export type BarCommand = 'palette' | 'add' | 'run' | 'stop'
+export type BarCommand = 'projects' | 'palette' | 'add' | 'run' | 'stop'
 
 export function AppBar(props: {
   t: Translate
@@ -63,6 +63,7 @@ export function AppBar(props: {
         {props.dirty && <span className="project-dirty">{t('bar.unsaved')}</span>}
       </p>
       <div className="bar-tile bar-actions" role="group" aria-label={t('bar.label')}>
+        {button('projects', t('bar.projects'), <IconProjects />)}
         {button('palette', t('bar.commands'), <IconCommands />)}
         {button('add', t('bar.add'), <IconAdd />)}
         {props.running

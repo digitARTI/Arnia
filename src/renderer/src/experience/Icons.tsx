@@ -16,6 +16,13 @@ export const IconCommands = () => (
   </Icon>
 )
 
+export const IconProjects = () => (
+  <Icon>
+    <path d="M3 4.5h5l1.5 2H17v9H3Z" />
+    <path d="M3 8.5h14" />
+  </Icon>
+)
+
 export const IconAdd = () => (
   <Icon>
     <path d="M10 2.5 16.5 6.25v7.5L10 17.5 3.5 13.75v-7.5Z" />

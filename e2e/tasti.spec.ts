@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { annuncio, avviaArnia, cartellaTemporanea, chiudiArnia, finestreDiSistema, MOD, zonaAttiva, type Arnia, scorciatoia } from './support/arnia'
+import { annuncio, avviaArnia, chiudiArnia, MOD, zonaAttiva, type Arnia, scorciatoia } from './support/arnia'
 
 let arnia: Arnia
 test.beforeEach(async () => {
@@ -14,7 +14,7 @@ test.afterEach(async () => {
 })
 
 test('dal template al progetto salvato, solo con la tastiera', async () => {
-  const { page, app } = arnia
+  const { page } = arnia
   const tree = page.getByRole('tree')
   await expect(page.getByRole('treeitem').first()).toBeFocused()
 
@@ -71,13 +71,12 @@ test('dal template al progetto salvato, solo con la tastiera', async () => {
   await expect.poll(() => zonaAttiva(page)).toBe('Libreria moduli')
   await page.keyboard.press('F6')
 
-  // Salva: la finestra di sistema è sostituita da un percorso fisso.
-  const file = join(cartellaTemporanea(), 'riassunto.arnia.json')
-  await finestreDiSistema(app, { salva: file })
+  // Salva: il progetto nato dal template sta già nella cartella dei progetti, e Salva scrive lì senza chiedere.
+  const file = join(arnia.dati, 'Progetti', 'riassunto-di-un-testo.arnia.json')
+  expect(existsSync(file)).toBe(true)
   await scorciatoia(arnia, `${MOD}+S`)
-  await expect.poll(() => existsSync(file)).toBe(true)
-  const saved = JSON.parse(readFileSync(file, 'utf8')) as { modules: { name: string }[] }
-  expect(saved.modules.map((m) => m.name)).toContain('Cervello')
+  const names = () => (JSON.parse(readFileSync(file, 'utf8')) as { modules: { name: string }[] }).modules.map((m) => m.name)
+  await expect.poll(names).toContain('Cervello')
   await expect(page).not.toHaveTitle(/^•/)
 })
 

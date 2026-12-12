@@ -107,6 +107,10 @@ export function App(props: {
   settings?: Settings
   /** Un progetto con modifiche non salvate rimasto da un arresto anomalo. */
   draft?: Draft
+  /** Un progetto della cartella da aprire subito (dalla pagina Progetti o all'avvio). */
+  opened?: OpenedFile
+  /** Torna alla pagina Progetti; `new` apre subito la richiesta del nome di un progetto nuovo. */
+  onProjects?: (action?: 'new') => void
 }) {
   const [settings, setSettings] = useState<Settings>(() => props.settings ?? DEFAULT_SETTINGS)
   // props.lang è la lingua del sistema; le impostazioni possono sceglierne un'altra.
@@ -125,13 +129,23 @@ export function App(props: {
       return null
     }
   })
-  const [start] = useState(() => recovered ?? props.initial ?? initialProject())
+  // Un progetto passato all'apertura si mostra subito, senza far vedere prima l'esempio.
+  const [fromFile] = useState(() => {
+    if (!props.opened?.text) return null
+    try {
+      const loaded = loadProject(JSON.parse(props.opened.text))
+      return loaded.ok ? sanitizeProject(loaded.project).project : null
+    } catch {
+      return null
+    }
+  })
+  const [start] = useState(() => recovered ?? fromFile ?? props.initial ?? initialProject())
   const [history, setHistory] = useState(() => createHistory(start))
   const project = history.present
   // Il progetto com'era all'ultimo salvataggio: se è lo stesso oggetto, non ci sono modifiche.
   // Un progetto recuperato ha modifiche non salvate: per questo "saved" è una copia diversa.
   const [file, setFile] = useState<{ path: string | null; saved: Project }>(() => ({
-    path: recovered ? (props.draft?.path ?? null) : null,
+    path: recovered ? (props.draft?.path ?? null) : fromFile ? (props.opened?.path ?? null) : null,
     saved: recovered ? { ...start } : start,
   }))
   const [steps, setSteps] = useState<RunStep[]>([])
@@ -274,6 +288,13 @@ export function App(props: {
     document.querySelector<HTMLElement>(selector)?.focus()
     setFocusRequest(null)
   }, [focusRequest, activeKey, flat])
+
+  // Un progetto della cartella passato all'apertura: si carica come uno aperto con Apri.
+  useEffect(() => {
+    if (props.opened) loadOpened(props.opened)
+    // Solo all'avvio.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // All'avvio il focus va sul primo modulo della Struttura: si può lavorare subito con la tastiera.
   useEffect(() => {
@@ -541,6 +562,15 @@ export function App(props: {
       return false
     }
     try {
+      // Un progetto senza file, con la cartella dei progetti: nasce lì, senza chiedere dove.
+      if (!asNew && !file.path && services.projects) {
+        const created = await services.projects.create(project)
+        if (created) {
+          setFile({ path: created.path, saved: project })
+          announce(t('file.saved', { file: created.file }))
+          return true
+        }
+      }
       const path = await services.saveProject(asNew ? null : file.path, serializeProject(project), project.id)
       if (!path) return false
       setFile({ path, saved: project })
@@ -562,8 +592,35 @@ export function App(props: {
 
   const doNew = async () => {
     if (!(await mayLeave())) return
-    replaceProject(emptyProject(t('project.new')), null)
+    await placeNew(emptyProject(t('project.new')))
     announce(t('file.created'))
+  }
+
+  /** Un progetto appena nato: con la cartella dei progetti nasce subito lì, così Salva non chiede dove. */
+  const placeNew = async (next: Project) => {
+    const created = services?.projects ? await services.projects.create(next).catch(() => null) : null
+    replaceProject(next, created?.path ?? null)
+  }
+
+  /** Lascia l'editor per la pagina Progetti, dopo aver chiesto che cosa fare delle modifiche. */
+  const leaveToProjects = async (action?: 'new') => {
+    if (!props.onProjects) return announce(t('file.unavailable'), false)
+    if (runRef.current) return announce(t('run.already'), false)
+    if (!(await mayLeave())) return
+    services?.setDraft(null)
+    services?.setDirty(null)
+    props.onProjects(action)
+  }
+
+  /** Salva una copia altrove, con la finestra di sistema: il progetto aperto resta quello di prima. */
+  const doSaveCopy = async () => {
+    if (!services) return announce(t('file.unavailable'), false)
+    try {
+      const path = await services.saveProject(null, serializeProject(project), project.id)
+      if (path) announce(t('file.copySaved', { file: path.split(/[\\/]/).pop() ?? path }))
+    } catch (error) {
+      announce(t('file.error.write', { message: error instanceof Error ? error.message : String(error) }))
+    }
   }
 
   /** Apre la finestra della descrizione, dopo aver trovato un modello: prima quelli sul computer. */
@@ -623,7 +680,7 @@ export function App(props: {
     // Un id nuovo: due progetti descritti con lo stesso nome non devono condividere i permessi.
     const next = { ...buildProject(plan, lang, { profile: using.profile, model: using.model }), id: newProjectId() }
     const todo = validate(next, builtinModules).length
-    replaceProject(next, null)
+    await placeNew(next)
     announce(describedText(plan, next, todo, t))
   }
 
@@ -637,7 +694,7 @@ export function App(props: {
     if (model) for (const id of template.modelModules) next = updateConfig(next, id, 'model', model)
     // Se resta altro da scegliere, per esempio una cartella, lo dice invece di invitare a eseguire.
     const todo = model ? validate(next, builtinModules).length : 0
-    replaceProject(next, null)
+    await placeNew(next)
     announce(
       `${t('tpl.created', { name: template.name, modules: String(next.modules.length) })} ${
         !model ? t('tpl.noModel') : todo === 0 ? t('tpl.model', { model }) : t(todo === 1 ? 'tpl.todo.one' : 'tpl.todo.other', { model, n: String(todo) })
@@ -999,13 +1056,14 @@ export function App(props: {
   })
   const actions: Record<CommandId, () => void> = {
     ...automationActions,
-    new: () => void doNew(),
+    projects: () => void leaveToProjects(),
+    new: () => void (props.onProjects ? leaveToProjects('new') : doNew()),
     describe: () => void openDescribe(),
     template: () => setDialog('template'),
     open: () => void doOpen(),
     recent: () => void doRecent(),
     save: () => void doSave(false),
-    saveAs: () => void doSave(true),
+    saveAs: () => void doSaveCopy(),
     add: () => setDialog('add'),
     connect: needsSelection('connect'),
     disconnect: needsSelection('disconnect'),

@@ -60,11 +60,15 @@ export function cartellaTemporanea(prefix = 'arnia-e2e-'): string {
   return mkdtempSync(join(tmpdir(), prefix))
 }
 
-export async function avviaArnia(options: { dati?: string; env?: Record<string, string> } = {}): Promise<Arnia> {
+/**
+ * `pagina: 'automatica'` lascia scegliere ad Arnia la pagina d'avvio (benvenuto, progetti, editor);
+ * altrimenti si parte dall'editor con l'esempio, come le prove scritte prima delle pagine.
+ */
+export async function avviaArnia(options: { dati?: string; env?: Record<string, string>; pagina?: 'automatica'; impostazioni?: Record<string, unknown> } = {}): Promise<Arnia> {
   const dati = options.dati ?? cartellaTemporanea()
   mkdirSync(dati, { recursive: true })
   // Le prove leggono i nomi accessibili in italiano, qualunque sia la lingua del sistema.
-  writeFileSync(join(dati, 'settings.json'), JSON.stringify({ lang: 'it' }))
+  writeFileSync(join(dati, 'settings.json'), JSON.stringify({ lang: 'it', ...options.impostazioni }))
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('ARNIA_')) env[k] = v
   delete env.ELECTRON_RENDERER_URL
@@ -72,11 +76,19 @@ export async function avviaArnia(options: { dati?: string; env?: Record<string, 
     cwd: ROOT,
     // Su Linux in CI la sandbox di Chromium non ha i permessi di cui ha bisogno.
     args: [...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []), '.'],
-    env: { ...env, ARNIA_DATI: dati, ARNIA_CONFERME: 'si', ...options.env },
+    // La cartella dei progetti sta sempre nella cartella temporanea: le prove non toccano mai Documenti/Arnia.
+    env: {
+      ...env,
+      ARNIA_DATI: dati,
+      ARNIA_CONFERME: 'si',
+      ARNIA_PROGETTI: join(dati, 'Progetti'),
+      ...(options.pagina ? {} : { ARNIA_AVVIO: 'editor' }),
+      ...options.env,
+    },
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await expect(page.getByRole('tree')).toBeVisible()
+  if (!options.pagina) await expect(page.getByRole('tree')).toBeVisible()
   return { app, page, dati }
 }
 

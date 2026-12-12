@@ -106,7 +106,7 @@ describe('esperienza visiva', () => {
     const names = within(bar)
       .getAllByRole('button')
       .map((b) => b.querySelector('.bar-text')?.textContent)
-    expect(names).toEqual(['Tutti i comandi', 'Aggiungi modulo', 'Esegui'])
+    expect(names).toEqual(['Progetti', 'Tutti i comandi', 'Aggiungi modulo', 'Esegui'])
     within(bar).getByRole('button', { name: /Tutti i comandi/ }).focus()
     await user.keyboard('{Enter}')
     expect(screen.getByRole('dialog', { name: 'Tutti i comandi' })).toBeTruthy()

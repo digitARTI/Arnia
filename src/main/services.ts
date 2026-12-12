@@ -146,6 +146,8 @@ export function registerServices(): Services {
     return settings
   }
   ipcMain.handle('settings:set', (event, patch: unknown) => applySettings(patch, event.sender))
+  // Solo in sviluppo ARNIA_AVVIO=editor fa partire dall'editor, come prima delle pagine Benvenuto e Progetti.
+  ipcMain.handle('system:forced-start', () => (devEnv('ARNIA_AVVIO') === 'editor' ? 'editor' : null))
   // Solo in sviluppo ARNIA_LETTORE risponde al posto del sistema, per le prove.
   ipcMain.handle('system:screen-reader', () => {
     const fixed = devEnv('ARNIA_LETTORE')

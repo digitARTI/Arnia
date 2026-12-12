@@ -1,9 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './App'
 import { DEFAULT_SETTINGS } from '../../shared/settings'
 import { detectLang } from './i18n'
 import { Panel, type PanelServices } from './panel/Panel'
+import { Shell } from './Shell'
 import { panelTargetOf } from './panel/target'
 import { bridgeServices } from './services'
 import './style.css'
@@ -26,7 +26,7 @@ if (target) {
   const draft = await bridge?.getDraft().catch(() => null)
   root.render(
     <StrictMode>
-      <App lang={lang} settings={settings} draft={draft ?? undefined} />
+      <Shell lang={lang} settings={settings} draft={draft ?? undefined} />
     </StrictMode>,
   )
 }

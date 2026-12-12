@@ -65,6 +65,8 @@ export interface Services {
   projects?: ProjectsApi
   /** Se sul computer è acceso uno screen reader: null se il sistema non lo dice. */
   screenReader?(): Promise<boolean | null>
+  /** Solo nelle prove: 'editor' fa partire sempre dall'editor, saltando benvenuto e progetti. */
+  forcedStart?(): Promise<'editor' | null>
   /** null se la persona ha rinunciato; text null se il file è troppo grande. */
   openProject(): Promise<OpenedFile | null>
   /** I percorsi degli ultimi progetti, dal più recente. */
@@ -229,6 +231,7 @@ export function bridgeServices(): Services | null {
   return {
     projects: bridge.projects,
     screenReader: () => bridge.screenReader?.() ?? Promise.resolve(null),
+    forcedStart: () => bridge.forcedStart?.() ?? Promise.resolve(null),
     openProject: () => bridge.openProject(),
     recentProjects: () => bridge.recentProjects(),
     openRecent: (path) => bridge.openRecent(path),

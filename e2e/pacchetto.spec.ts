@@ -17,7 +17,8 @@ test('il pacchetto si avvia e mostra la Struttura', async () => {
   })
   try {
     const page = await app.firstWindow()
-    await expect(page.getByRole('tree')).toBeVisible()
+    // Al primo avvio si apre la configurazione guidata.
+    await expect(page.getByRole('heading', { level: 1, name: /^Benvenuto in Arnia/ })).toBeVisible()
     const info = await app.evaluate(({ app }) => ({ packaged: app.isPackaged, userData: app.getPath('userData') }))
     expect(info.packaged).toBe(true)
     expect(info.userData).toBe(dati)

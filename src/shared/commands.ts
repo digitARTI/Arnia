@@ -18,6 +18,7 @@ export interface CommandInfo {
 }
 
 export const COMMANDS = {
+  projects: { label: { it: 'Progetti', en: 'Projects' }, keys: ['Mod+Shift+K'], scope: 'global', inFields: true },
   new: { label: { it: 'Nuovo progetto', en: 'New project' }, keys: ['Mod+N'], scope: 'global', inFields: true },
   template: {
     label: { it: 'Nuovo da template', en: 'New from template' },
@@ -29,7 +30,7 @@ export const COMMANDS = {
   open: { label: { it: 'Apri progetto', en: 'Open project' }, keys: ['Mod+O'], scope: 'global', inFields: true },
   recent: { label: { it: 'Apri recente', en: 'Open recent' }, keys: ['Mod+Shift+O'], scope: 'global', inFields: true },
   save: { label: { it: 'Salva', en: 'Save' }, keys: ['Mod+S'], scope: 'global', inFields: true },
-  saveAs: { label: { it: 'Salva con nome', en: 'Save as' }, keys: ['Mod+Shift+S'], scope: 'global', inFields: true },
+  saveAs: { label: { it: 'Salva una copia…', en: 'Save a copy…' }, keys: ['Mod+Shift+S'], scope: 'global', inFields: true },
   add: { label: { it: 'Aggiungi modulo', en: 'Add module' }, keys: ['Mod+Shift+A'], scope: 'global' },
   connect: { label: { it: 'Collega a', en: 'Connect to' }, keys: ['Mod+L'], scope: 'global' },
   disconnect: { label: { it: 'Scollega', en: 'Disconnect' }, keys: ['Mod+Shift+L'], scope: 'global' },
