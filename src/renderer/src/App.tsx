@@ -1398,7 +1398,7 @@ export function App(props: {
             <Problems t={t} problems={problems} text={problemText} onGo={goTo} />
           </ZoneSection>
           <ZoneSection zone="log" t={t} register={registerZone} current={currentZone === 'log'}>
-            <LogZone t={t} result={result} steps={steps} log={log} />
+            <LogZone t={t} lang={lang} verbosity={settings.verbosity} result={result} steps={steps} log={log} />
           </ZoneSection>
           {showDiagram && (
             <ZoneSection zone="diagram" t={t} register={registerZone} wide current={currentZone === 'diagram'}>

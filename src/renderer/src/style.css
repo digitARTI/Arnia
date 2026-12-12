@@ -313,24 +313,26 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
 /* Sotto il mouse il bordo si raddoppia con un'ombra interna: la misura del pulsante non cambia. */
 .problems button:hover { box-shadow: inset 0 0 0 1px var(--danger); }
 
-/* ---------- Registro: risultato, passi timbrati, annunci ---------- */
+/* ---------- Registro: il risultato in evidenza, i passi con la famiglia e lo stato, gli annunci ---------- */
+.result-box { margin-bottom: 1rem; }
+.result-box h3 { margin-top: 0; }
 .result {
-  white-space: pre-wrap; margin: 0 0 0.75rem; padding: 0.75rem 0.875rem;
+  white-space: pre-wrap; margin: 0; padding: 0.875rem 1rem; font-size: 1rem; line-height: 1.55;
   background: var(--accent-soft); border: 1.5px solid var(--accent-text); border-radius: var(--r-sm);
 }
-.steps { margin-bottom: 0.75rem; counter-reset: step; }
+.steps { margin-bottom: 0.75rem; }
 .steps li, .log li { margin: 0; padding: 0.4375rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.steps li { position: relative; padding-inline-end: 7rem; }
-/* Il timbro: solo un disegno, nascosto agli screen reader. Il testo del passo dice già com'è andato. */
-.steps li[data-stamp]::after {
-  content: attr(data-stamp) / '';
-  position: absolute; inset-inline-end: 0.25rem; top: 0.5rem;
-  font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600;
-  padding: 0 0.4375rem; border: 2px solid currentColor; border-radius: 0.25rem;
-  transform: rotate(-3deg); color: var(--ok);
-}
-.steps li[data-state='failed']::after { color: var(--danger); }
-.steps li[data-state='skipped']::after, .steps li[data-state='note']::after { color: var(--text-2); }
+.step-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.step-head .fam-icon { width: 1.375rem; height: 1.375rem; padding: 0.1875rem; }
+.step-state { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.75rem; color: var(--text-2); }
+/* Il pallino: miele per fatto, rosso per non riuscito, grigio per saltato e per le note. Lo stato è anche scritto. */
+.step-state::after { content: attr(data-label) / ''; }
+.step-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--line-strong); }
+.steps li[data-state='done'] .step-dot { background: var(--accent); }
+.steps li[data-state='failed'] .step-dot { background: var(--danger); }
+.steps li[data-state='failed'] .step-state { color: var(--danger); }
+.step-body { margin: 0.25rem 0 0; color: var(--text-2); }
+.step-body:empty { display: none; }
 .log { font-size: inherit; }
 .log li { color: var(--text-2); }
 .log li:last-child { color: var(--text); }
@@ -462,7 +464,6 @@ textarea.review { width: 100%; font: inherit; }
   :root[data-ui='visual'] .bar-button { transition: background-color 160ms var(--ease), border-color 160ms var(--ease); }
   :root[data-ui='visual'] .bar-primary.is-running { animation: pulse 1.6s var(--ease) 2; }
   :root[data-ui='visual'] .steps li, :root[data-ui='visual'] .log li { animation: step-in 260ms var(--ease) both; }
-  :root[data-ui='visual'] .steps li[data-stamp]::after { animation: stamp 340ms 120ms var(--ease) both; }
   :root[data-ui='visual'] .telaino-frame { transition: transform 600ms var(--ease); }
   :root[data-ui='visual'] .telaino-cell .cell-fill { transition: fill 240ms var(--ease); }
   :root[data-ui='visual'] .telaino-cell .cell-cap { transition: opacity 320ms var(--ease); }
@@ -473,7 +474,6 @@ textarea.review { width: 100%; font: inherit; }
 }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
 @keyframes step-in { from { opacity: 0; translate: -10px 0; } }
-@keyframes stamp { from { opacity: 0; scale: 1.6; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 10px; scale: 0.985; } }
 @keyframes buzz { to { scale: 1 0.6; } }
@@ -501,7 +501,7 @@ textarea.review { width: 100%; font: inherit; }
   [role='option'][aria-selected='true'] small { color: HighlightText; }
   .bar-tile, .status-bar { border: 1px solid CanvasText; }
   .bar-primary { background: ButtonText; color: ButtonFace; forced-color-adjust: none; }
-  .steps li[data-stamp]::after { color: CanvasText; }
+  .step-dot { background: CanvasText; forced-color-adjust: none; }
   .diagram-node rect, .telaino-cell .cell-rim, .telaino-cell .cell-fill { fill: Canvas; stroke: CanvasText; }
   .diagram-node.is-selected rect, .telaino-cell.is-selected .cell-rim { stroke: Highlight; fill: Canvas; }
   .telaino-cell.run-running .cell-fill { fill: Highlight; }

@@ -22,10 +22,12 @@ export interface RunSession {
 /** Un passo mostrato nel Registro. */
 export type RunStep = {
   name: string
+  /** Il tipo del modulo del passo, per l'icona della famiglia; manca per note, strumenti e moduli di un progetto incluso. */
+  type?: string
   received: string[]
   produced: string
   note?: string
-  /** Solo per il disegno: il timbro accanto al passo. Il testo del passo dice già com'è andato. */
+  /** Lo stato del passo, scritto a parole accanto al nome. */
   state?: 'done' | 'failed' | 'skipped' | 'note'
 }
 export type InputRequest = { moduleId: string; question: string }

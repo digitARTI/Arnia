@@ -121,6 +121,7 @@ export function followRun(view: EventView) {
         ...list,
         {
           name,
+          type: event.via ? undefined : moduleOf(event.moduleId)?.type,
           state: event.failure ? 'failed' : 'done',
           received: event.received,
           produced: event.produced,
@@ -162,7 +163,7 @@ export function followRun(view: EventView) {
       setSteps((list) => [...list, { name: t('fallback.title'), state: 'note', received: [], produced: '', note: said }])
       announce(said)
     } else if (event.type === 'skipped') {
-      setSteps((list) => [...list, { name: fullName(event), state: 'skipped', received: [], produced: '', note: t('steps.skipped') }])
+      setSteps((list) => [...list, { name: fullName(event), type: event.via ? undefined : moduleOf(event.moduleId)?.type, state: 'skipped', received: [], produced: '', note: t('steps.skipped') }])
     } else if (event.type === 'tool-start') {
       if (replayed) return void setResult('')
       const name = fullName(event)
