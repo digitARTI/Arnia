@@ -51,6 +51,7 @@ import { Problems } from './zones/Problems'
 import { LogZone } from './zones/LogZone'
 import { Diagram, diagramDescription } from './zones/Diagram'
 import { AppBar, type BarCommand } from './experience/AppBar'
+import { StatusBar, type StatusCommand } from './experience/StatusBar'
 import { Telaino } from './experience/Telaino'
 import { IDLE, nextView, type RunSignal, type RunView } from './experience/runView'
 import { switchExperience, useExperience } from './experience/useExperience'
@@ -1197,11 +1198,10 @@ export function App(props: {
           projectName={project.name}
           dirty={dirty}
           running={running}
-          ui={settings.ui}
           keysOf={(command) => shortcutText(command, lang, isMac, overrides)}
           onCommand={(command: BarCommand) => actions[command]()}
         />
-        <p className="hint zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
+        <p className="visually-hidden zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
         <div className={showDiagram ? 'zones' : 'zones no-diagram'}>
           <ZoneSection zone="library" t={t} register={registerZone} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />
@@ -1330,6 +1330,14 @@ export function App(props: {
             </ZoneSection>
           )}
         </div>
+        <StatusBar
+          t={t}
+          run={inputRequest || review || stepAsk || unknownAsk ? 'waiting' : runView.status}
+          problems={problems.length}
+          ui={settings.ui}
+          hint={t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}
+          onCommand={(command: StatusCommand) => actions[command]()}
+        />
       </main>
       {/* Le finestre si costruiscono con funzioni che ricevono i gestori: i ref si leggono solo dentro i gestori,
           quando la persona risponde o sceglie, mai durante il disegno. La regola non lo può sapere. */}
