@@ -222,3 +222,27 @@ test('al 200% di zoom il pannello scorre tutto insieme e i comandi restano raggi
   await page.getByRole('button', { name: 'Ferma tutto' }).focus()
   await expect(page.getByRole('button', { name: 'Ferma tutto' })).toBeInViewport()
 })
+
+test('a 1440px le azioni di una riga stanno su una riga sola, a 1024px non si sovrappongono', async () => {
+  const page = await apriPannello(arnia)
+  const riga = page.getByRole('row', { name: /Riepilogo mattino/ })
+  const scatole = async () => {
+    const pulsanti = riga.locator('.row-actions button')
+    const n = await pulsanti.count()
+    expect(n).toBe(5)
+    return Promise.all(Array.from({ length: n }, async (_, i) => (await pulsanti.nth(i).boundingBox())!))
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const larghe = await scatole()
+  for (const s of larghe) expect(Math.abs(s.y - larghe[0].y)).toBeLessThanOrEqual(2)
+
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const strette = await scatole()
+  for (let i = 0; i < strette.length; i++) {
+    for (let j = i + 1; j < strette.length; j++) {
+      const [a, b] = [strette[i], strette[j]]
+      const sovrapposte = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+      expect(sovrapposte, `pulsanti ${i} e ${j}`).toBe(false)
+    }
+  }
+})

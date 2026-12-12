@@ -33,7 +33,6 @@ export function StatusBar(props: {
         <span className="status-hint" aria-hidden="true">
           {props.hint}
         </span>
-        <span className="status-spacer" />
         <button type="button" className="status-button" onClick={() => onCommand('experience')}>
           <IconExperience />
           {t(props.ui === 'visual' ? 'bar.toEssential' : 'bar.toVisual')}
