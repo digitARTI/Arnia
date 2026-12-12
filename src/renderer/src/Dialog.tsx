@@ -238,7 +238,7 @@ export function PromptDialog(props: {
         />
         <FieldError id={`${id}-error`} text={error} />
         <div className="dialog-actions">
-          <button type="submit">{props.okText}</button>
+          <button type="submit" className="is-primary">{props.okText}</button>
           <button type="button" onClick={props.onClose}>
             {props.cancelText}
           </button>
@@ -339,7 +339,7 @@ export function FormDialog(props: {
           )
         })}
         <div className="dialog-actions">
-          <button type="submit">{props.okText}</button>
+          <button type="submit" className="is-primary">{props.okText}</button>
           <button type="button" onClick={props.onClose}>
             {props.cancelText}
           </button>
@@ -382,7 +382,7 @@ export function StepDialog(props: {
       </div>
       <p className="hint">{props.keysText}</p>
       <div className="dialog-actions">
-        <button type="button" data-autofocus aria-describedby={messageId} onClick={() => props.onAnswer('go')}>
+        <button type="button" className="is-primary" data-autofocus aria-describedby={messageId} onClick={() => props.onAnswer('go')}>
           {props.goText}
         </button>
         <button type="button" onClick={() => props.onAnswer('all')}>

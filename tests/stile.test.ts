@@ -35,4 +35,18 @@ describe('foglio di stile', () => {
     expect(root).not.toMatch(/font-size:\s*13px/)
     expect(css).toMatch(/body\s*\{[^}]*font-size:\s*0\.8125rem/)
   })
+
+  it('gli indicatori in miele reggono 3:1 anche di giorno: zona corrente e cella scelta usano il miele scuro', () => {
+    expect(css).toMatch(/section\[data-current\]\s*\{[^}]*var\(--accent-text\)/)
+    expect(css).toMatch(/\.telaino-cell\.is-selected \.cell-rim\s*\{[^}]*stroke:\s*var\(--accent-text\)/)
+  })
+
+  it('i pulsanti dei Problemi sono allineati a sinistra e non cambiano misura sotto il mouse', () => {
+    expect(css).toMatch(/\.problems button\s*\{[^}]*justify-content:\s*flex-start/)
+    expect(css).not.toMatch(/\.problems button:hover\s*\{[^}]*padding/)
+  })
+
+  it('il gruppo dei comandi in alto non eredita il rientro dei gruppi dell’albero', () => {
+    expect(css).toMatch(/\[role='group'\]\.bar-actions/)
+  })
 })

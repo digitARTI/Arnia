@@ -92,9 +92,19 @@ test('con i colori forzati la zona corrente, la scelta e il pulsante principale 
   })
   expect(cella).toBe(evidenza)
   // La scorciatoia sul pulsante principale si legge: colore diverso dallo sfondo.
-  const tasti = await page.locator('.bar-primary .bar-keys').evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.parentElement!).backgroundColor])
+  const tasti = await page.locator('.bar-primary .bar-face .bar-keys').evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.closest('.bar-primary')!).backgroundColor])
   expect(tasti[0]).not.toBe(tasti[1])
   const esegui = await stile('.bar-primary')
   expect(esegui.border).toBe('solid')
   expect(parseFloat(esegui.borderWidth)).toBeGreaterThanOrEqual(2)
+})
+
+test('Esegui è largo quanto Ferma: quando parte un’esecuzione la barra non si muove', async () => {
+  const { page } = arnia
+  const misure = await page.locator('.bar-primary').evaluate((el) => {
+    const w = (s: string) => el.querySelector(s)!.getBoundingClientRect().width
+    return { posto: w('.bar-swap'), esegui: w('.bar-face'), ferma: w('.bar-ghost') }
+  })
+  expect(misure.ferma).toBeGreaterThan(0)
+  expect(misure.posto).toBeGreaterThanOrEqual(Math.max(misure.esegui, misure.ferma) - 0.5)
 })

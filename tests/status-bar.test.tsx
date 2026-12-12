@@ -55,3 +55,25 @@ describe('barra di stato', () => {
     expect(shown.getAttribute('title')).toBe(name)
   })
 })
+
+describe('azione principale', () => {
+  it('nelle finestre l’azione principale è piena in miele, Annulla no', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    screen.getAllByRole('treeitem')[1].focus()
+    await user.keyboard('{F2}')
+    const dialog = screen.getByRole('dialog')
+    const [ok, cancel] = within(dialog).getAllByRole('button').slice(-2)
+    expect(ok.classList.contains('is-primary')).toBe(true)
+    expect(cancel.classList.contains('is-primary')).toBe(false)
+  })
+
+  it('Esegui tiene il posto anche per Ferma: l’altra etichetta c’è, invisibile e muta', () => {
+    render(<App lang="it" />)
+    const run = screen.getByRole('button', { name: /^Esegui/ })
+    const ghost = run.querySelector('.bar-ghost')!
+    expect(ghost.getAttribute('aria-hidden')).toBe('true')
+    expect(ghost.textContent).toContain('Ferma')
+    expect(run.textContent).not.toMatch(/^Ferma/)
+  })
+})

@@ -18,20 +18,38 @@ export function AppBar(props: {
   onCommand: (command: BarCommand) => void
 }) {
   const { t, keysOf, onCommand } = props
-  const button = (command: BarCommand, label: string, icon: ReactNode, className = '') => {
+  const face = (command: BarCommand, label: string) => {
     const keys = keysOf(command)
     return (
-      <button type="button" className={`bar-button ${className}`.trim()} onClick={() => onCommand(command)}>
-        {icon}
+      <>
         <span className="bar-text">{label}</span>
         {keys && (
           <kbd className="bar-keys" aria-hidden="true">
             {keys}
           </kbd>
         )}
-      </button>
+      </>
     )
   }
+  const button = (command: BarCommand, label: string, icon: ReactNode, className = '') => (
+    <button type="button" className={`bar-button ${className}`.trim()} onClick={() => onCommand(command)}>
+      {icon}
+      {face(command, label)}
+    </button>
+  )
+  // Esegui e Ferma si danno il cambio nello stesso posto. Sotto l'etichetta visibile c'è l'altra,
+  // invisibile e nascosta agli screen reader: il pulsante è sempre largo quanto la più lunga e la barra non si muove.
+  const primary = (command: 'run' | 'stop', label: string, icon: ReactNode, other: 'run' | 'stop', otherLabel: string, className: string) => (
+    <button type="button" className={`bar-button bar-primary is-primary ${className}`.trim()} onClick={() => onCommand(command)}>
+      {icon}
+      <span className="bar-swap">
+        <span className="bar-face">{face(command, label)}</span>
+        <span className="bar-ghost" aria-hidden="true">
+          {face(other, otherLabel)}
+        </span>
+      </span>
+    </button>
+  )
   return (
     <div className="app-bar">
       <div className="bar-tile brand">
@@ -48,8 +66,8 @@ export function AppBar(props: {
         {button('palette', t('bar.commands'), <IconCommands />)}
         {button('add', t('bar.add'), <IconAdd />)}
         {props.running
-          ? button('stop', t('bar.stop'), <IconStop />, 'bar-primary is-primary is-running')
-          : button('run', t('bar.run'), <IconRun />, 'bar-primary is-primary')}
+          ? primary('stop', t('bar.stop'), <IconStop />, 'run', t('bar.run'), 'is-running')
+          : primary('run', t('bar.run'), <IconRun />, 'stop', t('bar.stop'), '')}
       </div>
     </div>
   )

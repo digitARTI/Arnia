@@ -137,7 +137,7 @@ export function ChatDialog(props: {
           {labels.hint}
         </p>
         <div className="dialog-actions">
-          <button type="submit" aria-disabled={props.running || undefined}>
+          <button type="submit" className="is-primary" aria-disabled={props.running || undefined}>
             {labels.send}
           </button>
           {props.running && (
