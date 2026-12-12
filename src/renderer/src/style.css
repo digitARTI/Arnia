@@ -250,8 +250,8 @@ input[aria-invalid='true'], select[aria-invalid='true'], textarea[aria-invalid='
 input[type='checkbox'], input[type='radio'] { width: 1rem; height: 1rem; min-height: 0; accent-color: var(--accent-text); vertical-align: -0.15rem; }
 input[readonly] { background: var(--surface-2); }
 .help { color: var(--text-3); margin: 0.25rem 0 0; font-size: 0.75rem; }
-label.check { display: flex; align-items: center; gap: 0.5rem; font-size: inherit; font-weight: normal; color: inherit; }
-label.check input { width: 1rem; margin: 0; flex: none; }
+label.check, label:has(> input[type='radio']), label:has(> input[type='checkbox']) { display: flex; align-items: center; gap: 0.5rem; font-size: inherit; font-weight: normal; color: inherit; }
+label.check input, label:has(> input[type='radio']) > input, label:has(> input[type='checkbox']) > input { width: 1rem; margin: 0; flex: none; }
 fieldset { border: 1px solid var(--line); border-radius: var(--r); margin: 0.75rem 0; padding: 0.5rem 0.75rem 0.75rem; }
 legend { font-size: 0.75rem; font-weight: 600; color: var(--text-2); padding: 0 0.25rem; }
 /* Pulsanti piatti: niente bordo, si scuriscono sotto il mouse. Solo quello principale è pieno, in miele. */
@@ -388,16 +388,16 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
 /* ---------- Finestre ---------- */
 .backdrop {
   position: fixed; inset: 0; z-index: 20;
-  background: rgb(20 15 8 / 55%);
+  background: var(--scrim);
   display: grid; place-items: start center; padding: 8vh 1rem 1rem; overflow: auto;
 }
 [role='dialog'] {
   background: var(--surface); color: var(--text);
-  border: 2px solid var(--text); border-radius: var(--r-lg);
-  padding: 1.125rem 1.25rem; width: min(38rem, 100%); max-height: 84vh; overflow: auto;
-  box-shadow: 0 24px 60px -20px rgb(0 0 0 / 45%);
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+  padding: 1rem 1.25rem; width: min(40rem, 100%); max-height: 84vh; overflow: auto;
+  box-shadow: var(--shadow);
 }
-[role='dialog'] h2 { font-size: 1.125rem; }
+[role='dialog'] h2 { font-size: 0.9375rem; }
 [role='dialog'] [role='listbox'] { margin: 0.5rem 0; max-height: 50vh; overflow: auto; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; margin-top: 1rem; }
 .guide { max-height: 55vh; overflow: auto; padding: 0.25rem; }
@@ -407,10 +407,10 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
 .guide .brief { font-weight: 600; }
 .preview {
   max-height: 30vh; overflow: auto; white-space: pre-wrap; margin: 0 0 0.75rem;
-  padding: 0.5rem 0.625rem; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm);
-  background: var(--surface-2); font-family: var(--font-mono); font-size: 0.875rem;
+  padding: 0.5rem 0.625rem; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surface-2); font-family: var(--font-mono); font-size: 0.75rem;
 }
-.chat { list-style: none; margin: 0 0 0.75rem; padding: 0; max-height: 40vh; overflow: auto; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); }
+.chat { list-style: none; margin: 0 0 0.75rem; padding: 0; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .chat article { padding: 0.5rem 0.625rem; white-space: pre-wrap; border-inline-start: 3px solid transparent; }
 .chat article[tabindex='0'] { border-inline-start-color: var(--line-strong); }
 .chat article:focus-visible { background: var(--accent-soft); border-inline-start-color: var(--accent-text); }
@@ -623,8 +623,8 @@ td[data-state], dd[data-state] { white-space: normal; }
 .received li { overflow-wrap: anywhere; }
 .unknown-args {
   font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere;
-  max-height: 14rem; overflow: auto; background: var(--surface-2); border: 1.5px solid var(--line);
-  border-radius: var(--r-sm); padding: 0.5rem 0.625rem; margin: 0.5rem 0;
+  max-height: 14rem; overflow: auto; background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r); padding: 0.5rem 0.625rem; margin: 0.5rem 0;
 }
 
 /* Il modulo di un'automazione e la sezione delle impostazioni. */
@@ -637,7 +637,7 @@ td[data-state], dd[data-state] { white-space: normal; }
 }
 input.short, select.short { max-width: 7rem; }
 [role='dialog'] section.settings-section {
-  margin-top: 1.25rem; padding: 0.75rem 0 0; border: none; border-top: 1.5px solid var(--line);
+  margin-top: 1.25rem; padding: 0.75rem 0 0; border: none; border-top: 1px solid var(--line);
   border-radius: 0; box-shadow: none; background: transparent;
 }
 .settings-section > button { margin-top: 1rem; }
@@ -645,7 +645,7 @@ input.short, select.short { max-width: 7rem; }
 .mail-accounts { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .mail-accounts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .mail-accounts li > span { flex: 1 1 16rem; }
-.mail-confirm { margin-top: 0.75rem; padding: 0.75rem; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); }
+.mail-confirm { margin-top: 0.75rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--r); }
 .mail-confirm p { margin: 0 0 0.5rem; }
 
 @media (prefers-reduced-motion: no-preference) {
