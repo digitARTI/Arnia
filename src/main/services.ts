@@ -15,6 +15,7 @@ import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
 import { registerProjects } from './projects'
+import { detectScreenReader, runCommand } from './screen-reader'
 import { ToolGate } from './gate'
 import { Grants } from './grants'
 import { createAutomationHandlers, type AutomationHandlers } from './handlers/automations'
@@ -145,6 +146,12 @@ export function registerServices(): Services {
     return settings
   }
   ipcMain.handle('settings:set', (event, patch: unknown) => applySettings(patch, event.sender))
+  // Solo in sviluppo ARNIA_LETTORE risponde al posto del sistema, per le prove.
+  ipcMain.handle('system:screen-reader', () => {
+    const fixed = devEnv('ARNIA_LETTORE')
+    if (fixed) return fixed === 'si'
+    return detectScreenReader(process.platform, runCommand)
+  })
   registerProjects({ t: () => t, ...files.shared, settings: () => settings, setSettings: (patch) => void applySettings(patch, null) })
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
