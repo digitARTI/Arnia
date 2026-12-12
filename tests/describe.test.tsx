@@ -209,7 +209,8 @@ describe('creazione da descrizione nell’interfaccia', () => {
     expect(calls[0]).toMatchObject({ profile: 'ollama', model: 'llama3.2', json: true })
     expect(calls[0].messages.at(-1)).toEqual({ role: 'user', content: 'Risponde sui resi leggendo le pagine web che indico, e io approvo prima.' })
     expect(document.title).toBe('Assistente resi — Arnia')
-    expect(screen.getByRole('region', { name: 'Problemi' }).textContent).toContain('Nessun problema.')
+    expect(screen.queryByRole('region', { name: 'Problemi' })).toBeNull()
+    expect(document.querySelector('footer.status-bar')?.textContent).toContain('Nessun problema')
     expect(document.activeElement?.getAttribute('aria-label')).toContain('Domanda. consegna a: ')
   })
 

@@ -159,13 +159,14 @@ describe('esperienza essenziale', () => {
     const { services, settings } = fake({ ui: 'essential' })
     render(<App lang="it" services={services} settings={settings} />)
     await waitFor(() => expect(document.documentElement.dataset.ui).toBe('essential'))
-    expect(screen.getAllByRole('region')).toHaveLength(6)
+    // Senza problemi le zone sono cinque.
+    expect(screen.getAllByRole('region')).toHaveLength(5)
     const visited: (string | null | undefined)[] = []
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       await user.keyboard('{F6}')
       visited.push(document.activeElement?.closest('section')?.querySelector('h2')?.textContent)
     }
-    expect(new Set(visited).size).toBe(6)
+    expect(new Set(visited).size).toBe(5)
   })
 })
 

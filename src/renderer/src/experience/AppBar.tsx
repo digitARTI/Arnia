@@ -18,21 +18,11 @@ export function AppBar(props: {
   onCommand: (command: BarCommand) => void
 }) {
   const { t, keysOf, onCommand } = props
-  const face = (command: BarCommand, label: string) => {
-    const keys = keysOf(command)
-    return (
-      <>
-        <span className="bar-text">{label}</span>
-        {keys && (
-          <kbd className="bar-keys" aria-hidden="true">
-            {keys}
-          </kbd>
-        )}
-      </>
-    )
-  }
+  // Le scorciatoie non si scrivono sui pulsanti: le dice il suggerimento al passaggio del mouse.
+  const face = (_command: BarCommand, label: string) => <span className="bar-text">{label}</span>
+  const tip = (command: BarCommand, label: string) => (keysOf(command) ? `${label} (${keysOf(command)})` : undefined)
   const button = (command: BarCommand, label: string, icon: ReactNode, className = '') => (
-    <button type="button" className={`bar-button ${className}`.trim()} onClick={() => onCommand(command)}>
+    <button type="button" className={`bar-button ${className}`.trim()} title={tip(command, label)} onClick={() => onCommand(command)}>
       {icon}
       {face(command, label)}
     </button>
@@ -40,7 +30,7 @@ export function AppBar(props: {
   // Esegui e Ferma si danno il cambio nello stesso posto. Sotto l'etichetta visibile c'è l'altra,
   // invisibile e nascosta agli screen reader: il pulsante è sempre largo quanto la più lunga e la barra non si muove.
   const primary = (command: 'run' | 'stop', label: string, icon: ReactNode, other: 'run' | 'stop', otherLabel: string, className: string) => (
-    <button type="button" className={`bar-button bar-primary is-primary ${className}`.trim()} onClick={() => onCommand(command)}>
+    <button type="button" className={`bar-button bar-primary is-primary ${className}`.trim()} title={tip(command, label)} onClick={() => onCommand(command)}>
       {icon}
       <span className="bar-swap">
         <span className="bar-face">{face(command, label)}</span>

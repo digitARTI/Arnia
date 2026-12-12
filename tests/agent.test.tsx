@@ -430,7 +430,8 @@ describe('modulo Agente nell’interfaccia', () => {
     const user = userEvent.setup()
     const { services, state } = fake([])
     render(<App lang="it" initial={project({ folder: '', readFiles: false, writeFiles: false })} services={services} />)
-    const problems = () => within(screen.getByRole('region', { name: 'Problemi' })).queryAllByRole('button')
+    // Senza problemi la zona Problemi non c'è.
+    const problems = () => { const zone = screen.queryByRole('region', { name: 'Problemi' }); return zone ? within(zone).queryAllByRole('button') : [] }
     await user.keyboard('{ArrowDown}')
     const properties = screen.getByRole('region', { name: 'Proprietà' })
     expect(problems()).toHaveLength(0)

@@ -36,11 +36,28 @@ for (const ui of ['visual', 'essential'] as const) {
       await page.screenshot({ path: join(SCHERMATE, `principale-${ui}-${tema}.png`) })
       // Tre colonne di riquadri: Moduli a sinistra, Diagramma al centro, Proprietà a destra, allineati in alto.
       const box = async (zona: string) => (await page.locator(`[data-zone="${zona}"]`).boundingBox())!
-      const [libreria, diagramma, proprieta] = [await box('library'), await box('diagram'), await box('properties')]
+      const [libreria, diagramma, proprieta, registro, struttura] = [
+        await box('library'),
+        await box('diagram'),
+        await box('properties'),
+        await box('log'),
+        await box('structure'),
+      ]
       expect(Math.abs(libreria.y - diagramma.y)).toBeLessThanOrEqual(1)
       expect(Math.abs(proprieta.y - diagramma.y)).toBeLessThanOrEqual(1)
       expect(libreria.x + libreria.width).toBeLessThan(diagramma.x)
       expect(diagramma.x + diagramma.width).toBeLessThan(proprieta.x)
+      // Il diagramma è la zona più grande.
+      const area = (b: { width: number; height: number }) => b.width * b.height
+      for (const altra of [libreria, proprieta, registro, struttura]) expect(area(diagramma)).toBeGreaterThan(area(altra))
+      // Il Registro sta sotto il diagramma, con la stessa x e la stessa larghezza.
+      expect(registro.y).toBeGreaterThan(diagramma.y + diagramma.height - 1)
+      expect(Math.abs(registro.x - diagramma.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(registro.width - diagramma.width)).toBeLessThanOrEqual(1)
+      // Il progetto di prova ha un problema: Problemi sta sotto le Proprietà, nella colonna di destra.
+      const problemi = await box('problems')
+      expect(Math.abs(problemi.x - proprieta.x)).toBeLessThanOrEqual(1)
+      expect(problemi.y).toBeGreaterThan(proprieta.y + proprieta.height - 1)
     })
   }
 }
@@ -91,9 +108,6 @@ test('con i colori forzati la zona corrente, la scelta e il pulsante principale 
     return c
   })
   expect(cella).toBe(evidenza)
-  // La scorciatoia sul pulsante principale si legge: colore diverso dallo sfondo.
-  const tasti = await page.locator('.bar-primary .bar-face .bar-keys').evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.closest('.bar-primary')!).backgroundColor])
-  expect(tasti[0]).not.toBe(tasti[1])
   const esegui = await stile('.bar-primary')
   expect(esegui.border).toBe('solid')
   expect(parseFloat(esegui.borderWidth)).toBeGreaterThanOrEqual(2)

@@ -32,7 +32,8 @@ describe('barra di stato', () => {
     const bar = statusBar()
     const footer = bar.closest('footer')!
     expect(footer.textContent).toContain('Pronto')
-    const problems = within(screen.getByRole('region', { name: 'Problemi' })).queryAllByRole('button').length
+    const zone = screen.queryByRole('region', { name: 'Problemi' })
+    const problems = zone ? within(zone).queryAllByRole('button').length : 0
     expect(footer.textContent).toContain(problems === 0 ? 'Nessun problema' : problems === 1 ? '1 problema' : `${problems} problemi`)
     expect(footer.closest('[aria-live], [role="status"]')).toBeNull()
     expect(footer.querySelector('[aria-live], [role="status"]')).toBeNull()

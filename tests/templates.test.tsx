@@ -166,7 +166,8 @@ describe('template', () => {
     )
     expect(document.title).toBe('Riassunto di un testo — Arnia')
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Domanda. consegna a: Modello')
-    expect(screen.getByRole('region', { name: 'Problemi' }).textContent).toContain('Nessun problema.')
+    expect(screen.queryByRole('region', { name: 'Problemi' })).toBeNull()
+    expect(document.querySelector('footer.status-bar')?.textContent).toContain('Nessun problema')
 
     await user.keyboard('{F5}')
     const question = await screen.findByRole('dialog', { name: 'Domanda' })

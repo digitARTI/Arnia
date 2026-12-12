@@ -29,10 +29,10 @@ const checkAxe = async (container: Element) => {
 }
 
 describe('zone e navigazione', () => {
-  it('ha sei zone con nome', () => {
+  it('ha cinque zone con nome; Problemi si aggiunge solo quando ce ne sono', () => {
     render(<App lang="it" />)
-    expect(screen.getAllByRole('region')).toHaveLength(6)
-    for (const name of ['Moduli', 'Struttura', 'Proprietà', 'Problemi', 'Registro', 'Diagramma']) {
+    expect(screen.getAllByRole('region')).toHaveLength(5)
+    for (const name of ['Moduli', 'Struttura', 'Proprietà', 'Registro', 'Diagramma']) {
       expect(screen.getByRole('region', { name })).toBeTruthy()
     }
   })
@@ -45,11 +45,11 @@ describe('zone e navigazione', () => {
       await user.keyboard('{F6}')
       visited.push(zoneOf(document.activeElement))
     }
-    expect(visited).toEqual(['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Moduli', 'Struttura', 'Proprietà'])
+    expect(visited).toEqual(['Proprietà', 'Registro', 'Diagramma', 'Moduli', 'Struttura', 'Proprietà', 'Registro'])
     // Il nome della zona lo legge lo screen reader entrando nella regione: l'app non lo ripete.
     expect(status()).not.toBe('Zona Proprietà')
     await user.keyboard('{Shift>}{F6}{/Shift}')
-    expect(zoneOf(document.activeElement)).toBe('Struttura')
+    expect(zoneOf(document.activeElement)).toBe('Proprietà')
   })
 
   it("l'albero si percorre con le frecce e dice dove va il flusso", async () => {

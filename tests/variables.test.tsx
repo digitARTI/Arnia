@@ -314,7 +314,8 @@ describe('variabili e campi nell’interfaccia', () => {
     const dialog = await screen.findByRole('dialog', { name: `Variabili di ${name}` })
     return within(dialog).getByLabelText('Variabili, una per riga, nella forma nome = valore') as HTMLTextAreaElement
   }
-  const problems = () => within(screen.getByRole('region', { name: 'Problemi' })).queryAllByRole('button').map((b) => b.textContent)
+  // Senza problemi la zona Problemi non c'è.
+  const problems = () => { const zone = screen.queryByRole('region', { name: 'Problemi' }); return zone ? within(zone).queryAllByRole('button').map((b) => b.textContent) : [] }
 
   it('il problema dice quale richiamo non corrisponde a nulla; scritta la variabile, sparisce', async () => {
     const user = await open(sorted('{{negozio}}: {{primo.categoria}}'))

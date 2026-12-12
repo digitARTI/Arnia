@@ -1143,6 +1143,13 @@ export function App(props: {
     document.addEventListener('focusin', remember)
     return () => document.removeEventListener('focusin', remember)
   }, [])
+  // Sistemato l'ultimo problema, la zona Problemi se ne va: se il fuoco era lì, va alle Proprietà.
+  const hasProblems = problems.length > 0
+  useLayoutEffect(() => {
+    if (hasProblems || currentZone !== 'problems') return
+    if (document.activeElement && document.activeElement !== document.body) return
+    zoneRefs.current.properties?.focus()
+  }, [hasProblems, currentZone])
   useEffect(() => {
     if (busy || (document.activeElement && document.activeElement !== document.body)) return
     const target = lastFocus.current?.isConnected
@@ -1290,7 +1297,7 @@ export function App(props: {
           onCommand={(command: BarCommand) => actions[command]()}
         />
         <p className="visually-hidden zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
-        <div className={showDiagram ? 'zones' : 'zones no-diagram'}>
+        <div className={['zones', showDiagram ? '' : 'no-diagram', problems.length > 0 ? 'has-problems' : ''].filter(Boolean).join(' ')}>
           <ZoneSection zone="library" t={t} register={registerZone} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />
           </ZoneSection>
@@ -1394,9 +1401,12 @@ export function App(props: {
               <p>{t('properties.none')}</p>
             )}
           </ZoneSection>
-          <ZoneSection zone="problems" t={t} register={registerZone} current={currentZone === 'problems'}>
-            <Problems t={t} problems={problems} text={problemText} onGo={goTo} />
-          </ZoneSection>
+          {/* La zona Problemi c'è solo quando c'è qualcosa da sistemare: altrimenti lo dice la barra di stato. */}
+          {problems.length > 0 && (
+            <ZoneSection zone="problems" t={t} register={registerZone} current={currentZone === 'problems'}>
+              <Problems t={t} problems={problems} text={problemText} onGo={goTo} />
+            </ZoneSection>
+          )}
           <ZoneSection zone="log" t={t} register={registerZone} current={currentZone === 'log'}>
             <LogZone t={t} lang={lang} verbosity={settings.verbosity} result={result} steps={steps} log={log} />
           </ZoneSection>
@@ -1433,7 +1443,7 @@ export function App(props: {
           run={inputRequest || review || stepAsk || unknownAsk ? 'waiting' : runView.status}
           problems={problems.length}
           ui={settings.ui}
-          hint={t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}
+          onProblems={() => problems[0]?.moduleId && goTo({ moduleId: problems[0].moduleId, fieldId: problems[0].fieldId })}
           onCommand={(command: StatusCommand) => actions[command]()}
         />
       </main>

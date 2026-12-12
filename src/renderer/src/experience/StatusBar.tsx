@@ -13,8 +13,8 @@ export function StatusBar(props: {
   run: RunView['status'] | 'waiting'
   problems: number
   ui: Settings['ui']
-  /** Il suggerimento sui tasti, mostrato discreto; per lo screen reader resta sopra le zone. */
-  hint: string
+  /** Porta al primo problema. */
+  onProblems: () => void
   onCommand: (command: StatusCommand) => void
 }) {
   const { t, run, problems, onCommand } = props
@@ -27,12 +27,14 @@ export function StatusBar(props: {
         <span className="status-pill" data-run={run}>
           {state}
         </span>
-        <span className="status-pill" data-problems={problems > 0 || undefined}>
-          {count}
-        </span>
-        <span className="status-hint" aria-hidden="true">
-          {props.hint}
-        </span>
+        {problems > 0 ? (
+          <button type="button" className="status-pill status-problems" data-problems onClick={props.onProblems}>
+            {count}
+          </button>
+        ) : (
+          <span className="status-pill">{count}</span>
+        )}
+        <span className="status-spacer" />
         <button type="button" className="status-button" onClick={() => onCommand('experience')}>
           <IconExperience />
           {t(props.ui === 'visual' ? 'bar.toEssential' : 'bar.toVisual')}

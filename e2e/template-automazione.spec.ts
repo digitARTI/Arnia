@@ -65,7 +65,9 @@ test('dal template Smistamento all’automazione attiva: un file nuovo si sposta
   await page.getByRole('treeitem', { name: /^Sposta il file\./ }).focus()
   const sposta = page.getByRole('form', { name: 'Proprietà di Sposta il file' })
   await sposta.getByRole('button', { name: /^Scegli la cartella/ }).click()
-  await expect(page.getByRole('region', { name: 'Problemi' })).toContainText('Nessun problema.')
+  // Senza problemi la zona Problemi non c'è: lo dice la barra di stato.
+  await expect(page.getByRole('region', { name: 'Problemi' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Barra di stato' })).toContainText('Nessun problema')
 
   // Nuova automazione: parte già con l'innesco su cartella e gli Ingressi collegati ai campi del file.
   await voceDelMenu(app, 'Nuova automazione da questo progetto')
