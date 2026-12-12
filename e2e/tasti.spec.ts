@@ -63,12 +63,12 @@ test('dal template al progetto salvato, solo con la tastiera', async () => {
   await expect(tree.getByRole('treeitem').and(page.locator(':focus'))).toHaveCount(1)
 
   // F6 gira per tutte le zone e torna alla Struttura.
-  for (const zona of ['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Libreria moduli', 'Struttura']) {
+  for (const zona of ['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Moduli', 'Struttura']) {
     await page.keyboard.press('F6')
     await expect.poll(() => zonaAttiva(page)).toBe(zona)
   }
   await page.keyboard.press('Shift+F6')
-  await expect.poll(() => zonaAttiva(page)).toBe('Libreria moduli')
+  await expect.poll(() => zonaAttiva(page)).toBe('Moduli')
   await page.keyboard.press('F6')
 
   // Salva: il progetto nato dal template sta già nella cartella dei progetti, e Salva scrive lì senza chiedere.

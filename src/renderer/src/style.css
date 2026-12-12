@@ -801,3 +801,22 @@ input.short, select.short { max-width: 7rem; }
 .card-sign { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.75rem; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 0.125rem 0.5rem 0.125rem 0.375rem; }
 .card-sign .icon { width: 0.875rem; height: 0.875rem; }
 @media (forced-colors: active) { .module-card, .card-sign { border: 1px solid CanvasText; } }
+
+/* ---------- La scelta di un modulo: Moduli e Aggiungi modulo ---------- */
+.chooser { display: flex; flex-direction: column; min-height: 0; }
+.chooser-count:empty { display: none; }
+.chooser-list { display: flex; flex-direction: column; gap: 0.625rem; margin: 0.5rem 0; }
+.chooser .chooser-group { padding-inline-start: 0; }
+.chooser-family { font-size: 0.6875rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); margin: 0 0 0.25rem 0.5rem; }
+.chooser-option { align-items: center; }
+.chooser-option .fam-icon { width: 1.75rem; height: 1.75rem; padding: 0.3125rem; }
+.chooser-text { display: flex; flex-direction: column; min-width: 0; }
+.option-name { font-weight: 600; color: var(--text); }
+.option-short { font-size: 0.75rem; color: var(--text-3); }
+/* La riga scelta: una striscia di miele a sinistra, il fondo resta tenue. */
+.chooser-option[aria-selected='true'] { background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent); }
+.chooser > .module-card { margin-top: 0.25rem; }
+[role='dialog'] .chooser-list { max-height: 45vh; overflow: auto; }
+@media (forced-colors: active) {
+  .chooser-option[aria-selected='true'] { box-shadow: none; border-color: Highlight; }
+}

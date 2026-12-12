@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { connectionOptions, receivesFrom, sendsTo, type ConnectionOption } from '../../../shared/graph'
 import { builtinModules, type Lang, type ModuleDefinition } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
-import { ChoiceDialog, PromptDialog, type Choice } from '../Dialog'
+import { ChoiceDialog, Dialog, PromptDialog, type Choice } from '../Dialog'
+import { ModuleChooser } from '../zones/ModuleChooser'
 import type { Translate } from '../i18n'
 import type { Announce, DialogCommon, DialogKind } from './common'
 
@@ -17,22 +18,25 @@ export function addDialog(ctx: {
   add: (def: ModuleDefinition) => void
 }): ReactNode {
   const { t, lang, common, close, add } = ctx
-  const defs = [...builtinModules.values()]
   return (
-    <ChoiceDialog
-      key="add"
-      {...common}
-      title={t('add.title')}
-      hint={t('dialog.listHint')}
-      filterLabel={t('dialog.filter')}
-      emptyText={t('dialog.count.none')}
-      choices={defs.map((d) => ({ id: d.type, label: `${d.label[lang]}. ${d.description[lang]}` }))}
-      onChoose={(type) => {
-        close()
-        const def = builtinModules.get(type)
-        if (def) add(def)
-      }}
-    />
+    <Dialog key="add" title={t('add.title')} onClose={common.onClose}>
+      <ModuleChooser
+        lang={lang}
+        t={t}
+        label={t('add.title')}
+        searchLabel={t('dialog.filter')}
+        autoFocus
+        onAdd={(def) => {
+          close()
+          add(def)
+        }}
+      />
+      <div className="dialog-actions">
+        <button type="button" onClick={common.onClose}>
+          {common.cancelText}
+        </button>
+      </div>
+    </Dialog>
   )
 }
 

@@ -6,7 +6,7 @@ import { automationTexts } from './automations/testi'
 // restano corti. Le varianti `.brief` valgono con il dettaglio degli annunci "Breve".
 const messages = {
   it: {
-    'zone.library': 'Libreria moduli',
+    'zone.library': 'Moduli',
     'zone.structure': 'Struttura',
     'zone.properties': 'Proprietà',
     'zone.problems': 'Problemi',
@@ -478,7 +478,7 @@ const messages = {
     'help.title': 'Guida rapida',
     'help.close': 'Chiudi',
     'help.1.h': 'Come è fatta la finestra',
-    'help.1.p': 'La finestra ha sei zone: Libreria moduli, Struttura, Proprietà, Problemi, Registro e Diagramma. F6 ti porta alla zona successiva, Maiusc più F6 alla precedente. Trovi tutti i comandi nei menu e nell’elenco che si apre con Ctrl più Maiusc più P.',
+    'help.1.p': 'La finestra ha sei zone: Moduli, Struttura, Proprietà, Problemi, Registro e Diagramma. F6 ti porta alla zona successiva, Maiusc più F6 alla precedente. Trovi tutti i comandi nei menu e nell’elenco che si apre con Ctrl più Maiusc più P.',
     'help.2.h': 'Costruire un agente',
     'help.2.p': 'Parti da un template con Ctrl più Maiusc più N, oppure aggiungi i moduli dalla Libreria. Nella Struttura scorri i moduli con le frecce. Ctrl più L collega il modulo a un altro, F2 lo rinomina, Canc lo elimina, Ctrl più Z annulla. Le Proprietà mostrano i campi del modulo selezionato. La zona Problemi dice che cosa manca: Invio su un problema ti porta dove correggerlo.',
     'help.3.h': 'Eseguire',
@@ -710,7 +710,7 @@ const messages = {
     ...automationTexts.it,
   },
   en: {
-    'zone.library': 'Module library',
+    'zone.library': 'Modules',
     'zone.structure': 'Structure',
     'zone.properties': 'Properties',
     'zone.problems': 'Problems',
@@ -1182,7 +1182,7 @@ const messages = {
     'help.title': 'Quick guide',
     'help.close': 'Close',
     'help.1.h': 'How the window is laid out',
-    'help.1.p': 'The window has six zones: Module library, Structure, Properties, Problems, Log and Diagram. F6 takes you to the next zone, Shift plus F6 to the previous one. Every command is in the menus and in the list that Control plus Shift plus P opens.',
+    'help.1.p': 'The window has six zones: Modules, Structure, Properties, Problems, Log and Diagram. F6 takes you to the next zone, Shift plus F6 to the previous one. Every command is in the menus and in the list that Control plus Shift plus P opens.',
     'help.2.h': 'Building an agent',
     'help.2.p': 'Start from a template with Control plus Shift plus N, or add modules from the Library. In the Structure, move between modules with the arrows. Control plus L connects the module to another one, F2 renames it, Delete removes it, Control plus Z undoes. Properties show the fields of the selected module. The Problems zone tells you what is missing: press Enter on a problem to go where it needs fixing.',
     'help.3.h': 'Running',

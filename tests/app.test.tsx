@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
@@ -32,7 +32,7 @@ describe('zone e navigazione', () => {
   it('ha sei zone con nome', () => {
     render(<App lang="it" />)
     expect(screen.getAllByRole('region')).toHaveLength(6)
-    for (const name of ['Libreria moduli', 'Struttura', 'Proprietà', 'Problemi', 'Registro', 'Diagramma']) {
+    for (const name of ['Moduli', 'Struttura', 'Proprietà', 'Problemi', 'Registro', 'Diagramma']) {
       expect(screen.getByRole('region', { name })).toBeTruthy()
     }
   })
@@ -45,7 +45,7 @@ describe('zone e navigazione', () => {
       await user.keyboard('{F6}')
       visited.push(zoneOf(document.activeElement))
     }
-    expect(visited).toEqual(['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Libreria moduli', 'Struttura', 'Proprietà'])
+    expect(visited).toEqual(['Proprietà', 'Problemi', 'Registro', 'Diagramma', 'Moduli', 'Struttura', 'Proprietà'])
     // Il nome della zona lo legge lo screen reader entrando nella regione: l'app non lo ripete.
     expect(status()).not.toBe('Zona Proprietà')
     await user.keyboard('{Shift>}{F6}{/Shift}')
@@ -127,12 +127,12 @@ describe('costruire un agente da zero con la tastiera', () => {
     expect(document.activeElement).toBe(within(dialog).getByLabelText('Cerca'))
     await user.keyboard('mod')
     // "mod" compare anche nella descrizione di Istruzioni: il modulo che inizia così viene prima.
-    expect(within(dialog).getAllByRole('option').map((o) => o.textContent?.split('.')[0]).slice(0, 3)).toEqual([
+    expect(within(dialog).getAllByRole('option').map((o) => o.getAttribute('aria-label')?.split('.')[0]).slice(0, 3)).toEqual([
       'Modello',
       'Istruzioni',
       'Agente',
     ])
-    expect(within(dialog).getByRole('status').textContent).toBe('9 risultati')
+    await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('9 risultati'))
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(status()).toBe('Modulo Modello aggiunto e collegato a Ingresso.')

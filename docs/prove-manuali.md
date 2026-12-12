@@ -25,7 +25,7 @@ Le frasi tra virgolette sono gli annunci dell'app. Ruoli e stati ("albero", "liv
 | Passo | Tasti | Atteso |
 | --- | --- | --- |
 | 1.1 | Avvio dell'app | Titolo della finestra "Assistente — Arnia". |
-| 1.2 | F6 | "Zona Libreria moduli"; il focus è su una voce dell'elenco, non sul campo di ricerca. |
+| 1.2 | F6 | "Zona Moduli"; il focus è su una voce dell'elenco, non sul campo di ricerca. |
 | 1.3 | F6 altre cinque volte | Nell'ordine: Struttura, Proprietà, Problemi, Registro, Diagramma. |
 | 1.4 | Maiusc+F6 | Si torna alla zona precedente, con annuncio. |
 | 1.5 | Navigazione per punti di riferimento o intestazioni dello screen reader | Le sei zone compaiono con il loro nome. |

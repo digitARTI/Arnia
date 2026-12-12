@@ -83,8 +83,8 @@ describe('progetti recenti', () => {
 })
 
 describe('ricerca nella Libreria', () => {
-  const library = () => screen.getByRole('region', { name: 'Libreria moduli' })
-  const options = () => within(library()).queryAllByRole('option').map((o) => o.firstChild?.textContent)
+  const library = () => screen.getByRole('region', { name: 'Moduli' })
+  const options = () => within(library()).queryAllByRole('option').map((o) => o.querySelector('.option-name')?.textContent)
 
   it('F6 porta sull’elenco, non sul campo di ricerca', async () => {
     const user = userEvent.setup()
