@@ -10,6 +10,7 @@ import { builtinModules } from '../src/shared/modules'
 import { powersOf } from '../src/shared/powers'
 import { loadProject, serializeProject } from '../src/shared/project'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import { emptyProject } from '../src/renderer/src/util'
 
 const base: Plan = {
   name: 'Assistente resi',
@@ -210,6 +211,29 @@ describe('creazione da descrizione nell’interfaccia', () => {
     expect(document.title).toBe('Assistente resi — Arnia')
     expect(screen.getByRole('region', { name: 'Problemi' }).textContent).toContain('Nessun problema.')
     expect(document.activeElement?.getAttribute('aria-label')).toContain('Domanda. Ingresso.')
+  })
+
+  it('dalla pagina Progetti: la richiesta si apre subito e riempie il progetto vuoto appena creato, con il suo nome', async () => {
+    const saved: { path: string | null; text: string }[] = []
+    const created: string[] = []
+    const empty = { ...emptyProject('Il mio agente'), id: 'p-vuoto123456' }
+    const s = services(async () => ({ text: reply }), {
+      saveProject: async (path, text) => (saved.push({ path, text }), path),
+      projects: {
+        create: async (p: { name: string }) => (created.push(p.name), { file: 'x.arnia.json', path: '/Arnia/x.arnia.json' }),
+      } as unknown as Services['projects'],
+    })
+    const user = userEvent.setup()
+    render(<App lang="it" services={s} opened={{ path: '/Arnia/il-mio-agente.arnia.json', text: serializeProject(empty), origin: 'this-computer' }} startWith="describe" />)
+    const dialog = await screen.findByRole('dialog', { name: 'Descrivi l’agente che vuoi' })
+    await user.type(within(dialog).getByLabelText('Che cosa deve fare l’agente'), 'Risponde sui resi.')
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(created).toEqual([])
+    expect(saved[0].path).toBe('/Arnia/il-mio-agente.arnia.json')
+    expect(JSON.parse(saved[0].text)).toMatchObject({ id: 'p-vuoto123456', name: 'Il mio agente' })
+    expect(JSON.parse(saved[0].text).modules.length).toBeGreaterThan(1)
+    expect(document.title).toBe('Il mio agente — Arnia')
   })
 
   it('se serve una cartella dice che resta da sceglierla', async () => {

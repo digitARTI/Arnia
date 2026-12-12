@@ -62,6 +62,8 @@ export interface ProjectEntry {
   modified: number
   /** Quanti moduli ha; null se il file non si legge come progetto. */
   modules: number | null
+  /** Il modello da cui è nato, se c'è (per esempio 'assistente' per l'esempio guidato). */
+  template?: string
 }
 
 export type ProjectList = { ok: true; entries: ProjectEntry[] } | { ok: false; code: 'missing' | 'unreadable' }

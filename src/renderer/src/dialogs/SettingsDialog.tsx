@@ -1,5 +1,6 @@
 // Le impostazioni: lingua, modalità, aspetto, quanto parlano gli annunci, diagramma.
-import { useId, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import type { ProjectsApi } from '../../../shared/project-files'
 import type { Lang } from '../../../shared/modules'
 import type { Settings } from '../../../shared/settings'
 import type { AutomationServices } from '../automations/api'
@@ -16,9 +17,26 @@ export function SettingsDialog(props: {
   onClose: () => void
   /** La sezione Automazioni c'è solo dove ci sono i servizi delle automazioni (non nelle prove dell'editor). */
   automations?: { services: AutomationServices; announce: (text: string) => void }
+  /** La cartella dei progetti, dove c'è (non nelle prove dell'editor). */
+  projects?: ProjectsApi
+  announce?: (text: string) => void
 }) {
   const { t, settings, onChange } = props
   const id = useId()
+  const [dir, setDir] = useState('')
+  useEffect(() => {
+    let alive = true
+    void props.projects?.dir().then((d) => alive && setDir(d)).catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [props.projects])
+  const changeDir = async () => {
+    const chosen = await props.projects?.chooseDir().catch(() => null)
+    if (!chosen) return
+    setDir(chosen)
+    props.announce?.(t('projects.dirChanged', { dir: chosen }))
+  }
   return (
     <Dialog title={t('settings.title')} onClose={props.onClose}>
       <p className="hint">{t('settings.hint')}</p>
@@ -118,6 +136,16 @@ export function SettingsDialog(props: {
       <p className="help" id={`${id}-stream-help`}>
         {t('settings.speakStream.help')}
       </p>
+      {props.projects && (
+        <div className="settings-projects">
+          <p id={`${id}-dir`}>
+            {t('settings.projectsDir')}: <span className="path">{dir}</span>
+          </p>
+          <button type="button" aria-describedby={`${id}-dir`} onClick={() => void changeDir()}>
+            {t('settings.projectsDir.change')}
+          </button>
+        </div>
+      )}
       {props.automations && (
         <>
           <AutomationSettings t={t} settings={settings} automations={props.automations.services} onChange={onChange} announce={props.automations.announce} />
@@ -143,6 +171,7 @@ export function settingsDialog(ctx: {
   changeSettings: (patch: Partial<Settings>) => void
   announce: Announce
   automations?: { services: AutomationServices }
+  projects?: ProjectsApi
 }): ReactNode {
   const { t, settings, systemLang, close, changeSettings, announce } = ctx
   return (
@@ -150,6 +179,8 @@ export function settingsDialog(ctx: {
       t={t}
       settings={settings}
       onClose={close}
+      projects={ctx.projects}
+      announce={(text) => announce(text, false)}
       automations={ctx.automations ? { services: ctx.automations.services, announce: (text) => announce(text, false) } : undefined}
       onChange={(patch) => {
         changeSettings(patch)

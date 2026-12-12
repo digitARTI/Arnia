@@ -111,6 +111,8 @@ export function App(props: {
   opened?: OpenedFile
   /** Torna alla pagina Progetti; `new` apre subito la richiesta del nome di un progetto nuovo. */
   onProjects?: (action?: 'new') => void
+  /** `describe`: appena aperto, chiede la descrizione che riempirà il progetto vuoto. */
+  startWith?: 'describe'
 }) {
   const [settings, setSettings] = useState<Settings>(() => props.settings ?? DEFAULT_SETTINGS)
   // props.lang è la lingua del sistema; le impostazioni possono sceglierne un'altra.
@@ -288,13 +290,6 @@ export function App(props: {
     document.querySelector<HTMLElement>(selector)?.focus()
     setFocusRequest(null)
   }, [focusRequest, activeKey, flat])
-
-  // Un progetto della cartella passato all'apertura: si carica come uno aperto con Apri.
-  useEffect(() => {
-    if (props.opened) loadOpened(props.opened)
-    // Solo all'avvio.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   // All'avvio il focus va sul primo modulo della Struttura: si può lavorare subito con la tastiera.
   useEffect(() => {
@@ -678,9 +673,15 @@ export function App(props: {
     if (told) return
     if (!plan) return announce(t('describe.failed'))
     // Un id nuovo: due progetti descritti con lo stesso nome non devono condividere i permessi.
-    const next = { ...buildProject(plan, lang, { profile: using.profile, model: using.model }), id: newProjectId() }
+    const built = buildProject(plan, lang, { profile: using.profile, model: using.model })
+    // Il progetto vuoto appena creato dalla pagina Progetti si riempie lì: stesso file, stesso nome, stesso id.
+    const fill = project.modules.length === 0 && file.path !== null && services
+    const next = fill ? { ...built, id: project.id, name: project.name } : { ...built, id: newProjectId() }
     const todo = validate(next, builtinModules).length
-    await placeNew(next)
+    if (fill && file.path) {
+      const path = await services.saveProject(file.path, serializeProject(next), next.id).catch(() => null)
+      replaceProject(next, path ?? file.path)
+    } else await placeNew(next)
     announce(describedText(plan, next, todo, t))
   }
 
@@ -765,6 +766,16 @@ export function App(props: {
       setDialog('powers')
     }
   }
+
+  // Un progetto della cartella passato all'apertura: si carica come uno aperto con Apri.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- il file passato dalla Shell si carica una volta, all'avvio dell'editor.
+    if (props.opened) loadOpened(props.opened)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- dalla pagina Progetti: la richiesta della descrizione si apre subito.
+    if (props.startWith === 'describe') void openDescribe()
+    // Solo all'avvio.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   /** Le impostazioni sconosciute tolte all'apertura, in parole. Vuoto se non ce n'erano. */
   const droppedText = (dropped: Dropped[]): string =>
     dropped.length === 0 ? '' : t('file.dropped', { list: dropped.map((d) => `${d.module} (${d.keys.join(', ')})`).join('; ') })
@@ -1240,6 +1251,7 @@ export function App(props: {
         changeSettings,
         announce,
         automations: automationServices ? { services: automationServices } : undefined,
+        projects: typeof services?.projects?.dir === 'function' ? services.projects : undefined,
       })
     }
     if (dialog === 'recent') return recentDialog({ t, common, recentList, close, openRecent })

@@ -67,7 +67,7 @@ export function createProjectStore(opts: {
             const path = pathOf(file)
             const project = await readProject(path)
             const modified = (await stat(path)).mtimeMs
-            return { file, name: project?.name ?? file.slice(0, -PROJECT_EXT.length), modified, modules: project ? project.modules.length : null }
+            return { file, name: project?.name ?? file.slice(0, -PROJECT_EXT.length), modified, modules: project ? project.modules.length : null, ...(project?.template ? { template: project.template } : {}) }
           }),
         )
         return { ok: true, entries: entries.sort((a, b) => b.modified - a.modified) }

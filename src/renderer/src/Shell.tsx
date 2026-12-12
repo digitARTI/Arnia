@@ -9,12 +9,14 @@ import { switchExperience, useExperience } from './experience/useExperience'
 import { translator } from './i18n'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { WelcomePage } from './pages/WelcomePage'
+import { PageStatus } from './pages/PageStatus'
+import { settingsDialog } from './dialogs/SettingsDialog'
 import { bridgeServices, type Draft, type OpenedFile, type Services } from './services'
 import { startPage, type Page } from './start-page'
 import { isMac, stopper } from './util'
 
 /** I comandi che valgono anche fuori dall'editor. */
-const OUTSIDE: CommandId[] = ['projects', 'new', 'open', 'experience']
+const OUTSIDE: CommandId[] = ['projects', 'new', 'open', 'experience', 'settings', 'automations']
 
 export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; services?: Services | null }) {
   const services = useMemo(() => (props.services === undefined ? bridgeServices() : props.services), [props.services])
@@ -23,9 +25,13 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
   const t = useMemo(() => translator(lang, settings.verbosity === 'brief'), [lang, settings.verbosity])
   const [page, setPage] = useState<Page | 'loading'>('loading')
   const [opened, setOpened] = useState<OpenedFile | undefined>()
+  const [startWith, setStartWith] = useState<'describe' | undefined>()
   const [draft, setDraft] = useState<Draft | undefined>(props.draft)
   const [editorKey, setEditorKey] = useState(0)
-  const [projectsAction, setProjectsAction] = useState<'new' | undefined>()
+  const [projectsAction, setProjectsAction] = useState<'new' | 'import' | undefined>()
+  // Cambia a ogni arrivo sulla pagina Progetti: la pagina si rilegge, e Nuovo o Apri partono da capo.
+  const [projectsKey, setProjectsKey] = useState(0)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const { motion } = useExperience(settings.ui)
 
@@ -73,43 +79,57 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
     if (page === 'loading' || page === 'editor') return
     const title = document.querySelector<HTMLElement>('[data-page-title]')
     title?.focus()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- l'annuncio del titolo segue il cambio di pagina, come il focus.
     if (title?.textContent) announce(title.textContent)
   }, [page, announce])
 
   const goProjects = useCallback(
-    async (action?: 'new') => {
+    async (action?: 'new' | 'import') => {
       // L'editor può aver cambiato le impostazioni: si rileggono.
       const fresh = await services?.getSettings().catch(() => null)
       if (fresh) setSettings(fresh)
       setDraft(undefined)
       setProjectsAction(action)
+      setProjectsKey((k) => k + 1)
       setPage('projects')
     },
     [services],
   )
-  const openInEditor = useCallback((file: OpenedFile) => {
+  const openInEditor = useCallback((file: OpenedFile, how?: 'describe') => {
     setOpened(file)
+    setStartWith(how)
     setDraft(undefined)
     setEditorKey((k) => k + 1)
     setPage('editor')
   }, [])
 
-  // Fuori dall'editor valgono solo alcuni comandi: Progetti, Nuovo, Apri, cambio di esperienza.
-  const live = useRef({ page, settings, motion })
+  const switchUi = () => {
+    const ui = live.current.settings.ui === 'visual' ? 'essential' : 'visual'
+    switchExperience(() => setSettings((s) => ({ ...s, ui })), live.current.motion)
+    void services?.setSettings({ ui })
+    announce(t(`settings.changed.ui.${ui}`))
+  }
+  const automations = typeof services?.automations?.onPendingCount === 'function' ? services.automations : undefined
+  const openAutomations = () => (automations ? automations.openPanel({ view: 'automations' }) : announce(t('auto.panel.unavailable')))
+  const changeSettings = (patch: Partial<Settings>) => {
+    setSettings((s) => ({ ...s, ...patch }))
+    void services?.setSettings(patch).then((next) => next && setSettings(next))
+  }
+
+  // Fuori dall'editor valgono solo alcuni comandi: Progetti, Nuovo, Apri, esperienza, impostazioni, automazioni.
+  const live = useRef({ page, settings, motion, switchUi, openAutomations })
   useEffect(() => {
-    live.current = { page, settings, motion }
+    live.current = { page, settings, motion, switchUi, openAutomations }
   })
   useEffect(() => {
     const run = (id: CommandId) => {
       if (live.current.page === 'editor' || live.current.page === 'loading') return
       if (id === 'new') void goProjects('new')
-      else if (id === 'projects' || id === 'open') void goProjects()
-      else if (id === 'experience') {
-        const ui = live.current.settings.ui === 'visual' ? 'essential' : 'visual'
-        switchExperience(() => setSettings((s) => ({ ...s, ui })), live.current.motion)
-        void services?.setSettings({ ui })
-        announce(t(`settings.changed.ui.${ui}`))
-      }
+      else if (id === 'projects') void goProjects()
+      else if (id === 'open') void goProjects(live.current.page === 'projects' ? 'import' : undefined)
+      else if (id === 'experience') live.current.switchUi()
+      else if (id === 'settings') setSettingsOpen(true)
+      else if (id === 'automations') live.current.openAutomations()
     }
     const onKey = (event: KeyboardEvent) => {
       const id = OUTSIDE.find((candidate) => matchesCommand(candidate, event, live.current.settings.shortcuts, isMac))
@@ -130,11 +150,36 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
 
   if (page === 'loading') return <p className="visually-hidden">{t('page.loading')}</p>
   if (page === 'editor') {
-    return <App key={editorKey} lang={props.lang} settings={settings} services={services} draft={draft} opened={opened} onProjects={services?.projects ? (action) => void goProjects(action) : undefined} />
+    return <App key={editorKey} lang={props.lang} settings={settings} services={services} draft={draft} opened={opened} startWith={startWith} onProjects={services?.projects ? (action) => void goProjects(action) : undefined} />
   }
   return (
     <>
-      {page === 'welcome' ? <WelcomePage t={t} onDone={openInEditor} /> : <ProjectsPage t={t} onOpen={openInEditor} initialAction={projectsAction} />}
+      {page === 'welcome' ? (
+        <WelcomePage t={t} onDone={openInEditor} />
+      ) : (
+        <ProjectsPage
+          key={projectsKey}
+          t={t}
+          lang={lang}
+          services={services}
+          announce={announce}
+          onOpen={openInEditor}
+          initialAction={projectsAction}
+          busy={settingsOpen}
+          footer={<PageStatus t={t} ui={settings.ui} onExperience={switchUi} onAutomations={openAutomations} onSettings={() => setSettingsOpen(true)} />}
+        />
+      )}
+      {settingsOpen &&
+        settingsDialog({
+          t,
+          settings,
+          systemLang: props.lang,
+          close: () => setSettingsOpen(false),
+          changeSettings,
+          announce: (text) => announce(text),
+          automations: automations ? { services: automations } : undefined,
+          projects: services?.projects,
+        })}
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
