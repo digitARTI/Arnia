@@ -176,7 +176,7 @@ describe('comandi sulla struttura', () => {
     await user.keyboard('{Enter}')
     expect(status()).toBe('Domanda scollegato da Modello.')
     expect(focused()).toBe('Modello. consegna a: Risposta. 1 problema')
-    expect(screen.getByRole('button', { name: 'Modello: nessun modulo gli consegna Richiesta.' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Problemi' })).getByRole('button', { name: 'Modello: nessun modulo gli consegna Richiesta.' })).toBeTruthy()
 
     await user.keyboard('{Control>}l{/Control}')
     const options = within(screen.getByRole('dialog', { name: 'Collega Modello' })).getAllByRole('option')

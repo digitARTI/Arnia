@@ -31,13 +31,13 @@ describe('impostazioni', () => {
     expect(mergeSettings(DEFAULT_SETTINGS, 'rotto')).toEqual(DEFAULT_SETTINGS)
   })
 
-  it('la modalità semplice nasconde i campi avanzati e dice quanti sono', async () => {
+  it('la modalità semplice nasconde i campi avanzati e offre di mostrarli', async () => {
     const user = userEvent.setup()
     render(<App lang="it" />)
     act(() => screen.getAllByRole('treeitem')[1].focus())
     const properties = () => screen.getByRole('region', { name: 'Proprietà' })
     expect(within(properties()).queryByLabelText('Variabilità delle risposte')).toBeNull()
-    expect(properties().textContent).toContain('In modalità avanzata ci sono altri 12 campi.')
+    expect(within(properties()).getByRole('button', { name: 'Mostra altri 12 campi' })).toBeTruthy()
 
     await user.keyboard(SETTINGS)
     const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })

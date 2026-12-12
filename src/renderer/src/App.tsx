@@ -46,6 +46,7 @@ import { newProjectId } from '../../shared/project-files'
 import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, stopper, usesModel } from './util'
 import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
+import { signsOf } from '../../shared/module-card'
 import { describeNode, flatten, nodeView, Tree } from './zones/Tree'
 import { Properties } from './zones/Properties'
 import { Problems } from './zones/Problems'
@@ -231,6 +232,8 @@ export function App(props: {
   const flat = useMemo(() => flatten(tree), [tree])
   const [activeKey, setActiveKey] = useState('0')
   const [focusRequest, setFocusRequest] = useState<{ moduleId: string; fieldId?: string } | null>(null)
+  // I campi in più aperti o chiusi a mano, modulo per modulo, finché il programma resta aperto.
+  const [moreOpen, setMoreOpen] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [dialog, setDialog] = useState<DialogKind | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [alarm, setAlarm] = useState('')
@@ -1185,6 +1188,14 @@ export function App(props: {
     describeNode(node, { t, lang, project, problems, profiles, verbosity: settings.verbosity, nameOf, defOf })
   const view = (node: OutlineNode) => nodeView(node, { t, lang, project, problems, nameOf, defOf })
 
+  /** Porta a un modulo, o a un suo campo; un campo in più chiuso viene aperto. */
+  const goTo = (request: { moduleId: string; fieldId?: string }) => {
+    const module = project.modules.find((m) => m.id === request.moduleId)
+    const field = module && defOf(module.id)?.fields.find((f) => f.id === request.fieldId)
+    if (field?.advanced) setMoreOpen((now) => new Map(now).set(request.moduleId, true))
+    setFocusRequest(request)
+  }
+
   const problemText = (p: Problem): string => {
     const module = p.moduleId ? nameOf(p.moduleId) : ''
     const def = p.moduleId ? defOf(p.moduleId) : undefined
@@ -1312,7 +1323,16 @@ export function App(props: {
                 t={t}
                 title={t('properties.title', { name: selected.name })}
                 def={selectedDef}
-                advanced={settings.mode === 'advanced'}
+                name={selected.name}
+                signs={signsOf(selected, { localProfile: (id) => profiles.some((p) => p.id === id && p.local) })}
+                problems={problems
+                  .filter((p) => p.moduleId === selected.id)
+                  .map((p) => ({ text: problemText(p), fieldId: p.fieldId }))}
+                onProblem={(fieldId) => goTo({ moduleId: selected.id, fieldId })}
+                moreOpen={moreOpen.get(selected.id) ?? settings.mode === 'advanced'}
+                onMore={() =>
+                  setMoreOpen((now) => new Map(now).set(selected.id, !(now.get(selected.id) ?? settings.mode === 'advanced')))
+                }
                 config={selected.config}
                 choices={(field) =>
                   field.source === 'profiles'
@@ -1375,7 +1395,7 @@ export function App(props: {
             )}
           </ZoneSection>
           <ZoneSection zone="problems" t={t} register={registerZone} current={currentZone === 'problems'}>
-            <Problems t={t} problems={problems} text={problemText} onGo={setFocusRequest} />
+            <Problems t={t} problems={problems} text={problemText} onGo={goTo} />
           </ZoneSection>
           <ZoneSection zone="log" t={t} register={registerZone} current={currentZone === 'log'}>
             <LogZone t={t} result={result} steps={steps} log={log} />

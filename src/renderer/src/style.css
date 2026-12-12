@@ -837,3 +837,8 @@ input.short, select.short { max-width: 7rem; }
   [aria-selected='true'] > .tree-label { box-shadow: none; border-color: Highlight; }
   .tree-path { border: 1px solid CanvasText; }
 }
+
+/* ---------- Proprietà: la scheda in cima, i problemi del modulo, i campi in più ---------- */
+form > .module-card { margin-bottom: 0.75rem; }
+.module-problems { margin: 0 0 0.75rem; }
+.more-fields { margin-top: 0.75rem; }

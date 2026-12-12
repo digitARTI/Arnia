@@ -1,15 +1,25 @@
 // Le Proprietà del modulo selezionato: un campo per ogni impostazione.
 import { useId } from 'react'
+import type { Sign } from '../../../shared/module-card'
 import { fieldNeeded, type FieldDef, type Lang, type ModuleDefinition } from '../../../shared/modules'
 import type { Translate } from '../i18n'
+import { ModuleCard } from './ModuleCard'
 
 export function Properties(props: {
   lang: Lang
   t: Translate
   title: string
   def: ModuleDefinition
-  /** In modalità semplice i campi avanzati non compaiono. */
-  advanced: boolean
+  /** Il nome dato al modulo nel progetto. */
+  name: string
+  /** I segni del modulo così com'è configurato. */
+  signs: Sign[]
+  /** I problemi di questo modulo: ognuno porta al suo campo. */
+  problems: { text: string; fieldId?: string }[]
+  onProblem: (fieldId?: string) => void
+  /** I campi in più sono aperti: di partenza in modalità avanzata, poi come li lascia la persona. */
+  moreOpen: boolean
+  onMore: () => void
   config: Record<string, unknown>
   choices: (field: FieldDef) => { value: string; label: string }[] | undefined
   note: (field: FieldDef) => string
@@ -20,8 +30,8 @@ export function Properties(props: {
 }) {
   const { lang, t, def, config, onChange } = props
   const baseId = useId()
-  const fields = def.fields.filter((f) => props.advanced || !f.advanced)
-  const hidden = def.fields.length - fields.length
+  const extra = def.fields.filter((f) => f.advanced).length
+  const fields = def.fields.filter((f) => props.moreOpen || !f.advanced)
   const needed = (f: FieldDef) => fieldNeeded(f, config)
   const control = (f: FieldDef) => {
     const id = `${baseId}-${f.id}`
@@ -92,7 +102,18 @@ export function Properties(props: {
   }
   return (
     <form aria-label={props.title} onSubmit={(e) => e.preventDefault()}>
-      <p className="hint">{def.description[lang]}</p>
+      <ModuleCard t={t} lang={lang} type={def.type} name={props.name} signs={props.signs} conditional={false} />
+      {props.problems.length > 0 && (
+        <ul className="problems module-problems">
+          {props.problems.map((p, i) => (
+            <li key={i}>
+              <button type="button" onClick={() => props.onProblem(p.fieldId)}>
+                {p.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {fields.map((f) => {
         if (f.kind !== 'servers') return null
         // Un gruppo di caselle: una per server. Resta visibile anche un server scelto che qui non c'è.
@@ -134,10 +155,14 @@ export function Properties(props: {
           </p>
         </div>
       ))}
-      {hidden > 0 && (
-        <p className="hint">
-          {hidden === 1 ? t('properties.more.one') : t('properties.more.other', { n: String(hidden) })}
-        </p>
+      {extra > 0 && (
+        <button type="button" className="more-fields" aria-expanded={props.moreOpen} onClick={props.onMore}>
+          {props.moreOpen
+            ? t('properties.more.hide')
+            : extra === 1
+              ? t('properties.more.show.one')
+              : t('properties.more.show.other', { n: String(extra) })}
+        </button>
       )}
     </form>
   )
