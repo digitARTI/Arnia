@@ -6,7 +6,7 @@ import { _electron as electron, expect, type ElectronApplication, type Page } fr
 import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import { accelerator, COMMANDS, keysOf, menuOwnsKeys, type CommandId } from '../../src/shared/commands'
 
 export const ROOT = resolve(__dirname, '../..')
@@ -105,9 +105,12 @@ export async function aggiungiServizio(page: Page, baseUrl: string): Promise<str
   return result.profile.id
 }
 
-/** Copia un progetto di esempio in una cartella temporanea, facendolo puntare al finto servizio. */
+/**
+ * Copia un progetto in una cartella temporanea, facendolo puntare al finto servizio: `nome` è un esempio
+ * (examples/<nome>.arnia.json) oppure il percorso assoluto di un file (su Windows con le barre rovesciate).
+ */
 export function progettoDiProva(nome: string, servizio: string, cartella = cartellaTemporanea()): string {
-  const sorgente = nome.includes('/') ? nome : join(ROOT, 'examples', `${nome}.arnia.json`)
+  const sorgente = isAbsolute(nome) ? nome : join(ROOT, 'examples', `${nome}.arnia.json`)
   const project = JSON.parse(readFileSync(sorgente, 'utf8')) as { modules: { config: Record<string, unknown> }[] }
   for (const m of project.modules) {
     if ('profile' in m.config) {
@@ -115,7 +118,7 @@ export function progettoDiProva(nome: string, servizio: string, cartella = carte
       m.config.model = 'finto'
     }
   }
-  const path = join(cartella, `${nome.split('/').at(-1)!.replace(/\.arnia\.json$/, '')}.arnia.json`)
+  const path = join(cartella, `${basename(nome).replace(/\.arnia\.json$/, '')}.arnia.json`)
   writeFileSync(path, JSON.stringify(project, null, 2))
   return path
 }
