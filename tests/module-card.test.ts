@@ -1,4 +1,5 @@
-import { cardOf, signsOf, signsOfType } from '../src/shared/module-card'
+import { cardOf, projectSigns, signsOf, signsOfType } from '../src/shared/module-card'
+import type { Project } from '../src/shared/project'
 import { builtinModules } from '../src/shared/modules'
 import { addModule } from '../src/shared/graph'
 import { emptyProject } from '../src/renderer/src/util'
@@ -56,5 +57,43 @@ describe('i segni del modulo configurato, per le Proprietà', () => {
     const signs = signsOf({ type: 'subagent', config: { project: inner } }, { localProfile: local })
     expect(signs).toContain('asks')
     expect(signsOf({ type: 'subagent', config: {} }, { localProfile: local })).toEqual([])
+  })
+})
+
+/** Un progetto con questi moduli, ognuno con la sua configurazione. */
+const made = (...mods: { type: string; config?: Record<string, unknown> }[]): Project => {
+  let p = emptyProject('Prova')
+  for (const m of mods) {
+    const added = addModule(p, builtinModules.get(m.type)!, m.type)
+    p = { ...added.project, modules: added.project.modules.map((x) => (x.id === added.id ? { ...x, config: { ...x.config, ...m.config } } : x)) }
+  }
+  return p
+}
+const ctx = { localProfile: local, freeServer: () => false }
+
+describe('i segni del progetto, per "Che cosa può fare"', () => {
+  it('l’Approvazione umana si ferma per farti approvare', () => {
+    expect(signsOfType('approval')).toContain('review')
+    expect(projectSigns(made({ type: 'approval' }), ctx)).toContain('review')
+  })
+  it('solo modelli sul computer: resta sul computer', () => {
+    expect(projectSigns(made({ type: 'model', config: { profile: 'ollama', model: 'x' } }), ctx)).toEqual(['local'])
+  })
+  it('una bozza email o un modello senza servizio usano la rete', () => {
+    const draft = projectSigns(made({ type: 'emailDraft' }), ctx)
+    expect(draft).toContain('network')
+    expect(draft).not.toContain('local')
+    expect(projectSigns(made({ type: 'model', config: { profile: '' } }), ctx)).toEqual(['network'])
+  })
+  it('un modello in rete dentro un Sotto-agente conta', () => {
+    const inner = made({ type: 'model', config: { profile: 'openai', model: 'x' } })
+    expect(projectSigns(made({ type: 'subagent', config: { project: inner } }), ctx)).toContain('network')
+  })
+  it('chiede il permesso solo se ogni azione chiede', () => {
+    expect(projectSigns(made({ type: 'saveFile' }), ctx)).toContain('asks')
+    const mixed = made({ type: 'saveFile' }, { type: 'agent', config: { profile: 'ollama', writeFiles: true, confirmWrites: 'always' } })
+    expect(projectSigns(mixed, ctx)).not.toContain('asks')
+    const free = made({ type: 'saveFile' }, { type: 'agent', config: { profile: 'ollama', servers: ['conti'] } })
+    expect(projectSigns(free, { localProfile: local, freeServer: () => true })).not.toContain('asks')
   })
 })

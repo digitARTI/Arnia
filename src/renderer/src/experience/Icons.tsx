@@ -84,12 +84,18 @@ export const FamilyIcon = ({ family }: { family: Family }) => (
 )
 
 /** Le icone dei segni della scheda: lucchetto, mondo, schermo. */
-export const IconSign = ({ sign }: { sign: 'asks' | 'network' | 'local' }) => (
+export const IconSign = ({ sign }: { sign: 'asks' | 'review' | 'network' | 'local' }) => (
   <Icon>
     {sign === 'asks' && (
       <>
         <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
         <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+      </>
+    )}
+    {sign === 'review' && (
+      <>
+        <circle cx="10" cy="10" r="7" />
+        <path d="M6.8 10.2l2.2 2.2 4.2-4.6" />
       </>
     )}
     {sign === 'network' && (

@@ -3,6 +3,7 @@
 // I segni si calcolano dai dati dei moduli, mai da una tabella scritta a mano: sono promesse di sicurezza.
 import { familyOf } from './families'
 import { backupOf, builtinModules, embedded, type Localized } from './modules'
+import { powersOf } from './powers'
 import type { Project } from './project'
 
 export interface Card {
@@ -130,10 +131,10 @@ export function cardOf(type: string): Card {
   return CARDS[type] ?? UNKNOWN
 }
 
-/** asks: chiede il permesso · network: usa internet o il computer · local: resta sul computer. */
-export type Sign = 'asks' | 'network' | 'local'
+/** asks: chiede il permesso · review: si ferma per farti approvare · network: usa internet o il computer · local: resta sul computer. */
+export type Sign = 'asks' | 'review' | 'network' | 'local'
 
-const ORDER: Sign[] = ['asks', 'network', 'local']
+const ORDER: Sign[] = ['asks', 'review', 'network', 'local']
 const sorted = (signs: Set<Sign>): Sign[] => ORDER.filter((s) => signs.has(s))
 
 /** "Resta sul computer" si promette solo dove rassicura: Conoscenza e i moduli che agiscono. */
@@ -145,6 +146,7 @@ export function signsOfType(type: string): Sign[] {
   if (!def) return []
   const signs = new Set<Sign>()
   if (def.sideEffects || def.permissions.includes('files.write')) signs.add('asks')
+  if (type === 'approval') signs.add('review')
   if (def.dataMayLeaveDevice) signs.add('network')
   else if (promisesLocal(type)) signs.add('local')
   return sorted(signs)
@@ -181,4 +183,27 @@ export function signsOf(
     return sorted(signs)
   }
   return signsOfType(type)
+}
+
+/**
+ * I segni di un progetto intero, compresi i progetti inclusi: per "Che cosa può fare".
+ * Rete e computer dall'unione dei segni dei moduli; "chiede il permesso" solo se ogni azione chiede prima;
+ * nel dubbio, il segno più prudente.
+ */
+export function projectSigns(
+  project: Project,
+  ctx: { localProfile: (id: string) => boolean; freeServer: (server: string, inner: boolean) => boolean },
+): Sign[] {
+  const signs = new Set<Sign>(project.modules.flatMap((m) => signsOf(m, ctx)))
+  signs.delete('asks')
+  if (signs.has('network')) signs.delete('local')
+  const powers = powersOf(project)
+  const acts = powers.flatMap((p) => {
+    if (p.kind === 'write' || p.kind === 'move' || p.kind === 'draft') return [p.asks]
+    if (p.kind === 'server') return ctx.freeServer(p.server, p.inner) ? [false] : []
+    return []
+  })
+  if (acts.length > 0 && acts.every(Boolean)) signs.add('asks')
+  if (powers.some((p) => p.kind === 'review')) signs.add('review')
+  return sorted(signs)
 }
