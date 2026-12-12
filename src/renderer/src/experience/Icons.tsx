@@ -1,6 +1,7 @@
 // Icone disegnate a mano, tutte con lo stesso tratto. Sono sempre accanto a un testo
 // e restano nascoste agli screen reader.
 import type { ReactNode } from 'react'
+import type { Family } from '../../../shared/families'
 
 const Icon = ({ children }: { children: ReactNode }) => (
   <svg className="icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
@@ -55,4 +56,29 @@ export const IconSettings = () => (
     <circle cx="11" cy="5.5" r="2" />
     <circle cx="8" cy="14.5" r="2" />
   </Icon>
+)
+
+/** I disegni delle sei famiglie di moduli, sullo stesso reticolo di 20 delle altre icone. */
+export const FAMILY_PATHS: Record<Family, string[]> = {
+  // Parte: una freccia che entra.
+  starts: ['M3 10h9', 'M8.5 6l4 4-4 4', 'M16 3.5v13'],
+  // Pensa: una scintilla.
+  thinks: ['M10 2.5v2.5M10 15v2.5M2.5 10H5M15 10h2.5', 'M10 7l1 2 2 1-2 1-1 2-1-2-2-1 2-1Z'],
+  // Decide la strada: un bivio.
+  paths: ['M3 10h4.5', 'M7.5 10c2.5 0 3.5-4.5 7.5-4.5', 'M7.5 10c2.5 0 3.5 4.5 7.5 4.5', 'M13.5 3.8l1.7 1.7-1.7 1.7M13.5 12.8l1.7 1.7-1.7 1.7'],
+  // Agisce: un documento con una freccia.
+  acts: ['M11.5 2.5H6a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 6 17.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5Z', 'M11.5 2.5v4h4', 'M7.5 12h5M10.5 9.5 13 12l-2.5 2.5'],
+  // Risponde: una bandiera.
+  answers: ['M5 17.5V3', 'M5 3.5h9l-1.8 3.5 1.8 3.5H5'],
+  // Componi e riusa: due blocchi uniti.
+  compose: ['M3 3h6.5v6.5H3Z', 'M10.5 10.5H17V17h-6.5Z', 'M9.5 6.25h2.25a2 2 0 0 1 2 2v2.25'],
+}
+
+/** L'icona della famiglia di un modulo: sempre accanto al nome, nascosta agli screen reader. */
+export const FamilyIcon = ({ family }: { family: Family }) => (
+  <svg className={`fam-icon fam-${family}`} viewBox="0 0 20 20" aria-hidden="true" focusable="false" data-family={family}>
+    {FAMILY_PATHS[family].map((d) => (
+      <path key={d} d={d} />
+    ))}
+  </svg>
 )

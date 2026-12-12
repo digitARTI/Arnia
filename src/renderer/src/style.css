@@ -38,6 +38,14 @@
   --ok-soft: #e1efdf;
   --scrim: rgb(16 22 34 / 16%);
 
+  /* Le famiglie dei moduli: un segno e il suo fondo, solo per le icone dei moduli. */
+  --fam-starts: #1f4f86;  --fam-starts-soft: #dfeaf7;
+  --fam-thinks: #5b2f96;  --fam-thinks-soft: #ece3f8;
+  --fam-paths: #8a3f0c;   --fam-paths-soft: #fbe6d6;
+  --fam-acts: #2d6638;    --fam-acts-soft: #e0efe2;
+  --fam-answers: #855000; --fam-answers-soft: #f8e4b4;
+  --fam-compose: #3e4757; --fam-compose-soft: #e6e8ec;
+
   --gap: 0.5rem;
   --r-xs: 4px;
   --r-sm: 6px;
@@ -74,6 +82,13 @@
     --ok-soft: #1d3020;
     --scrim: rgb(0 0 0 / 45%);
     --shadow: 0 12px 32px rgb(0 0 0 / 55%);
+
+    --fam-starts: #8ab8f0;  --fam-starts-soft: #1b2c44;
+    --fam-thinks: #c3a3f2;  --fam-thinks-soft: #2c2142;
+    --fam-paths: #f2a476;   --fam-paths-soft: #3b2516;
+    --fam-acts: #7fd18b;    --fam-acts-soft: #1d3020;
+    --fam-answers: #f7c457; --fam-answers-soft: #3d2c0c;
+    --fam-compose: #c9d0db; --fam-compose-soft: #2f333c;
   }
 }
 :root[data-theme='light'] { color-scheme: light; }
@@ -100,6 +115,12 @@
   --ok-soft: #1d3020;
   --scrim: rgb(0 0 0 / 45%);
   --shadow: 0 12px 32px rgb(0 0 0 / 55%);
+  --fam-starts: #8ab8f0;  --fam-starts-soft: #1b2c44;
+  --fam-thinks: #c3a3f2;  --fam-thinks-soft: #2c2142;
+  --fam-paths: #f2a476;   --fam-paths-soft: #3b2516;
+  --fam-acts: #7fd18b;    --fam-acts-soft: #1d3020;
+  --fam-answers: #f7c457; --fam-answers-soft: #3d2c0c;
+  --fam-compose: #c9d0db; --fam-compose-soft: #2f333c;
 }
 
 /* ---------- Base ---------- */
@@ -164,6 +185,17 @@ main { display: flex; flex-direction: column; gap: var(--gap); padding: var(--ga
 .bar-primary .bar-keys { color: var(--on-accent); }
 .icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .icon .icon-fill { fill: currentColor; stroke: none; }
+/* L'icona di una famiglia di moduli: il segno nel colore della famiglia, su un fondo tenue. */
+.fam-icon { flex: none; width: 1.5rem; height: 1.5rem; padding: 0.25rem; border-radius: var(--r-xs); fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; stroke: var(--fam); background: var(--fam-soft); }
+.fam-starts { --fam: var(--fam-starts); --fam-soft: var(--fam-starts-soft); }
+.fam-thinks { --fam: var(--fam-thinks); --fam-soft: var(--fam-thinks-soft); }
+.fam-paths { --fam: var(--fam-paths); --fam-soft: var(--fam-paths-soft); }
+.fam-acts { --fam: var(--fam-acts); --fam-soft: var(--fam-acts-soft); }
+.fam-answers { --fam: var(--fam-answers); --fam-soft: var(--fam-answers-soft); }
+.fam-compose { --fam: var(--fam-compose); --fam-soft: var(--fam-compose-soft); }
+@media (forced-colors: active) {
+  .fam-icon { stroke: CanvasText; background: Canvas; border: 1px solid CanvasText; }
+}
 
 /* ---------- La barra di stato ---------- */
 .status-bar { background: var(--surface); border-radius: var(--r-lg); padding: 0.1875rem 0.3125rem; }
