@@ -1217,7 +1217,6 @@ export function App(props: {
                 activeKey={active?.key ?? ''}
                 onActivate={setActiveKey}
                 describe={describe}
-                typeOf={(node) => project.modules.find((m) => m.id === node.moduleId)?.type}
                 onEnter={() => {
                   // Invio porta al primo campo del modulo; se non ne ha, alla zona Proprietà.
                   const zone = zoneRefs.current.properties

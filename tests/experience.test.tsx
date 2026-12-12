@@ -6,6 +6,9 @@ import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
 import { DEFAULT_SETTINGS, type Settings } from '../src/shared/settings'
+import { loadProject } from '../src/shared/project'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const status = () => {
   const urgent = document.querySelector('[data-channel="urgent"]')?.textContent?.trim()
@@ -69,6 +72,25 @@ describe('esperienza visiva', () => {
     // Le celle non sono mai l'unico modo: la Struttura ha gli stessi moduli.
     expect(figure.querySelectorAll('[data-module]').length).toBe(screen.getAllByRole('treeitem').length - 1)
     await noViolations()
+  })
+
+  it('nessun colore di polline: il tipo lo dicono icona e nome', () => {
+    render(<App lang="it" />)
+    expect(document.querySelector('[data-pollen]')).toBeNull()
+  })
+
+  it('una cella con un problema ha il segno ! oltre al colore', () => {
+    const loaded = loadProject(JSON.parse(readFileSync(resolve(__dirname, '../examples/agente-documenti.arnia.json'), 'utf8')))
+    if (!loaded.ok) throw new Error('esempio illeggibile')
+    render(<App lang="it" initial={loaded.project} />)
+    const cells = [...diagram().querySelectorAll('figure.telaino [data-module]')]
+    const troubled = cells.filter((c) => c.classList.contains('has-problem'))
+    expect(troubled.length).toBeGreaterThan(0)
+    for (const cell of cells) {
+      const mark = cell.querySelector('.cell-mark')
+      if (cell.classList.contains('has-problem')) expect(mark?.textContent).toBe('!')
+      else expect(mark).toBeNull()
+    }
   })
 
   it('senza movimento se il sistema chiede di ridurlo', () => {

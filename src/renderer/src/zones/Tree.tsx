@@ -6,7 +6,6 @@ import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import type { Translate } from '../i18n'
 import type { ProfileInfo } from '../services'
-import { pollenOf } from '../experience/pollen'
 import { usesModel } from '../util'
 
 export interface FlatNode {
@@ -22,7 +21,6 @@ export function flatten(nodes: OutlineNode[], parentKey: string | null = null): 
   })
 }
 
-const pollenOfType = (type: string | undefined) => (type ? pollenOf(type) : undefined)
 
 export function Tree(props: {
   label: string
@@ -31,8 +29,6 @@ export function Tree(props: {
   activeKey: string
   onActivate: (key: string) => void
   describe: (node: OutlineNode) => string
-  /** Il tipo del modulo, per il piccolo esagono colorato accanto al nome. */
-  typeOf?: (node: OutlineNode) => string | undefined
   /** Invio su un modulo: di solito porta alle sue proprietà. */
   onEnter?: (key: string) => void
 }) {
@@ -125,7 +121,7 @@ export function Tree(props: {
             go(key)
           }}
         >
-          <span className="tree-label" data-pollen={node.reference ? undefined : pollenOfType(props.typeOf?.(node))}>
+          <span className="tree-label">
             {text}
           </span>
           {node.children.length > 0 && !closed.has(key) && <div role="group">{render(node.children, key, level + 1)}</div>}

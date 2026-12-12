@@ -1,7 +1,6 @@
 // La Biblioteca: i moduli da aggiungere, con una ricerca e un elenco da tastiera.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { builtinModules, type Lang, type ModuleDefinition } from '../../../shared/modules'
-import { pollenOf } from '../experience/pollen'
 import type { Translate } from '../i18n'
 
 export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (def: ModuleDefinition) => void }) {
@@ -95,7 +94,6 @@ export function Library({ lang, t, onAdd }: { lang: Lang; t: Translate; onAdd: (
           <div
             key={def.type}
             role="option"
-            data-pollen={pollenOf(def.type)}
             aria-selected={i === current}
             aria-label={`${def.label[lang]}. ${def.description[lang]}`}
             tabIndex={i === current ? 0 : -1}

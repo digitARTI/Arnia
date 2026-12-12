@@ -1,4 +1,4 @@
-// Il marchio di Arnia. L'esagono accanto ai moduli lo disegna il foglio di stile (data-pollen).
+// Il marchio di Arnia.
 
 /** Il marchio di Arnia: una cella del favo con un'ape che ci entra. */
 export function Mark() {

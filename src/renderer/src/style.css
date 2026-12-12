@@ -310,13 +310,15 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
 .telaino figcaption { flex: none; }
 .diagram-node rect { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
 .diagram-node.is-selected rect { fill: var(--accent-soft); stroke: var(--accent-text); stroke-width: 3; }
-.diagram-node.has-problem rect { stroke: var(--danger); stroke-dasharray: 6 4; stroke-width: 3; }
+.diagram-node.has-problem rect { stroke: var(--danger); stroke-dasharray: 6 4; stroke-width: 2.5; }
 .diagram-node text { fill: var(--text); font-size: 14px; font-family: var(--font-ui); }
 .diagram-node .diagram-type { fill: var(--text-2); font-size: 12px; }
-.diagram-edge { fill: none; stroke: var(--text); stroke-width: 1.5; }
-.diagram-arrow { fill: var(--text); }
+.diagram-edge { fill: none; stroke: var(--text-2); stroke-width: 1.5; }
+.diagram-arrow { fill: var(--text-2); }
 
 /* ---------- Il telaino (esperienza visiva) ---------- */
+/* Un telaino neutro: cornice e cera in grigi caldi tenui, celle chiare. Il miele compare solo dove
+   qualcosa è scelto o lavora; ogni stato ha anche un segno che non è il colore. */
 .telaino { margin: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .telaino-stage {
   --px: 0; --py: 0;
@@ -324,64 +326,64 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
      (nel telaino non c'è nulla che prenda il fuoco). Il telaino si adatta all'altezza che resta. */
   position: relative; flex: 1 1 0; min-height: 8rem;
   container-type: size;
-  display: grid; place-items: center; padding: 0.75rem 1rem 3.5rem;
-  border-radius: var(--r-sm);
-  background:
-    radial-gradient(120% 90% at 50% 38%, var(--surface-2) 0, transparent 60%),
-    linear-gradient(180deg, var(--surface-2), var(--surface));
+  display: grid; place-items: center; padding: 0.75rem 1rem 3rem;
+  border-radius: var(--r);
+  background: var(--surface-2);
   perspective: 1300px; overflow: hidden;
 }
 .telaino-frame {
   /* Il telaino entra sempre tutto nella scena: largo quanto può, ma mai più alto di lei. */
   position: relative; width: min(100%, 52rem, calc(100cqh * var(--ratio, 1.6)));
-  border: 0.875rem solid var(--line); border-radius: 0.375rem;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 2px var(--line-strong), 0 2px 0 var(--line-strong), 18px 26px 40px -18px rgb(60 35 5 / 45%);
-  transform: rotateX(calc(10deg - var(--py) * 4deg)) rotateY(calc(-8deg + var(--px) * 6deg));
+  border: 0.5rem solid var(--line); border-radius: var(--r);
+  background: var(--grout);
+  box-shadow: 0 10px 30px -14px rgb(20 24 34 / 30%);
+  transform: rotateX(calc(6deg - var(--py) * 4deg)) rotateY(calc(-5deg + var(--px) * 6deg));
   transform-style: preserve-3d;
 }
 .telaino-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .telaino-wax { transform: translateZ(-1px); }
-.telaino-wax path { fill: none; stroke: var(--line); stroke-width: 2; }
+.telaino-wax path { fill: none; stroke: var(--line); stroke-width: 1.5; }
 .telaino-cells { transform: translateZ(22px); }
 .telaino-air { transform: translateZ(48px); pointer-events: none; }
-.telaino-trail .diagram-edge { stroke: var(--text-2); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; }
-.telaino-trail.is-walked .diagram-edge { stroke: var(--accent-text); stroke-dasharray: none; stroke-width: 4; }
+.telaino-trail .diagram-edge { stroke: var(--line-strong); stroke-width: 2.5; stroke-dasharray: 2 8; stroke-linecap: round; }
+.telaino-trail.is-walked .diagram-edge { stroke: var(--accent-text); stroke-dasharray: none; stroke-width: 3.5; }
 .telaino-chevron { fill: none; stroke: var(--line-strong); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .telaino-trail.is-walked .telaino-chevron { stroke: var(--accent-text); }
 .telaino-cell { cursor: pointer; }
-.telaino-cell .cell-rim { fill: var(--surface-2); stroke: var(--line-strong); stroke-opacity: 0.5; stroke-width: 1.5; }
+.telaino-cell .cell-rim { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
 .telaino-cell .cell-fill { fill: var(--surface); }
-.telaino-cell .cell-cap { fill: #f6e7b9; opacity: 0; }
+.telaino-cell .cell-cap { fill: var(--accent-soft); opacity: 0; }
 .telaino-cell text { fill: var(--text); font-family: var(--font-ui); pointer-events: none; }
-.telaino-cell .cell-name { font-size: 17px; font-weight: 800; }
-.telaino-cell .cell-type { font-size: 14px; }
-.telaino-cell.is-selected .cell-rim { fill: var(--accent-text); stroke: var(--text); stroke-opacity: 1; stroke-width: 3; }
-.telaino-cell.has-problem .cell-rim { fill: var(--danger-soft); stroke: var(--danger); stroke-opacity: 1; stroke-width: 3; stroke-dasharray: 7 5; }
-/* Le celle non si spostano mai: cambia solo come sono riempite. */
-.telaino-cell.run-running .cell-fill { fill: var(--accent); filter: drop-shadow(0 0 10px var(--accent-soft)); }
+.telaino-cell .cell-name { font-size: 17px; font-weight: 700; }
+.telaino-cell .cell-type { font-size: 14px; fill: var(--text-2); }
+/* Scelta: un contorno spesso di miele. */
+.telaino-cell.is-selected .cell-rim { stroke: var(--accent); stroke-width: 6; }
+/* Con un problema: bordo rosso tratteggiato e il segno "!" nell'angolo. */
+.telaino-cell.has-problem .cell-rim { stroke: var(--danger); stroke-width: 3; stroke-dasharray: 7 5; }
+.telaino-cell.is-selected.has-problem .cell-rim { stroke: var(--accent); stroke-dasharray: none; stroke-width: 6; }
+.telaino-cell .cell-mark { fill: var(--danger); font-size: 22px; font-weight: 800; }
+/* Le celle non si spostano mai: cambia solo come sono riempite. Quella che lavora è piena di miele. */
+.telaino-cell.run-running .cell-fill { fill: var(--accent); }
 .telaino-cell.run-running text { fill: var(--on-accent); }
-.telaino-cell.run-done .cell-cap { opacity: 0.88; }
-.telaino-cell.run-done text { fill: #3a2a10; }
-.telaino-cell.run-failed .cell-rim { fill: var(--danger); stroke: var(--danger); stroke-opacity: 1; }
-/* Saltata: cella spenta ma leggibile. Il riempimento resta pieno (un polline trasparente sulla cera
-   scendeva sotto 4.5:1 con il testo); il tipo resta scritto, il bordo tratteggiato dice "saltata". */
+.telaino-cell.run-done .cell-cap { opacity: 1; }
+.telaino-cell.run-done text { fill: var(--text); }
+.telaino-cell.run-failed .cell-rim { fill: var(--danger-soft); stroke: var(--danger); stroke-width: 4; }
+/* Saltata: cella spenta ma leggibile, bordo tratteggiato. */
 .telaino-cell.run-skipped .cell-fill { fill: var(--surface-2); }
 .telaino-cell.run-skipped text { fill: var(--text-2); }
-.telaino-cell.run-skipped .cell-rim { opacity: 0.45; stroke-dasharray: 6 5; stroke-opacity: 1; }
+.telaino-cell.run-skipped .cell-rim { stroke-dasharray: 6 5; }
 /* La cella che lavora non si riconosce solo dal miele: ha anche un bordo scuro e spesso. */
-.telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: var(--text); stroke-opacity: 1; stroke-width: 5; }
+.telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: var(--text); stroke-width: 5; }
 .telaino-knot { fill: var(--surface); stroke: var(--line-strong); stroke-width: 2; }
-.telaino-way .telaino-chevron { fill: var(--text); stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; }
+.telaino-way .telaino-chevron { fill: var(--text-2); stroke: var(--text-2); stroke-width: 1.5; stroke-linejoin: round; }
 .telaino-way.is-walked .telaino-knot { fill: var(--accent-soft); stroke: var(--accent-text); }
 .bee-body { fill: #23190f; }
 .bee-stripe { stroke: #f2a81d; stroke-width: 2.4; fill: none; }
 .bee-wing { fill: #ffffff; fill-opacity: 0.85; stroke: #23190f; stroke-opacity: 0.25; }
 .telaino-narration {
-  position: absolute; inset-inline: 1rem; bottom: 0.5rem; margin: 0;
-  padding: 0.4375rem 0.75rem; border-radius: var(--r-sm);
-  background: rgb(35 25 15 / 86%); color: #f8eed4; font-weight: 600;
-  border: 1px solid var(--line-strong);
+  position: absolute; inset-inline: 0.75rem; bottom: 0.5rem; margin: 0;
+  padding: 0.375rem 0.75rem; border-radius: var(--r-sm);
+  background: var(--text); color: var(--surface); font-weight: 600;
 }
 
 /* ---------- Finestre ---------- */
@@ -430,16 +432,14 @@ textarea.review { width: 100%; font: inherit; }
   :root[data-ui='visual'] .telaino-frame { transition: transform 600ms var(--ease); }
   :root[data-ui='visual'] .telaino-cell .cell-fill { transition: fill 240ms var(--ease); }
   :root[data-ui='visual'] .telaino-cell .cell-cap { transition: opacity 320ms var(--ease); }
-  :root[data-ui='visual'] .telaino-cell.run-running .cell-fill { animation: glow 1.4s ease-in-out 2 alternate; }
   :root[data-ui='visual'] .telaino-trail .diagram-edge { transition: stroke 300ms var(--ease); }
   :root[data-ui='visual'] .backdrop { animation: fade 180ms var(--ease) both; }
   :root[data-ui='visual'] [role='dialog'] { animation: rise 220ms var(--ease) both; }
   :root[data-ui='visual'] .bee-wing { animation: buzz 90ms linear 14 alternate; transform-origin: center; transform-box: fill-box; }
 }
-@keyframes pulse { 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }
+@keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
 @keyframes step-in { from { opacity: 0; translate: -10px 0; } }
 @keyframes stamp { from { opacity: 0; scale: 1.6; } }
-@keyframes glow { to { filter: drop-shadow(0 0 18px var(--accent-soft)) brightness(1.06); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 10px; scale: 0.985; } }
 @keyframes buzz { to { scale: 1 0.6; } }
@@ -475,7 +475,7 @@ textarea.review { width: 100%; font: inherit; }
   .telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: CanvasText; stroke-width: 5; }
   .telaino-knot, .telaino-way.is-walked .telaino-knot { fill: Canvas; stroke: CanvasText; }
   .telaino-way .telaino-chevron { fill: CanvasText; stroke: CanvasText; }
-  .telaino-cell.run-done text, .telaino-cell.run-skipped text, .telaino-cell.run-failed text { fill: CanvasText; }
+  .telaino-cell.run-done text, .telaino-cell.run-skipped text, .telaino-cell.run-failed text, .telaino-cell .cell-mark { fill: CanvasText; }
   .diagram-node text, .diagram-node .diagram-type, .diagram-arrow, .telaino-cell text { fill: CanvasText; }
   .telaino-cell.run-running text { fill: HighlightText; }
   .diagram-edge, .telaino-chevron { stroke: CanvasText; }

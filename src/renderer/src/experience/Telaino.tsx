@@ -9,7 +9,6 @@ import type { Project } from '../../../shared/project'
 import { layout } from '../../../shared/layout'
 import { builtinModules, type Lang } from '../../../shared/modules'
 import type { Translate } from '../i18n'
-import { pollenOf } from './pollen'
 import type { RunView } from './runView'
 
 /** Raggio della cella e spazio di cera tra una cella e l'altra. */
@@ -185,7 +184,6 @@ export function Telaino(props: {
                   key={c.id}
                   className={classes.filter(Boolean).join(' ')}
                   data-module={c.id}
-                  data-pollen={pollenOf(module.type)}
                   onClick={() => props.onSelect(c.id)}
                 >
                   <path className="cell-rim" d={hexPath(c.cx, c.cy, R)} />
@@ -197,6 +195,11 @@ export function Telaino(props: {
                   <text className="cell-type" x={c.cx} y={c.cy + 18} textAnchor="middle">
                     {clip(type, 18)}
                   </text>
+                  {props.troubled.has(c.id) && (
+                    <text className="cell-mark" x={c.cx - R * 0.5} y={c.cy - R * 0.42} textAnchor="middle">
+                      !
+                    </text>
+                  )}
                 </g>
               )
             })}
