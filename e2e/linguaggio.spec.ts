@@ -124,6 +124,30 @@ test('[RF 4] con i colori forzati le icone delle famiglie si vedono', async () =
   await page.screenshot({ path: join(SCHERMATE, 'linguaggio-colori-forzati.png') })
 })
 
+test('[RF 4] con i colori forzati, dopo un’esecuzione le icone delle celle finite si vedono', async () => {
+  const { page } = arnia
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' })
+  await esegui(page, 'Di che colore è il cielo sereno di giorno?')
+  await expect(annuncio(page)).toContainText('Esecuzione terminata')
+  await finiteLeAnimazioni(page)
+  // Con i colori forzati l'icona usa il colore del testo di sistema, qualunque tema scelga chi la guarda:
+  // un colore dell'app (per esempio il quasi-nero sopra il miele) sparirebbe su un contrasto scuro.
+  const testo = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'CanvasText'
+    document.body.append(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  })
+  const tratti = await page.locator('.telaino-cell.run-done .cell-icon').evaluateAll((icone) => icone.map((i) => getComputedStyle(i).stroke))
+  expect(tratti.length).toBeGreaterThan(3)
+  for (const tratto of tratti) expect(tratto).toBe(testo)
+  mkdirSync(SCHERMATE, { recursive: true })
+  await page.screenshot({ path: join(SCHERMATE, 'linguaggio-colori-forzati-dopo.png') })
+})
+
 test('[RF 3] al 200% un nome di 60 caratteri non fa scorrere di lato', async () => {
   const { page } = arnia
   expect(LUNGO.length).toBeGreaterThanOrEqual(60)

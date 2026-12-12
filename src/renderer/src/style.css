@@ -288,7 +288,7 @@ section[data-current] { box-shadow: inset 0 0 0 2px var(--accent-text); }
 [role='option']:hover, .tree-label:hover { background: var(--hover); }
 /* Il miele vuol dire azione e lavoro fatto: la riga scelta ha solo un filetto di miele, non il fondo. */
 [aria-selected='true'] > .tree-label, [role='option'][aria-selected='true'] {
-  background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent-text);
 }
 
 /* ---------- Campi e pulsanti ---------- */
@@ -529,7 +529,9 @@ textarea.review { width: 100%; font: inherit; }
   .telaino-cell.run-skipped .cell-fill, .telaino-cell.run-skipped .cell-rim { opacity: 1; }
   .telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: CanvasText; stroke-width: 5; }
   .telaino-knot, .telaino-way.is-walked .telaino-knot { fill: Canvas; stroke: CanvasText; }
-  .telaino-cell .cell-icon { stroke: CanvasText; }
+  .telaino-cell .cell-icon,
+  .telaino-cell.run-done .cell-icon { stroke: CanvasText; }
+  .telaino-cell.run-running .cell-icon { stroke: HighlightText; }
   .telaino-way .telaino-chevron { fill: CanvasText; stroke: CanvasText; }
   .telaino-cell.run-done text, .telaino-cell.run-skipped text, .telaino-cell.run-failed text, .telaino-cell .cell-mark { fill: CanvasText; }
   .diagram-node text, .diagram-node .diagram-type, .diagram-arrow, .telaino-cell text { fill: CanvasText; }
@@ -812,6 +814,7 @@ input.short, select.short { max-width: 7rem; }
 .card-name { font-size: 0.9375rem; font-weight: 650; color: var(--text); overflow-wrap: anywhere; }
 .card-kind { font-size: 0.75rem; color: var(--text-3); }
 .card-rfc { display: grid; grid-template-columns: max-content 1fr; gap: 0.1875rem 0.75rem; margin: 0; font-size: 0.8125rem; }
+.card-detail { display: block; color: var(--text-2); font-weight: 600; }
 .card-rfc dt { color: var(--text-3); }
 .card-rfc dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .card-signs { display: flex; flex-wrap: wrap; gap: 0.375rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
@@ -831,7 +834,7 @@ input.short, select.short { max-width: 7rem; }
 .option-name { font-weight: 600; color: var(--text); }
 .option-short { font-size: 0.75rem; color: var(--text-3); }
 /* La riga scelta: una striscia di miele a sinistra, il fondo resta tenue. */
-.chooser-option[aria-selected='true'] { background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent); }
+.chooser-option[aria-selected='true'] { background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent-text); }
 .chooser > .module-card { margin-top: 0.25rem; }
 [role='dialog'] .chooser-list { max-height: 45vh; overflow: auto; }
 @media (forced-colors: active) {
@@ -849,7 +852,7 @@ input.short, select.short { max-width: 7rem; }
 .tree-path { flex: none; font-size: 0.6875rem; font-weight: 650; color: var(--fam-paths); background: var(--fam-paths-soft); border-radius: 999px; padding: 0.0625rem 0.4375rem; }
 .tree-label[data-reference] .tree-name { font-weight: 400; font-style: italic; color: var(--text-3); }
 /* La riga scelta: un filetto di miele a sinistra, non un riempimento. Il fuoco ha il contorno miele scuro. */
-[aria-selected='true'] > .tree-label { background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent); }
+[aria-selected='true'] > .tree-label { background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent-text); }
 @media (forced-colors: active) {
   [aria-selected='true'] > .tree-label { box-shadow: none; border-color: Highlight; }
   .tree-path { border: 1px solid CanvasText; }

@@ -41,6 +41,16 @@ describe('i segni del modulo configurato, per le Proprietà', () => {
     expect(signsOf({ type: 'agent', config: { profile: 'ollama', writeFiles: true } }, { localProfile: local })).toContain('asks')
     expect(signsOf({ type: 'agent', config: { profile: 'ollama', web: true } }, { localProfile: local })).toContain('network')
   })
+  it('un servizio di riserva in rete toglie "Resta sul computer"', () => {
+    const signs = signsOf({ type: 'model', config: { profile: 'ollama', backupProfile: 'openai', backupModel: 'gpt' } }, { localProfile: local })
+    expect(signs).toEqual(['network'])
+    // Una riserva sul computer non cambia niente.
+    expect(signsOf({ type: 'agent', config: { profile: 'ollama', backupProfile: 'ollama', backupModel: 'altro' } }, { localProfile: local })).toEqual(['local'])
+  })
+  it('un Agente che scrive senza chiedere non promette di chiedere', () => {
+    expect(signsOf({ type: 'agent', config: { profile: 'ollama', writeFiles: true, confirmWrites: 'always' } }, { localProfile: local })).not.toContain('asks')
+    expect(signsOf({ type: 'agent', config: { profile: 'ollama', writeFiles: true, confirmWrites: 'ask' } }, { localProfile: local })).toContain('asks')
+  })
   it('un Sotto-agente mostra i segni del progetto incluso', () => {
     const inner = addModule(emptyProject('Dentro'), builtinModules.get('saveFile')!, 'Salva').project
     const signs = signsOf({ type: 'subagent', config: { project: inner } }, { localProfile: local })

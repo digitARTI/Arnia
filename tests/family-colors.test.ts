@@ -41,3 +41,16 @@ describe('i colori delle famiglie', () => {
     expect(pick(themes['sera scelta'])).toEqual(pick(themes.sera))
   })
 })
+
+describe('il filetto della riga scelta', () => {
+  // WCAG 1.4.11: la riga scelta si riconosce anche senza fuoco, quindi il filetto regge 3:1 sul suo fondo.
+  const rules = [...css.matchAll(/\[aria-selected='true'\][^{]*\{[^}]*inset 3px 0 0 var\((--[\w-]+)\)/g)].map((m) => m[1])
+  it('c’è in elenchi e albero', () => {
+    expect(rules.length).toBeGreaterThanOrEqual(3)
+  })
+  for (const [name, tokens] of Object.entries(themes)) {
+    it(`di ${name}: il filetto regge 3:1 sul fondo della riga`, () => {
+      for (const token of rules) expect(contrast(tokens[token] ?? themes.giorno[token], tokens['--surface-2'] ?? themes.giorno['--surface-2']), token).toBeGreaterThanOrEqual(3)
+    })
+  }
+})

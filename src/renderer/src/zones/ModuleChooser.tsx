@@ -25,6 +25,8 @@ export function ModuleChooser(props: {
   const [index, setIndex] = useState(0)
   const items = useRef<(HTMLDivElement | null)[]>([])
   const hintId = useId()
+  // La scheda del modulo scelto descrive la sua opzione: lo screen reader la legge dopo il nome.
+  const cardId = `${hintId}-card`
   const searchId = useId()
   const wanted = query.trim().toLowerCase()
   const short = (d: ModuleDefinition) => cardOf(d.type).short[lang]
@@ -128,6 +130,7 @@ export function ModuleChooser(props: {
                   className="chooser-option"
                   aria-selected={i === current}
                   aria-label={`${def.label[lang]}. ${short(def)}`}
+                  aria-describedby={i === current && chosen?.type === def.type ? cardId : undefined}
                   tabIndex={i === current ? 0 : -1}
                   ref={(el) => {
                     items.current[i] = el
@@ -148,7 +151,7 @@ export function ModuleChooser(props: {
           </div>
         ))}
       </div>
-      {chosen && <ModuleCard t={t} lang={lang} type={chosen.type} signs={signsOfType(chosen.type)} conditional />}
+      {chosen && <ModuleCard t={t} lang={lang} type={chosen.type} signs={signsOfType(chosen.type)} conditional spokenId={cardId} />}
     </div>
   )
 }

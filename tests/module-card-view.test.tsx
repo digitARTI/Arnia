@@ -22,6 +22,17 @@ describe('la scheda del modulo, a vista', () => {
     rerender(<ModuleCard t={t} lang="it" type="saveFile" signs={['asks']} conditional={false} />)
     expect(screen.getAllByText('Chiede il permesso').length).toBeGreaterThan(0)
   })
+  it('l’avvertenza importante resta nella riga Fa, a vista e a voce', () => {
+    render(<ModuleCard t={t} lang="it" type="saveFile" signs={[]} conditional={false} />)
+    expect(screen.getByText('Se il file c’è già, lo sostituisce.', { selector: '.card-detail' })).toBeTruthy()
+    expect(document.querySelector('.module-card .visually-hidden')?.textContent).toContain(
+      'Fa: lo scrive in un file della cartella scelta. Se il file c’è già, lo sostituisce. Consegna',
+    )
+  })
+  it('anche per la bozza di email: funziona solo nelle automazioni su nuova email', () => {
+    render(<ModuleCard t={t} lang="it" type="emailDraft" signs={[]} conditional />)
+    expect(document.querySelector('.card-detail')?.textContent).toBe('Funziona nelle automazioni su nuova email.')
+  })
   it('con il nome dato nel progetto, il tipo e la famiglia vanno sotto', () => {
     render(<ModuleCard t={t} lang="it" type="saveFile" name="Salva il riassunto" signs={[]} conditional={false} />)
     expect(screen.getByText('Salva il riassunto', { selector: '.card-name' })).toBeTruthy()

@@ -2,7 +2,7 @@
 // Riceve → fa → consegna, più i segni per ciò che conta (chiede il permesso, usa internet, resta sul computer).
 // I segni si calcolano dai dati dei moduli, mai da una tabella scritta a mano: sono promesse di sicurezza.
 import { familyOf } from './families'
-import { builtinModules, embedded, type Localized } from './modules'
+import { backupOf, builtinModules, embedded, type Localized } from './modules'
 import type { Project } from './project'
 
 export interface Card {
@@ -11,6 +11,8 @@ export interface Card {
   delivers: Localized
   /** La riga breve della Libreria: che cosa fa, in poche parole. */
   short: Localized
+  /** Un'avvertenza che chi sceglie il modulo deve sapere: sta nella riga Fa, sotto. */
+  detail?: Localized
 }
 
 const CARDS: Record<string, Card> = {
@@ -76,6 +78,7 @@ const CARDS: Record<string, Card> = {
     does: { it: 'lo scrive in un file della cartella scelta', en: 'writes it to a file in the chosen folder' },
     delivers: { it: 'dove l’ha salvato', en: 'where it saved it' },
     short: { it: 'scrive il testo in un file', en: 'writes the text to a file' },
+    detail: { it: 'Se il file c’è già, lo sostituisce.', en: 'If the file already exists, it replaces it.' },
   },
   moveFile: {
     receives: { it: 'il file da spostare e la sottocartella', en: 'the file to move and the subfolder' },
@@ -88,6 +91,7 @@ const CARDS: Record<string, Card> = {
     does: { it: 'salva una bozza di risposta, senza inviarla', en: 'saves a draft reply, without sending it' },
     delivers: { it: 'l’esito', en: 'the outcome' },
     short: { it: 'prepara una bozza di email', en: 'prepares an email draft' },
+    detail: { it: 'Funziona nelle automazioni su nuova email.', en: 'Works in automations triggered by a new email.' },
   },
   output: {
     receives: { it: 'un testo', en: 'a text' },
@@ -164,9 +168,16 @@ export function signsOf(
   if (type === 'model' || type === 'agent') {
     const profile = typeof config.profile === 'string' ? config.profile : ''
     const servers = Array.isArray(config.servers) && config.servers.length > 0
-    const remote = profile === '' || !ctx.localProfile(profile) || (type === 'agent' && (config.web === true || servers))
+    // La riserva entra in gioco quando il servizio principale non risponde: conta anche lei.
+    const backup = backupOf(config)
+    const remote =
+      profile === '' ||
+      !ctx.localProfile(profile) ||
+      (backup !== null && !ctx.localProfile(backup.profile)) ||
+      (type === 'agent' && (config.web === true || servers))
     const signs = new Set<Sign>([remote ? 'network' : 'local'])
-    if (type === 'agent' && config.writeFiles === true) signs.add('asks')
+    // "Scrivi senza chiedere" non chiede: il segno non lo promette.
+    if (type === 'agent' && config.writeFiles === true && config.confirmWrites !== 'always') signs.add('asks')
     return sorted(signs)
   }
   return signsOfType(type)

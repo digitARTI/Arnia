@@ -15,6 +15,8 @@ export function ModuleCard(props: {
   signs: Sign[]
   /** Vero nella Libreria: i segni valgono per il tipo e si dicono al condizionale. */
   conditional: boolean
+  /** L'id della frase per lo screen reader, quando un'altra parte la usa come descrizione. */
+  spokenId?: string
 }) {
   const { t, lang, type } = props
   const card = cardOf(type)
@@ -23,11 +25,13 @@ export function ModuleCard(props: {
   const named = !!props.name && props.name !== typeLabel
   const title = named ? props.name! : typeLabel
   const signText = (sign: Sign) => t(sign !== 'local' && props.conditional ? `sign.${sign}.maybe` : `sign.${sign}`)
-  const parts = { title, type: typeLabel, family: family.toLowerCase(), receives: card.receives[lang], does: card.does[lang], delivers: card.delivers[lang] }
+  const parts = { title, type: typeLabel, family: family.toLowerCase(), receives: card.receives[lang], does: card.detail ? `${card.does[lang]}. ${card.detail[lang].replace(/\.$/, '')}` : card.does[lang], delivers: card.delivers[lang] }
   const spoken = [t(named ? 'card.spokenNamed' : 'card.spoken', parts), ...props.signs.map((s) => `${signText(s)}.`)].join(' ')
   return (
     <div className="module-card" data-family={familyOf(type)}>
-      <p className="visually-hidden">{spoken}</p>
+      <p className="visually-hidden" id={props.spokenId}>
+        {spoken}
+      </p>
       <div className="card-rows" aria-hidden="true">
         <div className="card-head">
           <FamilyIcon family={familyOf(type)} />
@@ -40,7 +44,10 @@ export function ModuleCard(props: {
           <dt>{t('card.receives')}</dt>
           <dd>{card.receives[lang]}</dd>
           <dt>{t('card.does')}</dt>
-          <dd>{card.does[lang]}</dd>
+          <dd>
+            {card.does[lang]}
+            {card.detail && <span className="card-detail">{card.detail[lang]}</span>}
+          </dd>
           <dt>{t('card.delivers')}</dt>
           <dd>{card.delivers[lang]}</dd>
         </dl>

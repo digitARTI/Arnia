@@ -64,3 +64,20 @@ describe('i moduli divisi per famiglia', () => {
     expect(hint?.className).toContain('visually-hidden')
   })
 })
+
+describe('per lo screen reader, il modulo scelto porta con sé la scheda', () => {
+  it('l’opzione scelta è descritta dalla scheda, con i segni e l’avvertenza', async () => {
+    const user = userEvent.setup()
+    setup()
+    const option = screen.getByRole('option', { name: /^Salva in un file\./ })
+    await user.click(option)
+    const id = option.getAttribute('aria-describedby')
+    expect(id).toBeTruthy()
+    const text = document.getElementById(id!)?.textContent ?? ''
+    expect(text).toContain('Può chiedere il permesso')
+    expect(text).toContain('lo sostituisce')
+    // Le altre opzioni non hanno la descrizione: non si sente la scheda di un altro modulo.
+    const other = screen.getByRole('option', { name: /^Domanda\./ })
+    expect(other.getAttribute('aria-describedby')).toBeNull()
+  })
+})

@@ -1143,13 +1143,23 @@ export function App(props: {
     document.addEventListener('focusin', remember)
     return () => document.removeEventListener('focusin', remember)
   }, [])
-  // Sistemato l'ultimo problema, la zona Problemi se ne va: se il fuoco era lì, va alle Proprietà.
+  // Sistemato l'ultimo problema, se ne vanno la zona Problemi, i problemi in cima alle Proprietà e il
+  // pulsante della barra di stato. Se il fuoco era su uno di loro, va alle Proprietà e non si perde.
   const hasProblems = problems.length > 0
+  const onProblem = useRef(false)
+  useEffect(() => {
+    const track = (event: FocusEvent) => {
+      onProblem.current = event.target instanceof Element && !!event.target.closest('[data-zone="problems"], .module-problems, .status-problems')
+    }
+    document.addEventListener('focusin', track)
+    return () => document.removeEventListener('focusin', track)
+  }, [])
   useLayoutEffect(() => {
-    if (hasProblems || currentZone !== 'problems') return
+    if (hasProblems || !onProblem.current) return
     if (document.activeElement && document.activeElement !== document.body) return
+    onProblem.current = false
     zoneRefs.current.properties?.focus()
-  }, [hasProblems, currentZone])
+  }, [hasProblems])
   useEffect(() => {
     if (busy || (document.activeElement && document.activeElement !== document.body)) return
     const target = lastFocus.current?.isConnected

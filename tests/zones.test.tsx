@@ -59,6 +59,39 @@ describe('la zona Problemi', () => {
   })
 })
 
+describe('il fuoco non si perde quando spariscono gli altri pulsanti dei problemi', () => {
+  /** Toglie il collegamento della Domanda: nasce un problema sulla Risposta. */
+  const breakLink = async (user: ReturnType<typeof userEvent.setup>) => {
+    act(() => screen.getAllByRole('treeitem')[0].focus())
+    await user.keyboard('{Control>}{Shift>}l{/Shift}{/Control}')
+    await user.keyboard('{Enter}')
+  }
+  it('dal pulsante della barra di stato', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" initial={clean} />)
+    await breakLink(user)
+    act(() => within(footer() as HTMLElement).getByRole('button', { name: /problem/ }).focus())
+    await user.keyboard('{Control>}z{/Control}')
+    expect(within(footer() as HTMLElement).queryByRole('button', { name: /problem/ })).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(zoneOf(document.activeElement)).toBe('Proprietà')
+  })
+  it('dal problema in cima alle Proprietà', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" initial={clean} />)
+    await breakLink(user)
+    // Si va sulla Risposta, che ha il problema, e sul suo pulsante nelle Proprietà.
+    act(() => screen.getByRole('treeitem', { name: /^Risposta\./ }).focus())
+    const button = document.querySelector<HTMLElement>('.module-problems button')
+    expect(button).toBeTruthy()
+    act(() => button!.focus())
+    await user.keyboard('{Control>}z{/Control}')
+    expect(document.querySelector('.module-problems button')).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(zoneOf(document.activeElement)).toBe('Proprietà')
+  })
+})
+
 describe('la barra di stato', () => {
   it('con problemi il conteggio è un pulsante che porta al primo', async () => {
     const user = userEvent.setup()
