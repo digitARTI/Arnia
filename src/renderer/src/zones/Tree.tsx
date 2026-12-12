@@ -1,13 +1,14 @@
 // La Struttura: il flusso del progetto come albero, percorribile con le frecce.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { sendsTo, type OutlineNode, type Problem } from '../../../shared/graph'
-import { familyOf } from '../../../shared/families'
+import { familyOf, familyLabel, type Family } from '../../../shared/families'
 import { ERROR_PORT, type Lang, type ModuleDefinition } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import type { Translate } from '../i18n'
 import type { ProfileInfo } from '../services'
 import { usesModel } from '../util'
+import { FamilyIcon } from '../experience/Icons'
 
 export interface FlatNode {
   key: string
@@ -23,6 +24,50 @@ export function flatten(nodes: OutlineNode[], parentKey: string | null = null): 
 }
 
 
+/** Ciò che una riga della Struttura mostra a vista. Allo screen reader arriva la frase di describeNode. */
+export interface TreeRow {
+  reference: boolean
+  family?: Family
+  name: string
+  /** Il tipo, solo se è diverso dal nome. */
+  type?: string
+  /** Il seguito, in piccolo: "consegna a Modello", "2 strade", "qui finisce". */
+  next: string
+  /** Le strade di un modulo che decide: dove porta ciascuna. */
+  paths: { label: string; toId: string }[]
+  /** "1 problema", "2 problemi", oppure niente. */
+  trouble?: string
+}
+
+/** Le uscite che sono strade: quelle dei moduli che decidono la strada, e Non riesce. */
+const isPath = (def: ModuleDefinition | undefined, portId: string) => familyOf(def?.type ?? '') === 'paths' || portId === ERROR_PORT.id
+
+export function nodeView(
+  node: OutlineNode,
+  ctx: { t: Translate; lang: Lang; project: Project; problems: Problem[]; nameOf: (id: string) => string; defOf: (id: string) => ModuleDefinition | undefined },
+): TreeRow {
+  const { t, lang, project, problems, nameOf, defOf } = ctx
+  const name = nameOf(node.moduleId)
+  if (node.reference) return { reference: true, name: t('structure.reference', { name }), next: '', paths: [] }
+  const def = defOf(node.moduleId)
+  const typeLabel = def?.label[lang]
+  const out = project.connections.filter((c) => c.from.module === node.moduleId)
+  const paths = (def ? [...def.outputs, ERROR_PORT] : [])
+    .filter((port) => isPath(def, port.id))
+    .flatMap((port) => out.filter((c) => c.from.port === port.id).map((c) => ({ label: port.label[lang], toId: c.to.module })))
+  const targets = sendsTo(project, node.moduleId).map(nameOf)
+  const used = new Set(paths.map((path) => path.label)).size
+  const next =
+    targets.length === 0
+      ? t('structure.end')
+      : used > 1
+        ? t('structure.paths', { n: String(used) })
+        : t('structure.sendsTo.short', { list: targets.join(', ') })
+  const count = problems.filter((p) => p.moduleId === node.moduleId).length
+  const trouble = count === 0 ? undefined : count === 1 ? t('structure.problems.one') : t('structure.problems.other', { n: String(count) })
+  return { reference: false, family: def ? familyOf(def.type) : undefined, name, type: typeLabel && typeLabel !== name ? typeLabel : undefined, next, paths, trouble }
+}
+
 export function Tree(props: {
   label: string
   nodes: OutlineNode[]
@@ -30,6 +75,7 @@ export function Tree(props: {
   activeKey: string
   onActivate: (key: string) => void
   describe: (node: OutlineNode) => string
+  view: (node: OutlineNode) => TreeRow
   /** Invio su un modulo: di solito porta alle sue proprietà. */
   onEnter?: (key: string) => void
 }) {
@@ -94,10 +140,13 @@ export function Tree(props: {
     action()
   }
 
-  const render = (nodes: OutlineNode[], parentKey: string | null, level: number): ReactNode =>
+  const render = (nodes: OutlineNode[], parentKey: string | null, level: number, parent?: TreeRow): ReactNode =>
     nodes.map((node, i) => {
       const key = parentKey ? `${parentKey}/${i}` : String(i)
       const text = describe(node)
+      const row = props.view(node)
+      // La strada da cui si arriva qui, se il modulo sopra decide.
+      const path = parent?.paths.find((p) => p.toId === node.moduleId)?.label
       return (
         // I tasti li gestisce l'albero (onKeyDown sotto), come vuole lo schema ARIA dell'albero: il clic è solo per il mouse.
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- vedi sopra
@@ -122,10 +171,17 @@ export function Tree(props: {
             go(key)
           }}
         >
-          <span className="tree-label">
-            {text}
+          <span className="tree-label" aria-hidden="true" data-reference={row.reference || undefined}>
+            {path && <span className="tree-path">{path}</span>}
+            {row.family && <FamilyIcon family={row.family} />}
+            <span className="tree-text">
+              <span className="tree-name">{row.name}</span>
+              {row.type && <span className="tree-type">{row.type}</span>}
+              {row.trouble && <span className="tree-trouble">{row.trouble}</span>}
+              {row.next && <span className="tree-next">{row.next}</span>}
+            </span>
           </span>
-          {node.children.length > 0 && !closed.has(key) && <div role="group">{render(node.children, key, level + 1)}</div>}
+          {node.children.length > 0 && !closed.has(key) && <div role="group">{render(node.children, key, level + 1, row)}</div>}
         </div>
       )
     })
@@ -168,7 +224,7 @@ export function describeNode(
     .filter((path) => path.list.length > 0)
     // Le uscite dei moduli che decidono la strada, e Non riesce, sono strade; le altre sono dati con un nome.
     .map((path) =>
-      t(familyOf(defOf(node.moduleId)?.type ?? '') === 'paths' || path.port.id === ERROR_PORT.id ? 'structure.port' : 'structure.data', {
+      t(isPath(defOf(node.moduleId), path.port.id) ? 'structure.port' : 'structure.data', {
         port: path.port.label[lang],
         list: path.list.join(', '),
       }),
@@ -190,5 +246,7 @@ export function describeNode(
   if (verbosity === 'brief') return [name, trouble].filter(Boolean).join('. ')
   const content =
     verbosity === 'detailed' && module ? (defOf(node.moduleId)?.summarize(module.config, lang) ?? '') : ''
-  return [name, typeLabel === name ? '' : typeLabel, content, flow, remote, trouble].filter(Boolean).join('. ')
+  const def = defOf(node.moduleId)
+  const head = verbosity === 'detailed' && def ? `${name}, ${familyLabel(def.type, lang).toLowerCase()}` : name
+  return [head, typeLabel === name ? '' : typeLabel, content, flow, remote, trouble].filter(Boolean).join('. ')
 }

@@ -46,7 +46,7 @@ import { newProjectId } from '../../shared/project-files'
 import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, stopper, usesModel } from './util'
 import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
-import { describeNode, flatten, Tree } from './zones/Tree'
+import { describeNode, flatten, nodeView, Tree } from './zones/Tree'
 import { Properties } from './zones/Properties'
 import { Problems } from './zones/Problems'
 import { LogZone } from './zones/LogZone'
@@ -1183,6 +1183,7 @@ export function App(props: {
   /** Come la Struttura legge un modulo; dipende da quanto parlano gli annunci. */
   const describe = (node: OutlineNode): string =>
     describeNode(node, { t, lang, project, problems, profiles, verbosity: settings.verbosity, nameOf, defOf })
+  const view = (node: OutlineNode) => nodeView(node, { t, lang, project, problems, nameOf, defOf })
 
   const problemText = (p: Problem): string => {
     const module = p.moduleId ? nameOf(p.moduleId) : ''
@@ -1293,6 +1294,7 @@ export function App(props: {
                 activeKey={active?.key ?? ''}
                 onActivate={setActiveKey}
                 describe={describe}
+                view={view}
                 onEnter={() => {
                   // Invio porta al primo campo del modulo; se non ne ha, alla zona Proprietà.
                   const zone = zoneRefs.current.properties

@@ -138,10 +138,10 @@ describe('dettaglio degli annunci', () => {
     expect(labels()).toContain('Risposta. 1 problema')
   })
 
-  it('dettagliato: ogni modulo dice anche il suo contenuto', () => {
+  it('dettagliato: ogni modulo dice anche la famiglia e il suo contenuto', () => {
     withLevel('detailed')
-    expect(labels()[0]).toBe('Domanda. Che cosa vuoi chiedere?. consegna a: Modello')
-    expect(labels()[1]).toBe('Modello. llama3.2, ollama. consegna a: Risposta')
+    expect(labels()[0]).toBe('Domanda, parte. Che cosa vuoi chiedere?. consegna a: Modello')
+    expect(labels()[1]).toBe('Modello, pensa. llama3.2, ollama. consegna a: Risposta')
   })
 
   it('si cambia dalle Impostazioni e vale subito', async () => {
