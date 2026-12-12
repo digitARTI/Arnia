@@ -437,7 +437,7 @@ const rich = (lang: Lang): Template[] =>
     description: r.description[lang],
     modelModules: r.modelModules,
     ...(r.automation ? { automation: r.automation } : {}),
-    project: { format: 'arnia.project', version: 1, id: r.id, name: r.name[lang], description: r.description[lang], ...r.build(lang), permissions },
+    project: { format: 'arnia.project', version: 1, id: r.id, template: r.id, name: r.name[lang], description: r.description[lang], ...r.build(lang), permissions },
   }))
 
 function simple(lang: Lang): Template[] {
@@ -450,6 +450,7 @@ function simple(lang: Lang): Template[] {
       format: 'arnia.project',
       version: 1,
       id: s.id,
+      template: s.id,
       name: s.name[lang],
       description: s.description[lang],
       modules: [

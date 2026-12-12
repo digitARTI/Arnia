@@ -1,0 +1,54 @@
+// I nomi dei file dei progetti nella cartella di Arnia: ricavati dal nome, sempre validi e unici.
+// L'interfaccia passa al processo principale solo questi nomi, mai percorsi.
+
+export const PROJECT_EXT = '.arnia.json'
+
+/** Il nome del file (senza estensione) da un nome di progetto: minuscole, senza accenti, solo lettere, cifre e trattini. */
+export function slugOf(name: string): string {
+  const slug = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/, '')
+  return slug || 'progetto'
+}
+
+/** Un nome di file libero nella cartella: `nome.arnia.json`, poi `nome-2.arnia.json` e così via. */
+export function uniqueFileName(name: string, existing: readonly string[]): string {
+  const taken = new Set(existing.map((f) => f.toLowerCase()))
+  const base = slugOf(name)
+  for (let n = 1; ; n++) {
+    const file = `${n === 1 ? base : `${base}-${n}`}${PROJECT_EXT}`
+    if (!taken.has(file)) return file
+  }
+}
+
+/** Vero per un nome di file di progetto della cartella: niente separatori, niente "..", niente caratteri di controllo. */
+export function isProjectFile(file: unknown): file is string {
+  return (
+    typeof file === 'string' &&
+    file.length <= 80 &&
+    file.endsWith(PROJECT_EXT) &&
+    file.length > PROJECT_EXT.length &&
+    !/[\\/]/.test(file) &&
+    !file.includes('..') &&
+    // eslint-disable-next-line no-control-regex -- i caratteri di controllo sono proprio ciò che si rifiuta.
+    !/[\u0000-\u001f\u007f]/.test(file)
+  )
+}
+
+/** Un nome mostrato libero: "Nuovo progetto", poi "Nuovo progetto 2" e così via. */
+export function uniqueName(name: string, existing: readonly string[]): string {
+  const taken = new Set(existing)
+  if (!taken.has(name)) return name
+  for (let n = 2; ; n++) if (!taken.has(`${name} ${n}`)) return `${name} ${n}`
+}
+
+/** Un identificativo nuovo per un progetto: i permessi su cartelle e strumenti sono legati a questo. */
+export function newProjectId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12))
+  return `p-${Array.from(bytes, (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`
+}

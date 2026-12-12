@@ -13,7 +13,7 @@ import { stoppedText } from './words'
 
 /** Un progetto nato da un template di automazione (3.15) porta con sé l'innesco e gli Ingressi da proporre. */
 function presetOf(project: Project, lang: Lang) {
-  const preset = templates(lang).find((x) => x.id === project.id)?.automation
+  const preset = templates(lang).find((x) => x.id === project.template)?.automation
   return preset ? { preset } : {}
 }
 

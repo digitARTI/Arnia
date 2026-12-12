@@ -2,6 +2,7 @@
 import assistente from '../../../examples/assistente.arnia.json'
 import { COMMANDS, type CommandId } from '../../shared/commands'
 import { loadProject, type Project } from '../../shared/project'
+import { newProjectId } from '../../shared/project-files'
 import type { Lang } from '../../shared/modules'
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
@@ -12,7 +13,7 @@ export function emptyProject(name: string): Project {
   return {
     format: 'arnia.project',
     version: 1,
-    id: 'nuovo-agente',
+    id: newProjectId(),
     name,
     description: '',
     modules: [],
@@ -24,7 +25,7 @@ export function emptyProject(name: string): Project {
 export function initialProject(): Project {
   const loaded = loadProject(assistente)
   if (!loaded.ok) throw new Error(`Esempio non valido: ${loaded.details.join('; ')}`)
-  return loaded.project
+  return { ...loaded.project, template: 'assistente' }
 }
 
 /** Accorcia un testo lungo, con i puntini alla fine. */

@@ -1,4 +1,5 @@
 // Le impostazioni dell'app, ricordate tra un avvio e l'altro.
+import { isProjectFile } from './project-files'
 export interface Settings {
   /** 'system' segue la lingua del sistema operativo. */
   lang: 'system' | 'it' | 'en'
@@ -33,6 +34,14 @@ export interface Settings {
   notify: NotifyChoices
   /** La porta del webhook locale, solo su 127.0.0.1 (decisione 11.6: 47321). Lo legge il motore. */
   webhookPort: number
+  /** La configurazione guidata è stata completata o saltata. */
+  onboarded: boolean
+  /** La cartella dei progetti; null vuol dire quella predefinita (Documenti/Arnia). */
+  projectsDir: string | null
+  /** Il nome del file dell'ultimo progetto aperto nella cartella. */
+  lastProject: string | null
+  /** I progetti recenti fuori dalla cartella sono già stati copiati dentro. */
+  migrated: boolean
 }
 
 /** La porta predefinita del webhook locale (decisione 11.6). */
@@ -65,6 +74,10 @@ export const DEFAULT_SETTINGS: Settings = {
   historyDays: 30,
   notify: { success: false, error: true, approval: true },
   webhookPort: DEFAULT_WEBHOOK_PORT,
+  onboarded: false,
+  projectsDir: null,
+  lastProject: null,
+  migrated: false,
 }
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
@@ -90,6 +103,12 @@ export function mergeSettings(base: Settings, input: unknown): Settings {
   if ((HISTORY_DAYS as readonly unknown[]).includes(raw.historyDays)) next.historyDays = raw.historyDays as HistoryDays
   // Sotto 1024 le porte sono del sistema: non si scelgono.
   if (Number.isInteger(raw.webhookPort) && (raw.webhookPort as number) >= 1024 && (raw.webhookPort as number) <= 65535) next.webhookPort = raw.webhookPort as number
+  if (typeof raw.onboarded === 'boolean') next.onboarded = raw.onboarded
+  if (typeof raw.migrated === 'boolean') next.migrated = raw.migrated
+  if (raw.projectsDir === null || (typeof raw.projectsDir === 'string' && raw.projectsDir.length <= 1024 && /^(\/|[a-zA-Z]:[\\/]|\\\\)/.test(raw.projectsDir))) {
+    next.projectsDir = raw.projectsDir
+  }
+  if (raw.lastProject === null || isProjectFile(raw.lastProject)) next.lastProject = raw.lastProject
   if (typeof raw.notify === 'object' && raw.notify !== null) {
     const notify = raw.notify as Record<string, unknown>
     next.notify = { ...base.notify }

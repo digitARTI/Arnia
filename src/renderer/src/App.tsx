@@ -42,6 +42,7 @@ import {
   type ProfileInfo,
   type Services,
 } from './services'
+import { newProjectId } from '../../shared/project-files'
 import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, stopper, usesModel } from './util'
 import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
@@ -619,7 +620,8 @@ export function App(props: {
     if (session.controller.signal.aborted) return announce(t('describe.stopped'))
     if (told) return
     if (!plan) return announce(t('describe.failed'))
-    const next = buildProject(plan, lang, { profile: using.profile, model: using.model })
+    // Un id nuovo: due progetti descritti con lo stesso nome non devono condividere i permessi.
+    const next = { ...buildProject(plan, lang, { profile: using.profile, model: using.model }), id: newProjectId() }
     const todo = validate(next, builtinModules).length
     replaceProject(next, null)
     announce(describedText(plan, next, todo, t))
@@ -627,7 +629,8 @@ export function App(props: {
 
   const doTemplate = async (template: Template) => {
     if (!(await mayLeave())) return
-    let next = template.project
+    // Un id nuovo per ogni progetto nato da un modello; `template` ricorda da quale.
+    let next: Project = { ...template.project, id: newProjectId() }
     // Se il programma sul computer ha già un modello, lo sceglie: resta solo da premere F5.
     const found = await services?.listModels('ollama').catch(() => null)
     const model = found?.ok ? found.models[0] : undefined

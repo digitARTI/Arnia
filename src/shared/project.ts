@@ -43,6 +43,8 @@ export const projectSchema = z
     modules: z.array(moduleSchema),
     connections: z.array(connectionSchema),
     permissions: permissionsSchema,
+    /** Il modello da cui è nato il progetto, se c'è: lega il progetto all'automazione suggerita. Facoltativo. */
+    template: id.optional(),
     /** Testi con un nome, richiamati nei moduli come {{nome}}. Facoltativo. */
     variables: z.record(z.string(), z.string()).optional(),
     /** Casi di prova: ciò che si scrive agli Ingressi e ciò che la risposta deve contenere. Facoltativo. */

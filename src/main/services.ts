@@ -79,7 +79,10 @@ export function registerServices(): Services {
   const settingsFile = join(userData, 'settings.json')
   let settings: Settings = DEFAULT_SETTINGS
   try {
-    settings = mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(settingsFile, 'utf8')))
+    const saved: unknown = JSON.parse(readFileSync(settingsFile, 'utf8'))
+    settings = mergeSettings(DEFAULT_SETTINGS, saved)
+    // Chi usa già Arnia (impostazioni salvate da una versione senza la configurazione guidata) non la rivede.
+    if (typeof saved === 'object' && saved !== null && !('onboarded' in saved)) settings = { ...settings, onboarded: true }
   } catch {
     // Primo avvio o file illeggibile: valgono le impostazioni predefinite.
   }
