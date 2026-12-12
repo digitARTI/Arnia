@@ -196,7 +196,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={project} services={services(notices)} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: project.modules[0].name })
+    await screen.findByRole('dialog', { description: new RegExp(`^Da ${project.modules[0].name},`) })
     await user.keyboard(`${answer}{Enter}`)
     return user
   }
@@ -211,12 +211,13 @@ describe('Approvazione umana nell’interfaccia', () => {
   it('la finestra mostra domanda e testo, il focus va sul testo, e una correzione prosegue', async () => {
     const notices: string[] = []
     const user = await start(checked(), 'Gentile cliente', notices)
-    const dialog = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    // Il titolo è la domanda del modulo; il modulo stesso è la descrizione della finestra.
+    const dialog = await screen.findByRole('dialog', { name: 'Va bene così?', description: 'Da Controllo, Approvazione umana.' })
     const box = within(dialog).getByRole('textbox', { name: 'Testo da controllare. Puoi correggerlo.' }) as HTMLTextAreaElement
     expect(document.activeElement).toBe(box)
     expect(box.value).toBe('Gentile cliente')
     const described = box.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent!.trim())
-    expect(described).toEqual(['Va bene così?', 'Ctrl+Invio approva. Esc rifiuta.'])
+    expect(described).toEqual(['Ctrl+Invio approva. Esc rifiuta.'])
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Approva', 'Rifiuta', "Ferma l'esecuzione"])
     expect(notices).toEqual(['Arnia: Controllo aspetta la tua approvazione | Va bene così?'])
     const results = await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })
@@ -235,7 +236,7 @@ describe('Approvazione umana nell’interfaccia', () => {
 
   it('il pulsante Approva lascia passare il testo com’è', async () => {
     const user = await start(checked(), 'Gentile cliente')
-    const dialog = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    const dialog = await screen.findByRole('dialog', { description: /^Da Controllo,/ })
     await user.click(within(dialog).getByRole('button', { name: 'Approva' }))
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Invia: Gentile cliente'))
     expect(steps()).toContain('Controllo. Ha ricevuto: Gentile cliente Strada scelta: Approvato.')
@@ -243,7 +244,7 @@ describe('Approvazione umana nell’interfaccia', () => {
 
   it('Esc rifiuta: prosegue la strada "Rifiutato", con il testo com’era', async () => {
     const user = await start(checked(), 'Gentile cliente')
-    await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    await screen.findByRole('dialog', { description: /^Da Controllo,/ })
     await user.keyboard(' xxx{Escape}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Scartato: Gentile cliente'))
     expect(steps()).toContain('Controllo. Ha ricevuto: Gentile cliente Strada scelta: Rifiutato.')
@@ -251,7 +252,7 @@ describe('Approvazione umana nell’interfaccia', () => {
 
   it('se correggere non è permesso il testo si legge soltanto', async () => {
     const user = await start(checked({ allowEdit: false, message: '', notify: false }), 'Gentile cliente')
-    const dialog = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    const dialog = await screen.findByRole('dialog', { description: /^Da Controllo,/ })
     const box = within(dialog).getByRole('textbox', { name: 'Testo da controllare' }) as HTMLTextAreaElement
     expect(box.readOnly).toBe(true)
     expect(dialog.textContent).toContain('Controlla questo testo prima che il progetto vada avanti.')
@@ -262,13 +263,13 @@ describe('Approvazione umana nell’interfaccia', () => {
   it('senza notifica richiesta, nessuna notifica', async () => {
     const notices: string[] = []
     await start(checked({ notify: false }), 'Gentile cliente', notices)
-    await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    await screen.findByRole('dialog', { description: /^Da Controllo,/ })
     expect(notices).toEqual([])
   })
 
   it('"Ferma l’esecuzione" ferma tutto', async () => {
     const user = await start(checked(), 'Gentile cliente')
-    const dialog = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    const dialog = await screen.findByRole('dialog', { description: /^Da Controllo,/ })
     await user.click(within(dialog).getByRole('button', { name: "Ferma l'esecuzione" }))
     await waitFor(() => expect(status()).toBe('Esecuzione fermata.'))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -278,7 +279,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     const user = await start(looped(true), 'uno, due')
     const seen: string[] = []
     for (let i = 0; i < 2; i++) {
-      const dialog = await screen.findByRole('dialog', { name: /Per ogni riga › \d › Controllo: serve la tua approvazione/ })
+      const dialog = await screen.findByRole('dialog', { name: 'Controlla questo testo prima che il progetto vada avanti.', description: 'Da Controllo, Approvazione umana, in Per ogni riga.' })
       expect(screen.getAllByRole('dialog')).toHaveLength(1)
       const box = within(dialog).getByRole('textbox') as HTMLTextAreaElement
       seen.push(box.value)

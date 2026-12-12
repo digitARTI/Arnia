@@ -221,7 +221,7 @@ describe('strade nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={example()} services={services()} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Testo' })
+    await screen.findByRole('dialog', { description: /^Da Testo,/ })
     await user.keyboard('Buongiorno{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Buongiorno'))
     const steps = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
@@ -237,7 +237,7 @@ describe('strade nell’interfaccia', () => {
     p.modules = p.modules.filter((m) => m.id !== 'altro')
     render(<App lang="it" initial={p} services={services()} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Testo' })
+    await screen.findByRole('dialog', { description: /^Da Testo,/ })
     await user.keyboard('Saluti{Enter}')
     await waitFor(() =>
       expect(status()).toBe(

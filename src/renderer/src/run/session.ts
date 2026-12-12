@@ -32,7 +32,7 @@ export type RunStep = {
 }
 export type InputRequest = { moduleId: string; question: string }
 /** Un modulo Approvazione umana chiede di controllare un testo: l'esecuzione aspetta la risposta. */
-export type ReviewAsk = ReviewRequest & { name: string; turn: number }
+export type ReviewAsk = ReviewRequest & { moduleId: string; name: string; turn: number }
 export type StepAsk = { moduleId: string; received: string[]; turn: number }
 export type UnknownAsk = { moduleId: string; tool: string; server: string | null; args: unknown; turn: number }
 

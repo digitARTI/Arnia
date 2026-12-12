@@ -210,7 +210,7 @@ describe('gestire i servizi AI dalla tastiera', () => {
     )
 
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto'))
     expect(state.calls[0]).toMatchObject({ profile: 'nuovo', model: 'grande' })

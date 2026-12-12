@@ -133,9 +133,9 @@ describe('template', () => {
       expect(status()).toBe('Creato Bozza da approvare dal template, con 6 moduli. Modello scelto: mistral. Premi F5 per eseguirlo.'),
     )
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Un invito{Enter}')
-    const review = await screen.findByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    const review = await screen.findByRole('dialog', { description: /^Da Controllo,/ })
     expect((within(review).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Fatto')
     await user.keyboard('{Control>}{Enter}{/Control}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Testo approvato: Fatto'))
@@ -170,8 +170,9 @@ describe('template', () => {
     expect(document.querySelector('footer.status-bar')?.textContent).toContain('Nessun problema')
 
     await user.keyboard('{F5}')
-    const question = await screen.findByRole('dialog', { name: 'Domanda' })
-    expect(within(question).getByLabelText('Incolla il testo da riassumere.')).toBeTruthy()
+    const question = await screen.findByRole('dialog', { description: /^Da Domanda,/ })
+    expect(question.getAttribute('aria-labelledby') && document.getElementById(question.getAttribute('aria-labelledby')!)?.textContent).toBe('Incolla il testo da riassumere.')
+    expect(within(question).getByLabelText('La tua risposta')).toBeTruthy()
     await user.keyboard('Un testo{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Fatto'))
   })

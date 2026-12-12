@@ -312,7 +312,7 @@ describe('server MCP nell’interfaccia', () => {
 
   const start = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Fai{Enter}')
   }
 

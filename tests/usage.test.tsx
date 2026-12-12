@@ -241,7 +241,7 @@ describe('utilizzo e limiti nell’interfaccia', () => {
   }
   const ask = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
   }
   const limits = async (user: ReturnType<typeof userEvent.setup>, name: string) => {

@@ -11,6 +11,7 @@ import type { InputRequest, ReviewAsk, RunSession, StepAsk, UnknownAsk } from '.
 import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { clip } from '../util'
 import type { Announce } from './common'
+import { moduleAsk, type AskingModule } from './ModuleHeader'
 
 /** Senza domande aperte restituisce undefined: decide chi chiama. */
 export function runDialog(ctx: {
@@ -27,6 +28,11 @@ export function runDialog(ctx: {
   setInputRequest: (value: InputRequest | null) => void
 }): ReactNode | undefined {
   const { t, lang, project, stepAsk, review, inputRequest, unknownAsk, session: current, nameOf, setInputRequest } = ctx
+  /** Il modulo del progetto con questo id, come lo vede l'intestazione delle finestre. */
+  const asking = (id: string): AskingModule | null => {
+    const m = project.modules.find((x) => x.id === id)
+    return m ? { name: m.name, type: m.type } : null
+  }
   if (unknownAsk) {
     const answer = (choice: 'redo' | 'done' | 'stop') => {
       const session = current()
@@ -49,9 +55,11 @@ export function runDialog(ctx: {
     const module = project.modules.find((m) => m.id === stepAsk.moduleId)
     const told = { name: module?.name ?? stepAsk.moduleId, type: (module && definitionOf(builtinModules, module)?.label[lang]) || '' }
     const received = stepAsk.received.filter(Boolean).map((text) => clip(text, 300))
+    const who = asking(stepAsk.moduleId)
     return (
       <StepDialog
         key={`step-${stepAsk.turn}`}
+        {...(who ? moduleAsk(t, lang, who) : {})}
         title={t('step.title', { name: told.name })}
         message={t(`${received.length > 0 ? 'step.next' : 'step.nothing'}${told.type === told.name || !told.type ? '.same' : ''}`, told)}
         received={received}
@@ -69,11 +77,18 @@ export function runDialog(ctx: {
     )
   }
   if (review) {
+    // Da un progetto incluso l'intestazione è del modulo interno che chiede, "in" quello esterno.
+    const outer = asking(review.moduleId)
+    const who: AskingModule | null =
+      outer && review.via
+        ? { name: review.via.split(' › ').pop() ?? review.via, type: review.viaType ?? 'approval', inside: outer.name }
+        : outer
     return (
       <ReviewDialog
         key={`review-${review.turn}`}
-        title={t('review.title', { name: review.name })}
-        message={review.message}
+        {...(who ? moduleAsk(t, lang, who) : {})}
+        title={who ? review.message : t('review.title', { name: review.name })}
+        message={who ? '' : review.message}
         label={t(review.allowEdit ? 'review.text.edit' : 'review.text')}
         text={review.text}
         allowEdit={review.allowEdit}
@@ -94,11 +109,13 @@ export function runDialog(ctx: {
       setInputRequest(null)
       current()?.resolveInput?.(value)
     }
+    const who = asking(inputRequest.moduleId)
     return (
       <PromptDialog
         key="input"
-        title={t('input.title', { name: nameOf(inputRequest.moduleId) })}
-        label={inputRequest.question}
+        {...(who ? moduleAsk(t, lang, who) : {})}
+        title={who ? inputRequest.question || who.name : t('input.title', { name: nameOf(inputRequest.moduleId) })}
+        label={who ? t('input.answer') : inputRequest.question}
         initial=""
         okText={t('dialog.ok')}
         cancelText={t('dialog.cancel')}

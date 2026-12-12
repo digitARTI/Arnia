@@ -133,7 +133,7 @@ describe('ogni esecuzione si registra nel processo principale', () => {
     const { services, state } = fake()
     render(<App lang="it" initial={echo()} services={services} />)
     const answer = async (text: string) => {
-      await screen.findByRole('dialog', { name: 'Domanda' })
+      await screen.findByRole('dialog', { description: /^Da Domanda,/ })
       await user.keyboard(`${text}{Enter}`)
     }
 
@@ -192,7 +192,7 @@ describe('ogni esecuzione si registra nel processo principale', () => {
     await waitFor(() => expect(status()).toMatch(/^Progetto Eco aperto\./))
     expect(screen.queryByRole('dialog')).toBeNull()
     act(() => state.menu!('run'))
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('x{Enter}')
     await waitFor(() => expect(state.ended).toHaveLength(1))
     expect(state.begun).toEqual([{ id: 'eco', path: '/progetti/eco.arnia.json' }])

@@ -213,6 +213,8 @@ export interface ReviewRequest {
   notify: boolean
   /** Il modulo del progetto incluso che chiede, se la richiesta viene da lì. */
   via?: string
+  /** Il tipo del modulo interno che chiede, quando c'è `via`: per l'intestazione della finestra. */
+  viaType?: string
   /** Identificativo deterministico della domanda, come `site` in ToolRequest: serve alla coda delle approvazioni. */
   site?: string
 }

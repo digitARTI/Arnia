@@ -350,13 +350,13 @@ describe('variabili e campi nell’interfaccia', () => {
     let good = true
     const user = await open(sorted('Tipo: {{primo.categoria}}'), async () => ({ text: good ? '{"categoria": "reso", "urgenza": "alta"}' : 'boh' }))
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Tipo: reso'))
 
     good = false
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() =>
       expect(status()).toBe(

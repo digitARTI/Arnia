@@ -850,7 +850,7 @@ export function App(props: {
         const { moduleId, request } = asked.payload
         const name = [moduleOf(moduleId)?.name ?? moduleId, request.via].filter(Boolean).join(' › ')
         // Ogni richiesta ha la sua finestra: quella di prima non deve lasciare il suo testo alla successiva.
-        const shown = { ...request, name, turn: ++turn, message: request.message || t('review.default') }
+        const shown = { ...request, moduleId, name, turn: ++turn, message: request.message || t('review.default') }
         if (request.notify) services.notify(t('review.notify', { name }), shown.message)
         session.resolveReview = (verdict) => {
           session.resolveReview = null

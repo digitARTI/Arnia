@@ -167,7 +167,7 @@ describe('passi dell’esecuzione', () => {
     const { services } = fake()
     render(<App lang="it" services={services} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Buongiorno'))
     expect(within(logZone()).getByRole('heading', { name: 'Passi dell’ultima esecuzione' })).toBeTruthy()
@@ -231,7 +231,7 @@ describe('scorciatoie modificabili', () => {
     await user.keyboard('{F5}')
     expect(screen.queryByRole('dialog')).toBeNull()
     await user.keyboard('{F9}')
-    expect(await screen.findByRole('dialog', { name: 'Domanda' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { description: /^Da Domanda,/ })).toBeTruthy()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(status()).toBe('Esecuzione fermata.'))
 
@@ -241,7 +241,7 @@ describe('scorciatoie modificabili', () => {
     expect(status()).toBe('Tutte le scorciatoie sono tornate quelle predefinite.')
     expect(state.settings.at(-1)).toEqual({ shortcuts: {} })
     await user.keyboard('{F5}')
-    expect(await screen.findByRole('dialog', { name: 'Domanda' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { description: /^Da Domanda,/ })).toBeTruthy()
   })
 
   it('parte con le scorciatoie salvate', async () => {

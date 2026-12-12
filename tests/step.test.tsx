@@ -253,7 +253,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     expect(first.textContent).toContain('Sta per partire Domanda. Non riceve nulla da altri moduli.')
     expect(document.activeElement?.textContent).toBe('Esegui questo modulo')
     await user.keyboard('{Enter}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
 
     const second = await stepDialog('Primo')
@@ -275,7 +275,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     await user.keyboard('{F10}')
     await stepDialog('Domanda')
     await user.keyboard('{Enter}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await stepDialog('Primo')
     await user.keyboard('{Enter}')
@@ -300,7 +300,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
       return { text: `ok ${call.model}` }
     })
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toContain('Esecuzione interrotta. Secondo: il servizio non risponde.'))
 
@@ -324,7 +324,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     const { asked, chat } = numbered()
     const user = await open(chain(), chat)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: R2'))
 
@@ -340,7 +340,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
   it('aprire un altro progetto dimentica l’esecuzione precedente', async () => {
     const user = await open(chain(), numbered().chat)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: R2'))
     await user.keyboard('{Control>}{Shift>}n{/Shift}{/Control}{Enter}')

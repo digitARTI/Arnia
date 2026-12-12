@@ -159,7 +159,7 @@ describe('Conoscenza nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={p} services={services} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Siete aperti il sabato?{Enter}')
   }
 

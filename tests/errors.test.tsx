@@ -316,7 +316,7 @@ describe('errori nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={project} services={services(chat)} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Ciao{Enter}')
   }
   const why = 'Modello: il servizio non risponde. Controlla che il programma sia avviato.'

@@ -27,9 +27,18 @@ function FieldError(props: { id: string; text?: string }) {
 }
 
 
-export function Dialog(props: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog(props: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+  /** Sopra il titolo: per esempio l'intestazione del modulo che chiede. */
+  header?: ReactNode
+  /** Una frase che lo screen reader sente dopo il titolo, come descrizione della finestra. */
+  description?: string
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const descriptionId = useId()
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
@@ -65,8 +74,14 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
     <div className="backdrop">
       {/* Niente aria-modal: lo sfondo è già inert, e così gli annunci restano udibili anche a finestra aperta. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc chiude e Tab resta dentro la finestra, come vuole lo schema ARIA del dialogo. */}
-      <div role="dialog" aria-labelledby={titleId} ref={ref} onKeyDown={onKeyDown}>
+      <div role="dialog" aria-labelledby={titleId} aria-describedby={props.description ? descriptionId : undefined} ref={ref} onKeyDown={onKeyDown}>
+        {props.header}
         <h2 id={titleId}>{props.title}</h2>
+        {props.description && (
+          <p className="visually-hidden" id={descriptionId}>
+            {props.description}
+          </p>
+        )}
         {props.children}
       </div>
     </div>
@@ -199,6 +214,8 @@ export function ChoiceDialog(props: {
 
 export function PromptDialog(props: {
   title: string
+  header?: ReactNode
+  description?: string
   label: string
   initial: string
   okText: string
@@ -211,7 +228,7 @@ export function PromptDialog(props: {
   const texts = useContext(DialogTexts)
   const id = useId()
   return (
-    <Dialog title={props.title} onClose={props.onClose}>
+    <Dialog title={props.title} header={props.header} description={props.description} onClose={props.onClose}>
       <form
         noValidate
         onSubmit={(event) => {
@@ -353,6 +370,8 @@ export function FormDialog(props: {
 /** Passo per passo: dice quale modulo sta per partire e che cosa riceverà. Esc ferma l'esecuzione. */
 export function StepDialog(props: {
   title: string
+  header?: ReactNode
+  description?: string
   message: string
   received: string[]
   receivedTitle: string
@@ -364,7 +383,7 @@ export function StepDialog(props: {
 }) {
   const messageId = useId()
   return (
-    <Dialog title={props.title} onClose={() => props.onAnswer('stop')}>
+    <Dialog title={props.title} header={props.header} description={props.description} onClose={() => props.onAnswer('stop')}>
       <div id={messageId}>
         <p>{props.message}</p>
         {props.received.length > 0 && (
@@ -388,7 +407,7 @@ export function StepDialog(props: {
         <button type="button" onClick={() => props.onAnswer('all')}>
           {props.allText}
         </button>
-        <button type="button" onClick={() => props.onAnswer('stop')}>
+        <button type="button" className="is-danger" onClick={() => props.onAnswer('stop')}>
           {props.stopText}
         </button>
       </div>
@@ -398,6 +417,9 @@ export function StepDialog(props: {
 
 export function ReviewDialog(props: {
   title: string
+  header?: ReactNode
+  description?: string
+  /** Il messaggio sotto il titolo; vuoto quando il messaggio è già il titolo. */
   message: string
   label: string
   text: string
@@ -412,17 +434,17 @@ export function ReviewDialog(props: {
   const messageId = useId()
   const keysId = useId()
   return (
-    <Dialog title={props.title} onClose={() => props.onAnswer({ approved: false, text: props.text })}>
-      <p id={messageId}>{props.message}</p>
-      <label>
-        {props.label}
+    <Dialog title={props.title} header={props.header} description={props.description} onClose={() => props.onAnswer({ approved: false, text: props.text })}>
+      {props.message && <p id={messageId}>{props.message}</p>}
+      <label className="review-label">
+        <span>{props.label}</span>
         <textarea
           className="review"
           data-autofocus
           rows={10}
           value={text}
           readOnly={!props.allowEdit}
-          aria-describedby={`${messageId} ${keysId}`}
+          aria-describedby={props.message ? `${messageId} ${keysId}` : keysId}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -436,13 +458,13 @@ export function ReviewDialog(props: {
         {props.keysText}
       </p>
       <div className="dialog-actions">
-        <button type="button" onClick={() => props.onAnswer({ approved: true, text })}>
+        <button type="button" className="is-primary" onClick={() => props.onAnswer({ approved: true, text })}>
           {props.yesText}
         </button>
         <button type="button" onClick={() => props.onAnswer({ approved: false, text: props.text })}>
           {props.noText}
         </button>
-        <button type="button" onClick={() => props.onAnswer(null)}>
+        <button type="button" className="is-danger" onClick={() => props.onAnswer(null)}>
           {props.stopText}
         </button>
       </div>

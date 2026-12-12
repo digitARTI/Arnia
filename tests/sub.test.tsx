@@ -303,7 +303,7 @@ describe('progetti inclusi nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={withLoop()} services={services()} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Elenco' })
+    await screen.findByRole('dialog', { description: /^Da Elenco,/ })
     await user.keyboard('mela, pera{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Fine: R:mela, pera'))
     const log = screen.getByRole('region', { name: 'Registro' })
@@ -317,7 +317,7 @@ describe('progetti inclusi nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={withSub(example('solo-domande.arnia.json'), 'testo')} services={services()} />)
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Testo' })
+    await screen.findByRole('dialog', { description: /^Da Testo,/ })
     await user.keyboard('Buongiorno{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Fine: Buongiorno'))
     const steps = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
@@ -331,7 +331,7 @@ describe('progetti inclusi nell’interfaccia', () => {
       <App lang="it" initial={withSub(assistant())} services={services({ chat: async () => Promise.reject({ code: 'unreachable', message: '' }) })} />,
     )
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Testo' })
+    await screen.findByRole('dialog', { description: /^Da Testo,/ })
     await user.keyboard('Ciao{Enter}')
     await waitFor(() =>
       expect(status()).toBe('Esecuzione interrotta. Esperto › Modello: il servizio non risponde. Controlla che il programma sia avviato.'),

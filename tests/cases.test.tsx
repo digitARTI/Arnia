@@ -151,7 +151,7 @@ describe('casi di prova nell’interfaccia', () => {
     await waitFor(() => expect(status()).toBe('Il progetto non ha ancora casi di prova. Aggiungine uno con il comando Casi di prova.'))
 
     await user.keyboard('{F5}')
-    await screen.findByRole('dialog', { name: 'Domanda' })
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
     await user.keyboard('Entro quando posso rendere?{Enter}')
     await waitFor(() => expect(status()).toContain('Esecuzione terminata.'))
 
