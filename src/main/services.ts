@@ -14,6 +14,7 @@ import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
+import { registerProjects } from './projects'
 import { ToolGate } from './gate'
 import { Grants } from './grants'
 import { createAutomationHandlers, type AutomationHandlers } from './handlers/automations'
@@ -124,7 +125,7 @@ export function registerServices(): Services {
 
   const settingsListeners: (() => void)[] = []
   ipcMain.handle('settings:get', () => settings)
-  ipcMain.handle('settings:set', (event, patch: unknown) => {
+  const applySettings = (patch: unknown, sender: Electron.WebContents | null) => {
     settings = mergeSettings(settings, patch)
     try {
       writeFileSync(settingsFile, JSON.stringify(settings, null, 2), 'utf8')
@@ -139,10 +140,12 @@ export function registerServices(): Services {
     for (const listener of settingsListeners) listener()
     // Le altre finestre aperte (l'editor, il pannello Automazioni) le ricevono già salvate; chi le ha cambiate no.
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed() && win.webContents !== event.sender) win.webContents.send('settings:changed', settings)
+      if (!win.isDestroyed() && win.webContents !== sender) win.webContents.send('settings:changed', settings)
     }
     return settings
-  })
+  }
+  ipcMain.handle('settings:set', (event, patch: unknown) => applySettings(patch, event.sender))
+  registerProjects({ t: () => t, ...files.shared, settings: () => settings, setSettings: (patch) => void applySettings(patch, null) })
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
   const failure = (error: unknown) => ({

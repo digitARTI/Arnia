@@ -1,0 +1,129 @@
+// @vitest-environment node
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Origins } from '../src/main/origins'
+import { createProjectStore } from '../src/main/project-store'
+import { emptyProject } from '../src/renderer/src/util'
+
+let root: string
+let dir: string
+let origins: Origins
+const approved: string[] = []
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'arnia-progetti-'))
+  dir = join(root, 'Arnia')
+  origins = new Origins(join(root, 'origini.json'))
+  approved.length = 0
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+const store = (opts: { trash?: (path: string) => Promise<void>; folder?: string; isDefault?: boolean } = {}) =>
+  createProjectStore({
+    dir: () => opts.folder ?? dir,
+    isDefaultDir: () => opts.isDefault ?? true,
+    trash: opts.trash ?? (async (path) => rmSync(path)),
+    origins,
+    approve: (path) => approved.push(path),
+  })
+const json = (file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8'))
+
+describe('la cartella dei progetti', () => {
+  it('crea file unici anche con lo stesso nome, e li elenca con il nome scritto', async () => {
+    const s = store()
+    const a = await s.create(emptyProject('Prova'))
+    const b = await s.create(emptyProject('Prova'))
+    expect([a.file, b.file]).toEqual(['prova.arnia.json', 'prova-2.arnia.json'])
+    expect(approved).toEqual([join(dir, 'prova.arnia.json'), join(dir, 'prova-2.arnia.json')])
+    const list = await s.list()
+    expect(list.ok && list.entries.map((e) => [e.name, e.modules])).toEqual([
+      ['Prova', 0],
+      ['Prova', 0],
+    ])
+    expect(origins.of(join(dir, a.file))).toBe('this-computer')
+  })
+
+  it('apre solo nomi di file della cartella', async () => {
+    const s = store()
+    await s.create(emptyProject('Prova'))
+    expect(await s.open('../fuori.arnia.json')).toBeNull()
+    expect(await s.open('assente.arnia.json')).toBeNull()
+    const opened = await s.open('prova.arnia.json')
+    expect(opened).toMatchObject({ file: 'prova.arnia.json', path: join(dir, 'prova.arnia.json'), origin: 'this-computer' })
+    expect(JSON.parse(opened!.text).name).toBe('Prova')
+  })
+
+  it('rinomina il progetto e il suo file', async () => {
+    const s = store()
+    await s.create(emptyProject('Prova'))
+    expect(await s.rename('prova.arnia.json', 'Nuovo nome')).toEqual({ file: 'nuovo-nome.arnia.json' })
+    expect(json('nuovo-nome.arnia.json').name).toBe('Nuovo nome')
+    expect(existsSync(join(dir, 'prova.arnia.json'))).toBe(false)
+    expect(origins.of(join(dir, 'nuovo-nome.arnia.json'))).toBe('this-computer')
+    expect(await s.rename('prova.arnia.json', 'X')).toBeNull()
+  })
+
+  it('duplica con un id nuovo e un nome libero', async () => {
+    const s = store()
+    const original = emptyProject('Prova')
+    await s.create(original)
+    const copy = await s.duplicate('prova.arnia.json')
+    expect(copy).not.toBeNull()
+    const data = json(copy!.file)
+    expect(data.id).not.toBe(original.id)
+    expect(data.name).toBe('Prova (copia)')
+  })
+
+  it('elimina solo spostando nel cestino: se il cestino non riesce, il file resta', async () => {
+    const failing = store({ trash: () => Promise.reject(new Error('niente cestino')) })
+    await failing.create(emptyProject('Prova'))
+    expect(await failing.trash('prova.arnia.json')).toEqual({ ok: false })
+    expect(existsSync(join(dir, 'prova.arnia.json'))).toBe(true)
+    expect(await store().trash('prova.arnia.json')).toEqual({ ok: true })
+    expect(existsSync(join(dir, 'prova.arnia.json'))).toBe(false)
+  })
+
+  it('importa una copia con un id nuovo e la provenienza dell’originale', async () => {
+    const s = store()
+    await s.list()
+    const received = join(root, 'ricevuto.arnia.json')
+    writeFileSync(received, JSON.stringify(emptyProject('Arrivato')))
+    const mine = join(root, 'mio.arnia.json')
+    const mineText = JSON.stringify(emptyProject('Mio'))
+    writeFileSync(mine, mineText)
+    origins.saved(mine, mineText)
+    const a = await s.importCopy(received)
+    const b = await s.importCopy(mine)
+    expect('file' in a && origins.of(join(dir, a.file))).toBe('received')
+    expect('file' in b && origins.of(join(dir, b.file))).toBe('this-computer')
+    expect('file' in b && json(b.file).id).not.toBe(JSON.parse(mineText).id)
+    const notProject = join(root, 'altro.json')
+    writeFileSync(notProject, '{"ciao":1}')
+    expect(await s.importCopy(notProject)).toEqual({ error: 'not-a-project' })
+  })
+
+  it('copia una volta i recenti fuori dalla cartella, con lo stesso id', async () => {
+    const s = store()
+    const outside = join(root, 'fuori.arnia.json')
+    const project = emptyProject('Fuori')
+    writeFileSync(outside, JSON.stringify(project))
+    const inside = await s.create(emptyProject('Dentro'))
+    const result = await s.migrate([outside, join(dir, inside.file), join(root, 'assente.arnia.json')])
+    expect(result.copied).toBe(1)
+    expect(result.map[outside]).toBe(join(dir, 'fuori.arnia.json'))
+    expect(json('fuori.arnia.json').id).toBe(project.id)
+    expect(existsSync(outside)).toBe(true)
+  })
+
+  it('una cartella scelta che manca non si crea da sé: lo dice', async () => {
+    expect(await store({ folder: join(root, 'chiavetta'), isDefault: false }).list()).toEqual({ ok: false, code: 'missing' })
+  })
+
+  it('un file illeggibile compare comunque, senza numero di moduli', async () => {
+    const s = store()
+    await s.list()
+    writeFileSync(join(dir, 'rotto.arnia.json'), 'non è json')
+    const list = await s.list()
+    expect(list.ok && list.entries).toEqual([expect.objectContaining({ file: 'rotto.arnia.json', name: 'rotto', modules: null })])
+  })
+})

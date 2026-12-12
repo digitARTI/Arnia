@@ -1,0 +1,170 @@
+// La cartella dei progetti: elencare, creare, aprire, rinominare, duplicare, eliminare nel cestino, importare.
+// Lavora solo con nomi di file della cartella (isProjectFile), mai con percorsi scelti dall'interfaccia.
+// Niente Electron qui: la cartella, il cestino e l'autorizzazione a scrivere arrivano da fuori.
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
+import { loadProject, serializeProject, type Project } from '../shared/project'
+import { isProjectFile, newProjectId, PROJECT_EXT, uniqueFileName, uniqueName, type OpenedProject, type ProjectEntry, type ProjectList } from '../shared/project-files'
+import type { Origins } from './origins'
+
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+
+export function createProjectStore(opts: {
+  dir: () => string
+  /** Vero se la cartella è quella predefinita: allora si crea da sé quando manca. */
+  isDefaultDir: () => boolean
+  /** Sposta un file nel cestino del sistema. Se rifiuta, il file resta dov'è. */
+  trash: (path: string) => Promise<void>
+  origins: Origins
+  /** Autorizza la scrittura di un percorso con il salvataggio di sempre. */
+  approve: (path: string) => void
+}) {
+  const pathOf = (file: string) => join(opts.dir(), file)
+  const exists = (path: string) =>
+    stat(path).then(
+      () => true,
+      () => false,
+    )
+  const files = async (): Promise<string[]> => (await readdir(opts.dir())).filter(isProjectFile)
+  const readProject = async (path: string): Promise<Project | null> => {
+    try {
+      if ((await stat(path)).size > MAX_FILE_BYTES) return null
+      const loaded = loadProject(JSON.parse(await readFile(path, 'utf8')))
+      return loaded.ok ? loaded.project : null
+    } catch {
+      return null
+    }
+  }
+  // Scrittura in due tempi: un arresto a metà non lascia un file troncato.
+  const write = async (path: string, text: string) => {
+    const temporary = `${path}.tmp`
+    await writeFile(temporary, text, 'utf8')
+    await rename(temporary, path)
+  }
+  const ensureDir = async (): Promise<boolean> => {
+    if (await exists(opts.dir())) return true
+    if (!opts.isDefaultDir()) return false
+    await mkdir(opts.dir(), { recursive: true })
+    return true
+  }
+  /** Scrive un progetto nuovo con un nome di file libero; `trusted` se Arnia lo considera di questo computer. */
+  const add = async (project: Project, trusted: boolean): Promise<{ file: string; path: string }> => {
+    await ensureDir()
+    const file = uniqueFileName(project.name, await files())
+    const path = pathOf(file)
+    const text = serializeProject(project)
+    await write(path, text)
+    if (trusted) opts.origins.saved(path, text)
+    return { file, path }
+  }
+
+  return {
+    async list(): Promise<ProjectList> {
+      try {
+        if (!(await ensureDir())) return { ok: false, code: 'missing' }
+        const entries = await Promise.all(
+          (await files()).map(async (file): Promise<ProjectEntry> => {
+            const path = pathOf(file)
+            const project = await readProject(path)
+            const modified = (await stat(path)).mtimeMs
+            return { file, name: project?.name ?? file.slice(0, -PROJECT_EXT.length), modified, modules: project ? project.modules.length : null }
+          }),
+        )
+        return { ok: true, entries: entries.sort((a, b) => b.modified - a.modified) }
+      } catch {
+        return { ok: false, code: 'unreadable' }
+      }
+    },
+
+    async create(project: Project): Promise<{ file: string; path: string }> {
+      const created = await add(project, true)
+      opts.approve(created.path)
+      return created
+    },
+
+    async open(file: string): Promise<OpenedProject | null> {
+      if (!isProjectFile(file)) return null
+      const path = pathOf(file)
+      try {
+        if ((await stat(path)).size > MAX_FILE_BYTES) return null
+        const text = await readFile(path, 'utf8')
+        opts.approve(path)
+        return { file, path, text, origin: opts.origins.of(path) }
+      } catch {
+        return null
+      }
+    },
+
+    async rename(file: string, name: string): Promise<{ file: string } | null> {
+      const clean = name.trim()
+      if (!isProjectFile(file) || !clean) return null
+      const from = pathOf(file)
+      const project = await readProject(from)
+      if (!project) return null
+      const others = (await files()).filter((f) => f !== file)
+      const next = uniqueFileName(clean, others)
+      const to = pathOf(next)
+      const text = serializeProject({ ...project, name: clean })
+      // La provenienza resta quella di prima: un file ricevuto non diventa fidato perché si rinomina.
+      const trusted = opts.origins.of(from) === 'this-computer'
+      await write(to, text)
+      if (trusted) opts.origins.saved(to, text)
+      if (to !== from) await rm(from, { force: true })
+      return { file: next }
+    },
+
+    async duplicate(file: string): Promise<{ file: string } | null> {
+      if (!isProjectFile(file)) return null
+      const project = await readProject(pathOf(file))
+      if (!project) return null
+      const names = (await Promise.all((await files()).map((f) => readProject(pathOf(f))))).flatMap((p) => (p ? [p.name] : []))
+      const copy = { ...project, id: newProjectId(), name: uniqueName(`${project.name} (copia)`, names) }
+      const { file: created } = await add(copy, true)
+      return { file: created }
+    },
+
+    async trash(file: string): Promise<{ ok: boolean }> {
+      if (!isProjectFile(file)) return { ok: false }
+      try {
+        await opts.trash(pathOf(file))
+        return { ok: true }
+      } catch {
+        return { ok: false }
+      }
+    },
+
+    /** Copia nella cartella un file scelto altrove, con un id nuovo e la provenienza dell'originale. */
+    async importCopy(source: string): Promise<{ file: string } | { error: 'not-a-project' | 'too-big' }> {
+      try {
+        if ((await stat(source)).size > MAX_FILE_BYTES) return { error: 'too-big' }
+      } catch {
+        return { error: 'not-a-project' }
+      }
+      const project = await readProject(source)
+      if (!project) return { error: 'not-a-project' }
+      const { file, path } = await add({ ...project, id: newProjectId() }, false)
+      opts.origins.copy(source, path)
+      return { file }
+    },
+
+    /** Copia nella cartella, una volta, i recenti che stanno fuori: stesso id, gli originali restano. */
+    async migrate(recent: readonly string[]): Promise<{ copied: number; map: Record<string, string> }> {
+      const map: Record<string, string> = {}
+      await ensureDir()
+      const dir = resolve(opts.dir())
+      for (const source of recent) {
+        if (resolve(source, '..') === dir) continue
+        const project = await readProject(source)
+        if (!project) continue
+        const file = uniqueFileName(basename(source).replace(/\.arnia\.json$|\.json$/i, '') || project.name, await files())
+        const path = pathOf(file)
+        await copyFile(source, path)
+        opts.origins.copy(source, path)
+        map[source] = path
+      }
+      return { copied: Object.keys(map).length, map }
+    },
+  }
+}
+
+export type ProjectStore = ReturnType<typeof createProjectStore>

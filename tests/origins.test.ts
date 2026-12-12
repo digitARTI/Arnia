@@ -45,3 +45,22 @@ describe('provenienza dei progetti (punto 4)', () => {
     expect(new Origins(join(dir, 'origini.json')).of(copy)).toBe('this-computer')
   })
 })
+
+describe('provenienza delle copie', () => {
+  it('una copia eredita la provenienza dell’originale', () => {
+    const origins = new Origins(join(dir, 'origini.json'))
+    const mine = join(dir, 'mio.arnia.json')
+    writeFileSync(mine, text('mio'))
+    origins.saved(mine, text('mio'))
+    const copy = join(dir, 'copia.arnia.json')
+    writeFileSync(copy, text('copia'))
+    origins.copy(mine, copy)
+    expect(origins.of(copy)).toBe('this-computer')
+    const received = join(dir, 'arrivato.arnia.json')
+    writeFileSync(received, text('arrivato'))
+    const copy2 = join(dir, 'copia2.arnia.json')
+    writeFileSync(copy2, text('copia2'))
+    origins.copy(received, copy2)
+    expect(origins.of(copy2)).toBe('received')
+  })
+})

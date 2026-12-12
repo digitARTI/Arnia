@@ -7,6 +7,7 @@ import type { Origin } from '../../shared/policy'
 import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings'
 import type { AutomationServices } from './automations/api'
+import type { ProjectsApi } from '../../shared/project-files'
 import { automationServices, type AutomationBridge } from './automations/bridge'
 
 export type ModelsResult =
@@ -60,6 +61,8 @@ export interface LlmFailure {
 }
 
 export interface Services {
+  /** La cartella dei progetti. Assente nelle prove che non la usano. */
+  projects?: ProjectsApi
   /** null se la persona ha rinunciato; text null se il file è troppo grande. */
   openProject(): Promise<OpenedFile | null>
   /** I percorsi degli ultimi progetti, dal più recente. */
@@ -222,6 +225,7 @@ export function bridgeServices(): Services | null {
   const bridge = (globalThis as { arnia?: Bridge }).arnia
   if (!bridge?.chat) return null
   return {
+    projects: bridge.projects,
     openProject: () => bridge.openProject(),
     recentProjects: () => bridge.recentProjects(),
     openRecent: (path) => bridge.openRecent(path),

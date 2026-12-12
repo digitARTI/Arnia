@@ -1,5 +1,7 @@
 // I nomi dei file dei progetti nella cartella di Arnia: ricavati dal nome, sempre validi e unici.
 // L'interfaccia passa al processo principale solo questi nomi, mai percorsi.
+import type { Origin } from './policy'
+import type { Project } from './project'
 
 export const PROJECT_EXT = '.arnia.json'
 
@@ -51,4 +53,38 @@ export function uniqueName(name: string, existing: readonly string[]): string {
 export function newProjectId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12))
   return `p-${Array.from(bytes, (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`
+}
+
+export interface ProjectEntry {
+  file: string
+  name: string
+  /** Ultima modifica, in ms. */
+  modified: number
+  /** Quanti moduli ha; null se il file non si legge come progetto. */
+  modules: number | null
+}
+
+export type ProjectList = { ok: true; entries: ProjectEntry[] } | { ok: false; code: 'missing' | 'unreadable' }
+
+export interface OpenedProject {
+  file: string
+  path: string
+  text: string
+  origin: Origin | null
+}
+
+/** Ciò che l'interfaccia può chiedere alla cartella dei progetti (window.arnia.projects). */
+export interface ProjectsApi {
+  /** `migrated`: quanti recenti sono stati appena copiati nella cartella, una volta sola. */
+  list(): Promise<ProjectList & { migrated?: number }>
+  create(project: Project): Promise<{ file: string; path: string } | null>
+  open(file: string): Promise<OpenedProject | null>
+  rename(file: string, name: string): Promise<{ file: string } | null>
+  duplicate(file: string): Promise<{ file: string } | null>
+  trash(file: string): Promise<{ ok: boolean }>
+  /** Sceglie un file altrove e ne mette una copia nella cartella; null se la persona rinuncia. */
+  importFrom(): Promise<{ file: string } | { error: 'not-a-project' | 'too-big' } | null>
+  dir(): Promise<string>
+  /** Sceglie un'altra cartella; null se la persona rinuncia. */
+  chooseDir(): Promise<string | null>
 }

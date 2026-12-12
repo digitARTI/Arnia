@@ -33,6 +33,17 @@ contextBridge.exposeInMainWorld('arnia', {
       ipcRenderer.removeListener('menu:command', listener)
     }
   },
+  projects: {
+    list: () => ipcRenderer.invoke('projects:list'),
+    create: (project: unknown) => ipcRenderer.invoke('projects:create', project),
+    open: (file: string) => ipcRenderer.invoke('projects:open', file),
+    rename: (file: string, name: string) => ipcRenderer.invoke('projects:rename', { file, name }),
+    duplicate: (file: string) => ipcRenderer.invoke('projects:duplicate', file),
+    trash: (file: string) => ipcRenderer.invoke('projects:trash', file),
+    importFrom: () => ipcRenderer.invoke('projects:import'),
+    dir: () => ipcRenderer.invoke('projects:dir'),
+    chooseDir: () => ipcRenderer.invoke('projects:choose-dir'),
+  },
   getDraft: () => ipcRenderer.invoke('draft:get'),
   setDraft: (draft: unknown) => ipcRenderer.send('draft:set', draft),
   getSettings: () => ipcRenderer.invoke('settings:get'),

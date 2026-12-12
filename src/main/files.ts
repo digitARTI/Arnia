@@ -155,6 +155,8 @@ export function registerFiles(t: () => Texts) {
   })
 
   return {
+    /** Ciò che serve alla cartella dei progetti (projects.ts). */
+    shared: { approve: (path: string) => void approved.add(path), origins, recent: () => recent, setRecent },
     origins: { of: (path: string) => (approved.has(path) ? origins.of(path) : null), trust: (path: string) => origins.trust(path) },
     /** Prima di chiudere una finestra con modifiche non salvate: salvare, non salvare, annullare. */
     onClose: (win: BrowserWindow, event: Electron.Event) => {

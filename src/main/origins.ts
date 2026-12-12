@@ -73,6 +73,16 @@ export class Origins {
     this.remember(path, digest(text))
   }
 
+  /** `to` è una copia di `from` scritta da Arnia: è di questo computer solo se lo era l'originale. */
+  copy(from: string, to: string): void {
+    if (this.of(from) !== 'this-computer') return
+    try {
+      this.remember(to, digest(readFileSync(to)))
+    } catch {
+      // La copia non si legge: resta "ricevuta".
+    }
+  }
+
   /** La persona ha confermato il progetto in questo file: da ora è di questo computer. */
   trust(path: string): void {
     let content: Buffer
