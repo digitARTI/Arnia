@@ -8,7 +8,7 @@ import { setEngineNotices } from './handlers/runs'
 import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
 import { createLogin, startedInBackground } from './login'
 import { createNotifier, systemNotice, type NoticeTarget } from './notify'
-import { systemZone, watchZone } from './timezone'
+import { intlZone, systemZone, watchZone, windowsZoneReader } from './timezone'
 import { createPanelWindow, panelTargetOfNotice } from './panel'
 import { registerServices } from './services'
 import { createSystemTray } from './tray'
@@ -256,7 +256,11 @@ function start(): void {
     powerMonitor.on('shutdown', () => lifecycle.systemShutdown())
     app.on('browser-window-created', (_event, win) => win.on('session-end', () => lifecycle.systemShutdown()))
     // Il fuso orario del sistema, riletto ogni minuto e al risveglio: Node tiene quello letto all'avvio (O, voce 4).
-    const zones = watchZone({ read: () => systemZone(), changed: (zone) => engine.send('system', { event: 'timezone', zone }) })
+    // Su Windows togliere TZ porta a UTC: lì si rilegge con tzutil (windowsZoneReader).
+    const zones = watchZone({
+      ...(process.platform === 'win32' ? { read: windowsZoneReader(), initial: intlZone() } : { read: () => systemZone() }),
+      changed: (zone) => engine.send('system', { event: 'timezone', zone }),
+    })
     powerMonitor.on('suspend', () => engine.send('system', { event: 'suspend' }))
     powerMonitor.on('resume', () => {
       engine.send('system', { event: 'resume' })

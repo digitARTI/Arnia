@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Ripetizione delle chiamate ai modelli e diario degli effetti (docs/tappa-3.md, 4.1 e 4.2), uno per uno,
 // sopra un archivio in memoria.
+import { resolve } from 'node:path'
 import { argsHash, hasSideEffects, journalTool, verifyOf, DONE_BY_PERSON } from '../src/engine/journal'
 import { MAX_RECORDED_CHARS, replayChat, requestHash } from '../src/engine/replay'
 import { openStore, type Store } from '../src/engine/store'
@@ -145,7 +146,7 @@ describe('diario degli effetti', () => {
     const j = journal()
     expect(await j.tool(write(), signal())).toBe('Written a.txt')
     expect(store.effectOf(RUN, 'agente#2')).toMatchObject({ status: 'done', side_effect: 1, result: 'Written a.txt' })
-    expect(JSON.parse(store.effectOf(RUN, 'agente#2')!.verify_json!)).toMatchObject({ kind: 'file', path: '/tmp/lavoro/a.txt' })
+    expect(JSON.parse(store.effectOf(RUN, 'agente#2')!.verify_json!)).toMatchObject({ kind: 'file', path: resolve('/tmp/lavoro', 'a.txt') })
     expect(await j.tool(write(), signal())).toBe('Written a.txt')
     expect(j.executed).toHaveLength(1)
   })
@@ -212,7 +213,7 @@ describe('diario degli effetti', () => {
   })
 
   it('verifica possibile solo per write_file dentro la cartella', () => {
-    expect(verifyOf(write())).toMatchObject({ kind: 'file', path: '/tmp/lavoro/a.txt' })
+    expect(verifyOf(write())).toMatchObject({ kind: 'file', path: resolve('/tmp/lavoro', 'a.txt') })
     expect(verifyOf(write({ args: { path: '../fuori.txt', content: 'x' } }))).toBeNull()
     expect(verifyOf(write({ folder: 'relativa' }))).toBeNull()
     expect(verifyOf(write({ server: 'srv' }))).toBeNull()
