@@ -15,7 +15,8 @@ export function ModuleChooser(props: {
   label: string
   searchLabel: string
   /** Nella finestra: la ricerca prende il fuoco all'apertura. */
-  autoFocus?: boolean
+  /** Nella finestra Aggiungi modulo la ricerca riceve il fuoco all'apertura (lo fa Dialog). */
+  focusSearch?: boolean
   onAdd: (def: ModuleDefinition) => void
 }) {
   const { lang, t, onAdd } = props
@@ -89,7 +90,8 @@ export function ModuleChooser(props: {
     return () => clearTimeout(timer)
   }, [said])
 
-  let position = -1
+  // La posizione di ogni modulo nell'elenco piatto, nell'ordine dei gruppi.
+  const positionOf = new Map(groups.flatMap((g) => g.defs).map((def, i) => [def.type, i]))
   return (
     <div className="chooser">
       <label htmlFor={searchId}>{props.searchLabel}</label>
@@ -98,7 +100,7 @@ export function ModuleChooser(props: {
         type="search"
         autoComplete="off"
         value={query}
-        data-autofocus={props.autoFocus || undefined}
+        data-autofocus={props.focusSearch || undefined}
         onChange={(e) => {
           setQuery(e.target.value)
           setIndex(0)
@@ -118,8 +120,7 @@ export function ModuleChooser(props: {
               {g.family.label[lang]}
             </div>
             {g.defs.map((def) => {
-              position += 1
-              const i = position
+              const i = positionOf.get(def.type) ?? -1
               return (
                 <div
                   key={def.type}

@@ -25,7 +25,7 @@ export function addDialog(ctx: {
         t={t}
         label={t('add.title')}
         searchLabel={t('dialog.filter')}
-        autoFocus
+        focusSearch
         onAdd={(def) => {
           close()
           add(def)

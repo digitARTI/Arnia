@@ -38,7 +38,7 @@ describe('il Registro', () => {
   it('con il dettaglio massimo il passo dice anche la famiglia', () => {
     show('detailed')
     expect(items()[1].textContent).toContain('Classifica, pensa.')
-    expect(screen.queryByText(/Domanda, parte\./)).toBeTruthy()
+    expect(screen.getByText(/Domanda, parte\./)).toBeTruthy()
   })
   it('con il dettaglio normale no', () => {
     show()

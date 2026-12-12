@@ -653,6 +653,20 @@ Passi per il servizio di riserva (voce 3.13, passi 42.1–42.4) e per i tre temp
 | 42.11 | Nella finestra dell'automazione, tra i campi da collegare agli Ingressi dell'innesco email c'è `rispondi_a`. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
 | 42.12 | *Riepilogo giornaliero*: con "Esegui ora" dal pannello, la risposta da approvare arriva in coda. Dopo il sì, la scrittura chiede ancora, e nella cartella c'è `riepilogo-AAAA-MM-GG.md`. | Come descritto nel passo | Mac e Windows, tutti gli screen reader |
 
+## 43. Il linguaggio comune: Moduli, Struttura e scheda
+
+Passi per la prima tappa del linguaggio comune (design in `docs/superpowers/specs/2026-12-12-linguaggio-comune-design.md`).
+
+| Passo | Che cosa fare e che cosa si sente | Atteso | Vale per |
+| --- | --- | --- | --- |
+| 43.1 | F6 fino alla zona Moduli. Si sente "Moduli", poi la ricerca. Con Tab si entra nell'elenco: ogni gruppo si annuncia con il nome della famiglia (Parte, Pensa, Decide la strada, Agisce, Risponde, Componi e riusa), ogni modulo con nome e cosa fa in breve. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 43.2 | Scrivi "risp" nella ricerca: dopo un attimo si sente quanti moduli restano. Esc svuota la ricerca. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 43.3 | Sul modulo Condizione, leggi la scheda sotto l'elenco: una frase con famiglia, cosa riceve, cosa fa, cosa consegna e "Può chiedere il permesso" solo per i moduli che lo possono fare. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 43.4 | Nella Struttura, su un modulo Condizione: la riga dice "strada Sì: consegna a …" per i figli. Con l'annuncio "Dettagliato" (Impostazioni) ogni riga dice anche la famiglia: "Domanda, parte. …". | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 43.5 | Nelle Proprietà di un Modello con Ollama, la scheda dice "Resta sul computer"; cambia il servizio con uno in rete e la scheda dice "Usa internet o il computer". | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 43.6 | Con un problema nel progetto, F6 passa per la zona Problemi. Correggi l'ultimo problema stando dentro la zona: la zona sparisce, il fuoco va alle Proprietà e non si perde. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 43.7 | Apri un progetto vecchio con moduli chiamati "Ingresso" e "Uscita": i nomi restano, il tipo si legge "Domanda" e "Risposta", ed esegue fino alla fine. | Come descritto nel passo | Tutti |
+
 ## Cose che nessuna prova della tappa 3 ha coperto
 
 Da provare appena possibile, perché non sono state verificate nemmeno in automatico sull'app vera:

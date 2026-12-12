@@ -258,6 +258,14 @@ Design in [docs/superpowers/specs/2026-12-12-onboarding-progetti-design.md](docs
 - **Configurazione guidata:** al primo avvio, cinque passi saltabili (lingua, esperienza, aspetto, servizio AI, primo progetto). Se il sistema segnala uno screen reader (VoiceOver sul Mac, il flag di sistema su Windows) propone l'esperienza essenziale. Si riapre dal menu Aiuto. Le installazioni già in uso la saltano.
 - Da fare: provare la configurazione guidata con NVDA e l'Assistente vocale su Windows, e con VoiceOver sul Mac (il copione manuale non la copre ancora).
 
+### Linguaggio comune (12 dicembre 2026)
+
+Analisi in [docs/redesign-analisi.md](docs/redesign-analisi.md), design in [docs/superpowers/specs/2026-12-12-linguaggio-comune-design.md](docs/superpowers/specs/2026-12-12-linguaggio-comune-design.md), piano in [docs/superpowers/plans/2026-12-12-linguaggio-comune.md](docs/superpowers/plans/2026-12-12-linguaggio-comune.md).
+
+- **Prima tappa, l'editor (fatta):** sei famiglie di moduli con colore e icona; la scheda "riceve → fa → consegna" con i segni calcolati dai dati; la zona Moduli a famiglie; le parole "consegna a", strade, Domanda e Risposta; Struttura, diagramma, Proprietà e Registro con le icone; il diagramma come zona più grande, Problemi solo quando serve, il miele per azione e lavoro.
+- **Seconda tappa (da fare):** finestre di dialogo, pagina Progetti, configurazione guidata, pannello Automazioni e guida (dopo l'unione del ramo `claude/guida`) con le stesse parole e gli stessi segni.
+- Da fare: provare la zona Moduli, la Struttura e la scheda con NVDA e VoiceOver (copione 43).
+
 ## 9. Tappa 4: apertura
 
 Scopo: profili dei servizi, condivisione e pubblicazione.

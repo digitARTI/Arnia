@@ -115,7 +115,10 @@ Base neutra fredda su una fuga calda appena tinta di miele, come Tassello tinge 
 ### Accento
 - **Miele** (`--accent`): azione principale (Esegui/Ferma, pulsanti `.primary`/`.is-primary`), cella che lavora, bordo della zona corrente, marchio. Testo sopra: `--on-accent`.
 - **Miele scuro** (`--accent-text`, `--focus`): anello di fuoco, bordo della selezione, collegamenti percorsi, `accent-color` di caselle e pulsanti di scelta. Passa AA su `--surface`.
-- **Miele tenue** (`--accent-soft`): sfondo della riga selezionata, del Risultato e della riga della tabella a fuoco.
+- **Miele tenue** (`--accent-soft`): sfondo del Risultato, delle celle che hanno lavorato e della riga della tabella a fuoco. La riga scelta di un elenco non ha il fondo di miele: ha un filetto a sinistra.
+
+### Famiglie dei moduli
+Ogni modulo appartiene a una famiglia (`src/shared/families.ts`), e ogni famiglia ha un colore smorzato e un'icona (`FamilyIcon` in `experience/Icons.tsx`). Le famiglie, nell'ordine in cui scorre un progetto: **Parte** (`--fam-starts`, blu), **Pensa** (`--fam-thinks`, viola), **Decide la strada** (`--fam-paths`, arancio), **Agisce** (`--fam-acts`, verde), **Risponde** (`--fam-answers`, ocra), **Componi e riusa** (`--fam-compose`, grigio). Ognuna ha anche la variante tenue `--fam-<id>-soft` per il fondo dell'icona, di giorno e di sera. Il colore sta solo sulle icone dei moduli: mai su testi, bordi di zona o pulsanti. Ogni colore regge 3:1 sul suo fondo (`tests/family-colors.test.ts`); con i colori forzati le icone diventano `CanvasText` su `Canvas` con un bordo.
 
 ### Neutri
 - **Fuga** (`--grout`): lo sfondo della finestra, tra i riquadri.
@@ -134,7 +137,11 @@ Con `prefers-color-scheme: dark` o `data-theme="dark"`: `--grout` #15120d, `--su
 Ogni testo regge 4.5:1 in tutti e due i temi e in tutte e due le esperienze. Lo controllano axe in `e2e/finestra-principale.spec.ts`, `e2e/accessibilita.spec.ts` ed `e2e/pannello-automazioni.spec.ts`. Il testo SVG del telaino sta su `--surface` o su `--accent` con `--on-accent`.
 
 ### Regole
-**La regola del miele.** Il miele compare solo per tre cose: ciò che sta lavorando, ciò che è scelto, l'azione principale. Un elemento ambrato che non è nessuna delle tre è un errore.
+**La regola del miele.** Il miele vuol dire azione e lavoro: il pulsante Esegui, ciò che ha lavorato (le celle che hanno finito, il Risultato) e il contorno di dove sei. La riga scelta ha solo un filetto. I colori delle famiglie stanno solo sulle icone, il rosso solo sui problemi. Un elemento ambrato che non è nessuna di queste cose è un errore.
+
+**La regola della scheda.** Un modulo si presenta sempre con la stessa scheda (`zones/ModuleCard.tsx`): icona e famiglia, poi *Riceve*, *Fa*, *Consegna*, poi i segni (*Chiede il permesso*, *Usa internet o il computer*, *Resta sul computer*). I segni si calcolano dai dati veri del modulo (`signsOf` in `src/shared/module-card.ts`), mai da una tabella scritta a mano: nella libreria valgono per il tipo e sono al condizionale, nelle Proprietà valgono per il modulo così com'è configurato.
+
+**Le parole.** Un collegamento si dice "consegna a". Un'uscita di un modulo che sceglie la strada (Condizione, Smista, Approvazione, "Non riesce") si dice *strada*. La fine è "qui finisce"; un modulo già elencato sopra è "consegna anche a … , già sopra". I moduli di inizio e fine si chiamano Domanda e Risposta; i nomi già dati nei progetti non si toccano.
 
 **La regola del segno.** Uno stato non è mai solo colore. La cella scelta ha un contorno spesso; quella che lavora è piena e ha un bordo scuro; quella con un problema ha il bordo tratteggiato e un "!"; un campo sbagliato ha il bordo tratteggiato e il messaggio con il "!".
 
@@ -156,11 +163,11 @@ La radice del documento resta al 100%, perché la dimensione del testo delle Imp
 
 `main` è una colonna di riquadri con `--gap` di spazio e di margine: barra in alto, zone, barra di stato.
 
-- **Da 72rem, tutte e due le esperienze:** `main` è alto quanto la finestra e ogni zona scorre da sola, con il titolo che resta in cima. Tre colonne: `minmax(15rem, 19rem)` | `1fr` | `minmax(17rem, 22rem)`. A sinistra Libreria sopra Struttura, al centro il diagramma sopra il Registro, a destra Proprietà sopra Problemi. Senza diagramma il Registro prende il centro.
+- **Da 72rem, tutte e due le esperienze:** `main` è alto quanto la finestra e ogni zona scorre da sola, con il titolo che resta in cima. Tre colonne: `minmax(16rem, 20rem)` | `1fr` | `minmax(18rem, 23rem)`; righe `1.5fr` | `0.5fr` | `minmax(11rem, 34%)`. A sinistra Moduli sopra Struttura; al centro il diagramma, la zona più grande (circa due terzi dell'altezza), con il Registro sotto; a destra le Proprietà a tutta altezza. Problemi c'è solo quando ci sono problemi, e allora prende il fondo della colonna di destra (classe `.has-problems`). Senza diagramma il Registro prende il centro.
 - **Sotto i 72rem:** una colonna e la pagina scorre.
 - **Zoom al 200% o finestra bassa** (`max-height: 34rem` o `max-width: 40rem`): niente scorrimenti dentro scorrimenti e le scorciatoie si nascondono.
 
-L'ordine nel DOM (e quindi di F6) è Libreria, Struttura, Proprietà, Problemi, Registro, Diagramma: la griglia li dispone con le aree, senza cambiare l'ordine. La barra in alto e la barra di stato non sono zone e F6 le salta.
+L'ordine nel DOM (e quindi di F6) è Moduli, Struttura, Proprietà, Problemi (solo se ce ne sono), Registro, Diagramma. Se Problemi sparisce mentre il fuoco è dentro, il fuoco va alle Proprietà: la griglia li dispone con le aree, senza cambiare l'ordine. La barra in alto e la barra di stato non sono zone e F6 le salta.
 
 ## Elevation & Depth
 
@@ -173,10 +180,10 @@ Raggi `--r-xs` 4px, `--r-sm` 6px (controlli, righe), `--r` 10px (riquadri intern
 ## Components
 
 ### Barra in alto
-Tre riquadri: il marchio con "Arnia", il progetto (nome tagliato con i puntini e intero nel `title`, "modifiche non salvate" sotto) e il gruppo "Comandi principali" con Tutti i comandi, Aggiungi modulo ed Esegui/Ferma. Esegui è pieno in miele e ha una larghezza minima fissa, così il cambio con Ferma non sposta niente. Le scorciatoie in `kbd` sono `aria-hidden`.
+Tre riquadri: il marchio con "Arnia", il progetto (nome tagliato con i puntini e intero nel `title`, "modifiche non salvate" sotto) e il gruppo "Comandi principali" con Tutti i comandi, Aggiungi modulo ed Esegui/Ferma. Il nome del progetto è un titolo (1.0625rem, 700), senza riquadro. Esegui è pieno in miele e ha una larghezza minima fissa, così il cambio con Ferma non sposta niente. Le scorciatoie non si scrivono sui pulsanti: stanno nel `title`.
 
 ### Barra di stato
-Un `footer` con il gruppo "Barra di stato". A sinistra le pillole dello stato (Pronto / In esecuzione / In attesa di te) e dei problemi, poi il suggerimento sui tasti (`aria-hidden`, perché per lo screen reader lo stesso testo sta sopra le zone). A destra Esperienza, Automazioni e Impostazioni. Non è una regione live: gli annunci restano quelli di sempre.
+Un `footer` con il gruppo "Barra di stato". A sinistra le pillole dello stato (Pronto / In esecuzione / In attesa di te) e dei problemi: con problemi il conteggio è un pulsante che porta al primo. Il suggerimento sui tasti non si vede: per lo screen reader sta sopra le zone. A destra Esperienza, Automazioni e Impostazioni. Non è una regione live: gli annunci restano quelli di sempre.
 
 ### Pulsanti
 Piatti: `--surface-2`, senza bordo, `--r-sm`, alti 1.875rem. Hover `--hover`, pressione `--pressed`. Principale (`.primary`, `.is-primary`): `--accent`. Pericolo (`.is-danger`, `.panel-stop`): testo e bordo `--danger`. Fuoco: anello di 3px `--focus` con 2px di distacco.
@@ -185,10 +192,13 @@ Piatti: `--surface-2`, senza bordo, `--r-sm`, alti 1.875rem. Hover `--hover`, pr
 Bordo 1px `--line-strong`, alti 1.875rem. Errore: bordo `--danger` tratteggiato e `.field-error` con il "!". Le etichette delle caselle e dei pulsanti di scelta sono testo normale accanto al controllo.
 
 ### Elenchi e albero
-Righe compatte; hover `--hover`; selezione `--accent-soft` con bordo `--accent-text`. Nell'albero si incornicia solo la riga.
+Righe compatte; hover `--hover`; selezione `--surface-2` con un filetto di miele a sinistra. Nell'albero si incornicia solo la riga. La zona Moduli raggruppa i moduli per famiglia, una riga per modulo (icona, nome, cosa fa in breve) e sotto la scheda del modulo scelto; "Aggiungi modulo" è la stessa libreria dentro una finestra. Nella Struttura ogni riga ha l'icona della famiglia, il tipo se diverso dal nome, "consegna a …" e, sotto un modulo che sceglie la strada, la pastiglia della strada.
 
 ### Zone
 Riquadri `--surface` con il titolo su un divisore. La zona corrente ha un bordo interno di 2px in miele.
+
+- **Proprietà:** in cima la scheda del modulo, poi i problemi di quel modulo (pulsanti che portano al campo), poi i campi. I campi in più stanno dietro "Mostra altri N campi"; la modalità Semplice/Avanzata delle Impostazioni decide solo se partono chiusi o aperti.
+- **Registro:** il Risultato in un riquadro di miele tenue, poi i passi con l'icona della famiglia e un pallino di stato (miele fatto, rosso fallito); la parola dello stato è disegnata dal CSS e lo screen reader non la sente due volte.
 
 ### Pannello Automazioni
 Testata, schede e foglio come riquadri. La scheda scelta è sottolineata in miele. Tabella compatta: intestazioni 0.75rem `--text-3`, divisori `--line`, riga a fuoco `--accent-soft` con un filetto. Le azioni di riga (interruttore Attiva, Modifica…, Esegui ora, Cronologia, Elimina…) sono pulsanti piatti piccoli: da 80rem stanno su una riga sola, sotto vanno a capo senza sovrapporsi.
@@ -228,11 +238,13 @@ Riquadri, campi e pulsanti con bordo `CanvasText`. Selezione in `Highlight`/`Hig
 - **Do** mettere ogni nuova animazione dentro `prefers-reduced-motion: no-preference` e `:root[data-ui='visual']`.
 - **Do** dare a ogni disegno `aria-hidden="true"` e un equivalente testuale.
 - **Do** aggiungere la regola `forced-colors: active` per ogni nuovo elemento colorato.
+- **Do** presentare un modulo nuovo con la scheda e l'icona della sua famiglia, e dire i collegamenti con "consegna a".
 - **Do** verificare al 200%: un solo scorrimento, niente scorrimento orizzontale.
 - **Do** tenere le misure in `rem`: la dimensione del testo delle Impostazioni deve ingrandire tutto.
 
 ### Don't:
 - **Don't** usare il miele per decorare, per i link o per gli avvisi.
+- **Don't** usare i colori delle famiglie fuori dalle icone dei moduli.
 - **Don't** affidare uno stato al solo colore.
 - **Don't** dare un bordo a ogni pulsante: solo l'azione principale si distingue.
 - **Don't** mettere una dimensione di testo sulla radice del documento.

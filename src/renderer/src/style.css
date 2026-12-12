@@ -492,6 +492,7 @@ textarea.review { width: 100%; font: inherit; }
 }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
 @keyframes step-in { from { opacity: 0; translate: -10px 0; } }
+@keyframes stamp { from { opacity: 0; scale: 1.6; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; translate: 0 10px; scale: 0.985; } }
 @keyframes buzz { to { scale: 1 0.6; } }
