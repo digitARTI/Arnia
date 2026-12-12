@@ -73,7 +73,7 @@ describe('Conoscenza nel motore', () => {
     expect(validate(project(), builtinModules)).toEqual([])
     expect(loadProject(JSON.parse(JSON.stringify(project()))).ok).toBe(true)
     expect(validate(project({ folder: '' }), builtinModules).map((x) => `${x.code}:${x.fieldId}`)).toEqual(['missing-field:folder'])
-    expect(powersOf(project()).filter((p) => p.kind === 'read')).toEqual([{ module: 'Documenti', inner: false, kind: 'read', folder: FOLDER }])
+    expect(powersOf(project()).filter((p) => p.kind === 'read')).toEqual([{ module: 'Documenti', type: 'knowledge', inner: false, kind: 'read', folder: FOLDER }])
   })
 
   it('chiede i brani per la domanda e li unisce alle istruzioni del modello', async () => {
