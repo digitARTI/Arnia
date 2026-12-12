@@ -3,6 +3,7 @@
 import { useId, type ReactNode } from 'react'
 import type { AutomationItem, AutomationList } from '../automations/api'
 import { cycleText, stateText, triggerText } from '../automations/words'
+import { TriggerIcon } from '../experience/Icons'
 import { statusText } from '../automations/words'
 import { when, type PanelContext } from './context'
 import { onTableKeyDown } from './tableKeys'
@@ -49,7 +50,7 @@ export function AutomationsTab(props: {
         <button type="button" onClick={props.onPause}>
           {list?.paused ? t('auto.panel.resumeAll') : t('auto.panel.pauseAll')}
         </button>
-        <button type="button" className="panel-stop" onClick={props.onStopAll}>
+        <button type="button" className="panel-stop is-danger" onClick={props.onStopAll}>
           {t('auto.panel.stopAll')}
         </button>
         <button type="button" onClick={props.onSettings}>
@@ -81,7 +82,6 @@ export function AutomationsTab(props: {
               <thead>
                 <tr>
                   <th scope="col">{t('auto.panel.col.name')}</th>
-                  <th scope="col">{t('auto.panel.col.project')}</th>
                   <th scope="col">{t('auto.panel.col.trigger')}</th>
                   <th scope="col">{t('auto.panel.col.state')}</th>
                   <th scope="col">{t('auto.panel.col.next')}</th>
@@ -92,11 +92,16 @@ export function AutomationsTab(props: {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id} data-id={item.id}>
-                    <th scope="row">{item.name}</th>
-                    <td>{item.projectName}</td>
+                    <th scope="row">
+                      {item.name}
+                      <span className="visually-hidden">,</span>{' '}
+                      <span className="row-project">{t('auto.panel.projectOf', { project: item.projectName })}</span>
+                    </th>
                     <td>
-                      <span className="trigger-kind" data-kind={item.triggerKind} aria-hidden="true" />
-                      {triggerText(item, lang, t)}
+                      <span className="trigger-cell">
+                        <TriggerIcon kind={item.triggerKind} />
+                        {triggerText(item, lang, t)}
+                      </span>
                     </td>
                     <td data-state={item.state === 'error' ? 'error' : item.enabled && !list.paused ? 'on' : 'off'}>{stateText(item, list.paused, t)}</td>
                     <td>{item.nextDue !== null && item.enabled && !list.paused ? when(ctx, item.nextDue) : t('auto.panel.next.none')}</td>

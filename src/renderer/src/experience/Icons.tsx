@@ -83,6 +83,29 @@ export const FamilyIcon = ({ family }: { family: Family }) => (
   </svg>
 )
 
+const TRIGGER_PATHS: Record<'schedule' | 'file' | 'email' | 'webhook', string[]> = {
+  // Un orologio.
+  schedule: ['M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14Z', 'M10 6.5V10l2.5 1.75'],
+  // Una cartella.
+  file: ['M2.75 6V15a1.25 1.25 0 0 0 1.25 1.25h12A1.25 1.25 0 0 0 17.25 15V7.75A1.25 1.25 0 0 0 16 6.5H10L8.25 4.5H4A1.25 1.25 0 0 0 2.75 5.75Z'],
+  // Una busta.
+  email: ['M3.25 5.25h13.5v9.5H3.25Z', 'M3.5 5.75 10 10.75l6.5-5'],
+  // Due anelli di catena.
+  webhook: ['M8.5 11.5l3-3', 'M9.25 6.25l1.5-1.5a3 3 0 0 1 4.5 4.5l-1.5 1.5', 'M10.75 13.75l-1.5 1.5a3 3 0 0 1-4.5-4.5l1.5-1.5'],
+}
+
+/** L'icona dell'innesco di un'automazione: blu come la famiglia Parte, perché fa partire il progetto. */
+export const TriggerIcon = ({ kind }: { kind: string }) => {
+  const paths = TRIGGER_PATHS[kind as keyof typeof TRIGGER_PATHS] ?? TRIGGER_PATHS.schedule
+  return (
+    <svg className="fam-icon fam-starts trigger-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false" data-kind={kind}>
+      {paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  )
+}
+
 /** Le icone dei segni della scheda: lucchetto, mondo, schermo. */
 export const IconSign = ({ sign }: { sign: 'asks' | 'review' | 'network' | 'local' }) => (
   <Icon>

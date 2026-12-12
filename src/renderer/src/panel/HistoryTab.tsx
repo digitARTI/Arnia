@@ -6,6 +6,7 @@ import { costText, durationText, historyTriggerText, statusText, whyText } from 
 import { automationName, when, type PanelContext } from './context'
 import { projectOf, replayEvents, type Replayed } from './replay'
 import { onTableKeyDown } from './tableKeys'
+import { TriggerIcon } from '../experience/Icons'
 
 const STATUSES: readonly RunStatus[] = ['done', 'error', 'stopped', 'waiting', 'skipped', 'interrupted', 'refused', 'running', 'queued']
 const PERIODS = ['today', '7', '30', 'all'] as const
@@ -344,7 +345,19 @@ export function HistoryTab(props: { ctx: PanelContext; items: readonly Automatio
                   <tr key={entry.id} data-run={entry.id}>
                     <th scope="row">{when(ctx, entry.queued_at)}</th>
                     <td>{nameOf(entry)}</td>
-                    <td>{historyTriggerText(entry, lang, t, ctx.timeZone, items.find((i) => i.id === entry.automation_id)?.triggerKind)}</td>
+                    <td>
+                      {(() => {
+                        const kind = items.find((i) => i.id === entry.automation_id)?.triggerKind
+                        // L'icona solo quando a farla partire è stato davvero l'innesco, non una mano o una ripetizione.
+                        const fired = kind && entry.automation_id && !['rerun', 'manual', 'chat', 'case'].includes(entry.kind)
+                        return (
+                          <span className="trigger-cell">
+                            {fired && <TriggerIcon kind={kind} />}
+                            {historyTriggerText(entry, lang, t, ctx.timeZone, kind)}
+                          </span>
+                        )
+                      })()}
+                    </td>
                     <td data-state={entry.status}>{outcome(entry)}</td>
                     <td>{durationText(entry, t)}</td>
                     <td>{costText(entry.cost_usd, lang, t)}</td>

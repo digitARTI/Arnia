@@ -27,7 +27,7 @@ import { PendingTab, queueRows, type QueueRow } from './PendingTab'
 export type PanelServices = Pick<Services, 'setSettings' | 'openProject' | 'openRecent' | 'onMenuCommand' | 'onSettingsChanged'> & { automations: AutomationServices }
 
 /** I comandi della tabella unica che valgono anche nel pannello. */
-const PANEL_COMMANDS: readonly CommandId[] = ['automations', 'history', 'approvals', 'stopAll', 'pauseAutomations', 'newAutomation', 'settings', 'nextZone', 'prevZone']
+const PANEL_COMMANDS: readonly CommandId[] = ['automations', 'history', 'approvals', 'stopAll', 'pauseAutomations', 'newAutomation', 'settings', 'nextZone', 'prevZone', 'help', 'shortcuts']
 
 type Answering =
   | { kind: 'review'; row: QueueRow; item: PendingItem }
@@ -39,6 +39,7 @@ type PanelDialog =
   | { kind: 'delete'; item: AutomationItem }
   | { kind: 'form'; mode: FormMode }
   | { kind: 'settings' }
+  | { kind: 'keys' }
   | Answering
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
@@ -322,6 +323,9 @@ export function Panel(props: {
     settings: () => setDialog({ kind: 'settings' }),
     nextZone: () => moveRegion(1),
     prevZone: () => moveRegion(-1),
+    // Le istruzioni da tastiera non sono più scritte sullo schermo: Guida e Scorciatoie le mostrano.
+    help: () => setDialog({ kind: 'keys' }),
+    shortcuts: () => setDialog({ kind: 'keys' }),
   }
   const live = useRef({ actions, busy: false, overrides: settings.shortcuts })
   useLayoutEffect(() => {
@@ -380,6 +384,21 @@ export function Panel(props: {
   const renderDialog = (): ReactNode => {
     if (!dialog || !ctx) return null
     const close = () => setDialog(null)
+    if (dialog.kind === 'keys') {
+      return (
+        <Dialog title={t('auto.panel.keysTitle')} onClose={close}>
+          <ul className="keys-list">
+            <li>{t('auto.panel.hint')}</li>
+            <li>{keysText}</li>
+          </ul>
+          <div className="dialog-actions">
+            <button type="button" className="is-primary" data-autofocus onClick={close}>
+              {t('auto.panel.keysOk')}
+            </button>
+          </div>
+        </Dialog>
+      )
+    }
     if (dialog.kind === 'delete') {
       return (
         <Dialog title={t('auto.panel.deleteTitle', { name: dialog.item.name })} onClose={close}>
@@ -500,6 +519,10 @@ export function Panel(props: {
     )
   }
 
+  const keysText = [
+    `${COMMANDS.stopAll.label[lang]}: ${shortcutText('stopAll', lang, isMac, settings.shortcuts)}`,
+    `${COMMANDS.approvals.label[lang]}: ${shortcutText('approvals', lang, isMac, settings.shortcuts)}`,
+  ].join('. ')
   const count = rows?.length ?? 0
   const tabLabel = (id: PanelTab) =>
     id === 'pending' ? (count > 0 ? t('auto.panel.tab.pendingCount', { n: String(count) }) : t('auto.panel.tab.pending')) : t(`auto.panel.tab.${id}`)
@@ -509,7 +532,7 @@ export function Panel(props: {
       <main className="panel" ref={mainRef} inert={dialog !== null}>
         <header className="panel-head">
           <h1>{t('auto.panel.title')}</h1>
-          <p className="hint">{t('auto.panel.hint')}</p>
+          <p className="visually-hidden">{t('auto.panel.hint')}</p>
         </header>
         <div className="panel-tabs" role="tablist" aria-label={t('auto.panel.tabs')} data-region="tabs">
           {PANEL_TABS.map((id) => (
@@ -550,12 +573,7 @@ export function Panel(props: {
           {tab === 'history' && <HistoryTab key={historyFocus?.seq ?? 0} ctx={ctx} items={list?.items ?? []} focus={historyFocus} />}
           {tab === 'pending' && <PendingTab ctx={ctx} items={list?.items ?? []} rows={rows} headingId={headingId} onAnswer={(row) => void answer(row)} />}
         </div>
-        <p className="hint panel-keys">
-          {[
-            `${COMMANDS.stopAll.label[lang]}: ${shortcutText('stopAll', lang, isMac, settings.shortcuts)}`,
-            `${COMMANDS.approvals.label[lang]}: ${shortcutText('approvals', lang, isMac, settings.shortcuts)}`,
-          ].join('. ')}
-        </p>
+        <p className="visually-hidden">{keysText}</p>
       </main>
       {renderDialog()}
       <div className="visually-hidden" aria-live="assertive" aria-atomic="true" data-channel="urgent">

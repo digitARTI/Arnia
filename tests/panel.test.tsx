@@ -71,14 +71,48 @@ describe('pannello Automazioni', () => {
     setup()
     const table = await screen.findByRole('table', { name: '2 automazioni, 1 attiva' })
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent)
-    expect(headers).toEqual(['Nome', 'Progetto', 'Innesco', 'Stato', 'Prossima esecuzione', 'Ultima esecuzione', 'Azioni'])
-    const rowHeaders = within(table).getAllByRole('rowheader').map((h) => h.textContent)
-    expect(rowHeaders).toEqual(['Riepilogo mattino', 'Smista fatture'])
+    expect(headers).toEqual(['Nome', 'Innesco', 'Stato', 'Prossima esecuzione', 'Ultima esecuzione', 'Azioni'])
+    // Il progetto sta sotto il nome, nella stessa cella.
+    expect(within(table).getByRole('rowheader', { name: 'Riepilogo mattino, progetto Riepilogo giornaliero' })).toBeTruthy()
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2)
     const first = within(table).getAllByRole('row')[1]
     expect(within(first).getByText('Ogni giorno feriale alle 8:30')).toBeTruthy()
     expect(within(first).getByRole('cell', { name: 'Attiva' })).toBeTruthy()
     expect(within(first).getByText('lunedì 14 dicembre alle 8:30')).toBeTruthy()
     expect(within(first).getByText('Mai')).toBeTruthy()
+  })
+
+  it('ogni innesco ha la sua icona, nascosta allo screen reader', async () => {
+    setup()
+    const table = await screen.findByRole('table')
+    const first = within(table).getAllByRole('row')[1]
+    const cell = within(first).getByRole('cell', { name: 'Ogni giorno feriale alle 8:30' })
+    const icon = cell.querySelector('svg.trigger-icon')
+    expect(icon?.getAttribute('aria-hidden')).toBe('true')
+    expect(icon?.getAttribute('data-kind')).toBe('schedule')
+  })
+
+  it('le istruzioni da tastiera sono solo per lo screen reader; Scorciatoie le mostra', async () => {
+    const { user } = setup()
+    await screen.findByRole('table')
+    const hint = screen.getByText('Frecce per cambiare sezione. F6 passa tra sezioni, comandi e contenuto.')
+    expect(hint.closest('.visually-hidden')).toBeTruthy()
+    expect(screen.getByText(/^Ferma tutto: /).closest('.visually-hidden')).toBeTruthy()
+    await user.keyboard('{F1}')
+    const dialog = await screen.findByRole('dialog', { name: 'Scorciatoie del pannello' })
+    expect(within(dialog).getByText(/F6/)).toBeTruthy()
+    expect(within(dialog).getByText(/^Ferma tutto/)).toBeTruthy()
+    const ok = within(dialog).getByRole('button', { name: 'Ho capito' })
+    expect(ok.className).toContain('is-primary')
+    await user.click(ok)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('pesa solo l’interruttore: le altre azioni sono piatte, Ferma tutto è in rosso', async () => {
+    setup()
+    await screen.findByRole('table')
+    expect(screen.getByRole('button', { name: 'Ferma tutto' }).classList.contains('is-danger')).toBe(true)
+    expect(document.querySelectorAll('.row-actions .is-primary')).toHaveLength(0)
   })
 
   it('i pulsanti dicono il nome dell’automazione; l’interruttore usa aria-pressed', async () => {

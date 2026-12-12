@@ -15,6 +15,7 @@ import { MissedField } from './ScheduleFields'
 import { TRIGGER_TYPES } from './triggers'
 import type { TriggerKind } from './types'
 import { whyText } from './words'
+import { TriggerIcon } from '../experience/Icons'
 
 /** `preset`: da un template di automazione (3.15), l'innesco e gli Ingressi da cui partire. */
 export type FormMode = { kind: 'new'; project: Project; sourcePath: string | null; preset?: AutomationPreset } | { kind: 'edit'; item: AutomationItem }
@@ -279,6 +280,7 @@ export function AutomationForm(props: {
                     setErrors(({ trigger: _gone, ...rest }) => rest)
                   }}
                 />{' '}
+                <TriggerIcon kind={tt.kind} />
                 {t(`auto.form.trigger.${tt.kind}`)}
               </label>
             ))}
