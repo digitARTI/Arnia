@@ -193,6 +193,13 @@ Riquadri `--surface` con il titolo su un divisore. La zona corrente ha un bordo 
 ### Pannello Automazioni
 Testata, schede e foglio come riquadri. La scheda scelta è sottolineata in miele. Tabella compatta: intestazioni 0.75rem `--text-3`, divisori `--line`, riga a fuoco `--accent-soft` con un filetto. Le azioni di riga (interruttore Attiva, Modifica…, Esegui ora, Cronologia, Elimina…) sono pulsanti piatti piccoli: da 80rem stanno su una riga sola, sotto vanno a capo senza sovrapporsi.
 
+### Pagine Benvenuto e Progetti
+La finestra principale ha tre pagine: Benvenuto (la configurazione guidata), Progetti ed Editor. A ogni cambio di pagina il focus va sull'`h1` della pagina, che si annuncia.
+
+- **Progetti:** la stessa barra in alto dell'editor (marchio, titolo "Progetti", Nuovo progetto in miele, Apri da un'altra posizione) e la stessa barra di stato (Esperienza, Automazioni, Impostazioni). Al centro un riquadro largo al massimo 56rem: ricerca, poi una tabella vera (Nome, Ultima modifica, Moduli) con lo stile del pannello Automazioni. Il nome di ogni riga è un pulsante che apre il progetto; le frecce passano da una riga all'altra, F2 rinomina, Canc chiede conferma e sposta nel cestino. Sotto la tabella, in fila, le azioni sulla riga scelta (Apri, Rinomina, Duplica, Elimina). In fondo al riquadro, discreta, la cartella dei progetti.
+- **Benvenuto:** un riquadro centrato sulla fuga, largo al massimo 40rem. In alto il marchio e "Passo N di 5" (`--text-3`); poi l'`h1` del passo, che contiene anche il passo in testo nascosto. Le scelte sono riquadri con bordo `--line`: quella scelta ha il bordo in miele. Le note (screen reader rilevato, stato di Ollama) stanno su `--accent-soft`. In basso, su un divisore: Indietro a sinistra, Salta questo passo e Avanti (in miele) a destra; sotto, un collegamento discreto "Salta la configurazione".
+- Con i colori forzati: il riquadro e le scelte hanno il bordo `CanvasText`, la scelta fatta un contorno `Highlight`.
+
 ### Finestre
 `--surface`, bordo 1px `--line`, `--r-lg`, `--shadow`, al massimo 40rem e 84vh. Riquadri interni (anteprima, conversazione, conferme) con bordo 1px `--line` e `--r`.
 

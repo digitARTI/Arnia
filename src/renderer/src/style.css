@@ -748,3 +748,10 @@ input.short, select.short { max-width: 7rem; }
 }
 .welcome-skip:hover { color: var(--text); }
 .welcome-count::first-letter { text-transform: uppercase; }
+@media (forced-colors: active) {
+  .welcome-tile { border: 1px solid CanvasText; }
+  .welcome-choice { border-color: CanvasText; }
+  .welcome-choice:has(input:checked) { outline: 3px solid Highlight; outline-offset: -1px; box-shadow: none; }
+  .welcome-note { border: 1px solid CanvasText; }
+  .projects-table tbody tr[data-selected] th { outline: 2px solid CanvasText; outline-offset: -2px; }
+}

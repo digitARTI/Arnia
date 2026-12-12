@@ -249,6 +249,15 @@ Preparazione già fatta (10 dicembre 2026): ogni chiamata del motore a modelli, 
 
 **Criterio di uscita.** Un'automazione a orario e una su cartella funzionano per una settimana senza intervento, con cronologia leggibile e approvazioni gestite da screen reader.
 
+### Primo avvio e progetti (12 dicembre 2026)
+
+Design in [docs/superpowers/specs/2026-12-12-onboarding-progetti-design.md](docs/superpowers/specs/2026-12-12-onboarding-progetti-design.md), piano in [docs/superpowers/plans/2026-12-12-onboarding-progetti.md](docs/superpowers/plans/2026-12-12-onboarding-progetti.md).
+
+- **Cartella dei progetti:** i progetti stanno in Documenti/Arnia (si cambia nelle Impostazioni). La prima volta Arnia ci copia i progetti aperti di recente. Eliminare sposta nel cestino del sistema, mai cancellazioni definitive. Un progetto nuovo, duplicato o importato ha un identificativo nuovo, così non eredita i permessi di un altro; una copia eredita lo stato "ricevuto" dell'originale.
+- **Pagina Progetti:** tabella con ricerca; crea (vuoto, da un modello, da una descrizione), apri, rinomina, duplica, elimina, apri da un'altra posizione. Comando Progetti (Cmd/Ctrl+Maiusc+K) nella barra in alto e nel menu File. "Salva con nome" è diventato "Salva una copia…".
+- **Configurazione guidata:** al primo avvio, cinque passi saltabili (lingua, esperienza, aspetto, servizio AI, primo progetto). Se il sistema segnala uno screen reader (VoiceOver sul Mac, il flag di sistema su Windows) propone l'esperienza essenziale. Si riapre dal menu Aiuto. Le installazioni già in uso la saltano.
+- Da fare: provare la configurazione guidata con NVDA e l'Assistente vocale su Windows, e con VoiceOver sul Mac (il copione manuale non la copre ancora).
+
 ## 9. Tappa 4: apertura
 
 Scopo: profili dei servizi, condivisione e pubblicazione.
