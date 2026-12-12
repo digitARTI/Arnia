@@ -74,7 +74,7 @@ Ogni scelta si applica subito (la lingua cambia i testi, l'esperienza cambia la 
    - Se risponde: "Ollama è sul tuo computer, con N modelli" e la scelta proposta è usarlo.
    - Se no: due scelte, "Un servizio online con una chiave" (mostra i campi già esistenti del servizio: preset, chiave, prova) oppure "Lo faccio dopo". Un collegamento spiega come installare Ollama.
    - La prova della chiave usa la stessa funzione di oggi; il risultato si annuncia.
-5. **Primo progetto.** Tre scelte: Apri l'esempio guidato ("Agente per i documenti", proposta; se nella cartella c'è già un progetto nato dall'esempio si riapre quello invece di farne un'altra copia), Comincia da un progetto vuoto, Parti da un modello (apre la scelta dei modelli già esistente). **Inizia** crea il progetto nella cartella e apre l'Editor.
+5. **Primo progetto.** Tre scelte: Apri l'esempio guidato ("Assistente", quello che Arnia apre oggi al primo avvio; proposta; se nella cartella c'è già un progetto nato dall'esempio si riapre quello invece di farne un'altra copia), Comincia da un progetto vuoto, Parti da un modello (apre la scelta dei modelli già esistente). **Inizia** crea il progetto nella cartella e apre l'Editor.
 
 Completare o saltare tutto imposta `settings.onboarded = true`. La configurazione guidata si può riaprire dal menu Aiuto: **Configurazione guidata** (con `onboarded` già vero, l'ultimo passo diventa "Torna ai progetti").
 
