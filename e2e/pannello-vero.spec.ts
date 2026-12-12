@@ -62,9 +62,15 @@ test('il pannello vero: due automazioni del motore, un file e un webhook le fann
   expect(await ponte(page, 'chooseFolder', progetto.id)).toBe(cartella)
   expect(await ponte(page, 'activateAutomation', { id: 'fatture', name: 'Smista fatture', trigger: file, project: progetto, options: { inputs: { domanda: 'nome' } } })).toMatchObject({ ok: true })
   const path = randomBytes(32).toString('base64url')
-  expect(
-    await ponte(page, 'activateAutomation', { id: 'ordini', name: 'Ordini dal sito', trigger: { kind: 'webhook', path }, project: progetto, options: { inputs: { domanda: 'corpo' } } }),
-  ).toMatchObject({ ok: true })
+  const ordini = { id: 'ordini', name: 'Ordini dal sito', trigger: { kind: 'webhook', path }, project: progetto, options: { inputs: { domanda: 'corpo' } } }
+  // La chiave del webhook si tiene solo cifrata dal sistema (safeStorage). Dove il sistema non sa cifrare (Windows
+  // da una connessione SSH con chiave: DPAPI non ha la chiave dell'utente) Arnia rifiuta di attivarla, ed è giusto:
+  // lo si controlla, e il resto della prova (che ha bisogno del webhook) non si può fare lì.
+  if (!(await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable()))) {
+    expect(await ponte(page, 'activateAutomation', ordini)).toEqual({ ok: false, code: 'no-keychain' })
+    test.skip(true, 'il sistema non sa cifrare (safeStorage non disponibile): il webhook non si può attivare')
+  }
+  expect(await ponte(page, 'activateAutomation', ordini)).toMatchObject({ ok: true })
 
   // La seconda finestra, con panel:open vero.
   const attesa = app.waitForEvent('window')
