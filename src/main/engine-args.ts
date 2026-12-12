@@ -9,7 +9,9 @@
 export const ENGINE_TITLE = 'arnia-motore'
 export const ENGINE_EXEC_ARGV: readonly string[] = [`--title=${ENGINE_TITLE}`]
 export const MANUAL_CLOCK_ARG = '--arnia-orologio-manuale'
+/** Il pid del principale, perché il motore si chiuda se il principale sparisce. Lo stesso testo di src/engine/parent-watch.ts. */
+export const PARENT_ARG = '--arnia-principale='
 
-export function engineArgs(manualClock: boolean): string[] {
-  return manualClock ? [MANUAL_CLOCK_ARG] : []
+export function engineArgs(manualClock: boolean, parentPid: number = process.pid): string[] {
+  return [`${PARENT_ARG}${parentPid}`, ...(manualClock ? [MANUAL_CLOCK_ARG] : [])]
 }

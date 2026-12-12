@@ -2,6 +2,7 @@
 // Node avviato con child_process.fork (process.send). Solo questo file tocca il trasporto.
 import { MANUAL_CLOCK_ARG, OffsetClock } from './dev-clock'
 import { Engine } from './engine'
+import { parentPidOf, watchParent } from './parent-watch'
 
 const port = (process as { parentPort?: Electron.ParentPort }).parentPort
 // Solo in sviluppo il principale passa l'argomento: un orologio che le prove possono portare avanti (`dev.clock`).
@@ -23,3 +24,16 @@ process.on('uncaughtException', (error) => {
   console.error('[arnia] motore: errore non gestito', error)
   process.exit(70)
 })
+
+// Se il principale sparisce senza chiudere il motore, il motore si chiude da sé (parent-watch.ts).
+const parent = parentPidOf(process.argv)
+if (parent !== null) {
+  watchParent({
+    pid: parent,
+    gone: () => {
+      console.error('[arnia] motore: il processo principale non c’è più, mi chiudo')
+      engine.shutdown('parent-gone')
+      process.exit(0)
+    },
+  })
+}

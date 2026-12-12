@@ -47,8 +47,9 @@ describe('orologio spostabile', () => {
 describe('argomenti del motore', () => {
   it('sempre --title=arnia-motore per l’eseguibile; l’orologio spostabile solo se chiesto (in sviluppo)', () => {
     expect(ENGINE_EXEC_ARGV).toEqual(['--title=arnia-motore'])
-    expect(engineArgs(false)).toEqual([])
-    expect(engineArgs(true)).toEqual([MANUAL_CLOCK_ARG])
+    expect(engineArgs(false, 4242)).toEqual(['--arnia-principale=4242'])
+    expect(engineArgs(true, 4242)).toEqual(['--arnia-principale=4242', MANUAL_CLOCK_ARG])
+    expect(engineArgs(false)).toEqual([`--arnia-principale=${process.pid}`])
     expect(MANUAL_CLOCK_ARG).toBe(ENGINE_SIDE)
   })
 })
