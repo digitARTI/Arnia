@@ -1392,7 +1392,7 @@ export function App(props: {
                   onSelect={(id) => setFocusRequest({ moduleId: id })}
                   run={{ ...runView, waiting: !!(inputRequest || review || stepAsk || unknownAsk) }}
                   motion={motion}
-                  caption={diagramDescription(project, t)}
+                  caption={diagramDescription(project, t, undefined, { lang, detailed: settings.verbosity === 'detailed' })}
                 />
               ) : (
                 <Diagram
@@ -1402,6 +1402,7 @@ export function App(props: {
                   selectedId={selected?.id}
                   troubled={new Set(problems.map((p) => p.moduleId))}
                   onSelect={(id) => setFocusRequest({ moduleId: id })}
+                  detailed={settings.verbosity === 'detailed'}
                 />
               )}
             </ZoneSection>

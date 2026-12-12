@@ -7,9 +7,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { Project } from '../../../shared/project'
 import { layout } from '../../../shared/layout'
+import { familyOf } from '../../../shared/families'
 import { builtinModules, type Lang } from '../../../shared/modules'
 import type { Translate } from '../i18n'
 import type { RunView } from './runView'
+import { FAMILY_PATHS } from './Icons'
 
 /** Raggio della cella e spazio di cera tra una cella e l'altra. */
 const R = 62
@@ -171,6 +173,9 @@ export function Telaino(props: {
             {cells.map((c) => {
               const module = project.modules.find((m) => m.id === c.id)!
               const type = builtinModules.get(module.type)?.label[lang] ?? module.type
+              // Il tipo si scrive solo se dice qualcosa in più del nome.
+              const showType = type !== module.name
+              const family = familyOf(module.type)
               const state = run.cells[c.id]
               const classes = [
                 'telaino-cell',
@@ -184,17 +189,25 @@ export function Telaino(props: {
                   key={c.id}
                   className={classes.filter(Boolean).join(' ')}
                   data-module={c.id}
+                  data-family={family}
                   onClick={() => props.onSelect(c.id)}
                 >
                   <path className="cell-rim" d={hexPath(c.cx, c.cy, R)} />
                   <path className="cell-fill" d={hexPath(c.cx, c.cy, R - 7)} />
                   <path className="cell-cap" d={hexPath(c.cx, c.cy, R - 7)} />
-                  <text className="cell-name" x={c.cx} y={c.cy - 2} textAnchor="middle">
+                  <svg className={`cell-icon fam-${family}`} x={c.cx - 13} y={c.cy - 46} width="26" height="26" viewBox="0 0 20 20">
+                    {FAMILY_PATHS[family].map((d) => (
+                      <path key={d} d={d} />
+                    ))}
+                  </svg>
+                  <text className="cell-name" x={c.cx} y={showType ? c.cy + 6 : c.cy + 14} textAnchor="middle">
                     {clip(module.name, 14)}
                   </text>
-                  <text className="cell-type" x={c.cx} y={c.cy + 18} textAnchor="middle">
-                    {clip(type, 18)}
-                  </text>
+                  {showType && (
+                    <text className="cell-type" x={c.cx} y={c.cy + 28} textAnchor="middle">
+                      {clip(type, 18)}
+                    </text>
+                  )}
                   {props.troubled.has(c.id) && (
                     <text className="cell-mark" x={c.cx - R * 0.5} y={c.cy - R * 0.42} textAnchor="middle">
                       !
@@ -229,9 +242,10 @@ export function Telaino(props: {
             </svg>
           )}
         </div>
-        <p className="telaino-narration">{narration}</p>
       </div>
-      <figcaption>{props.caption}</figcaption>
+      {/* A vista il telaino si spiega da sé; a parole lo dicono la narrazione e la didascalia. */}
+      <p className="telaino-narration visually-hidden">{narration}</p>
+      <figcaption className="visually-hidden">{props.caption}</figcaption>
     </figure>
   )
 }

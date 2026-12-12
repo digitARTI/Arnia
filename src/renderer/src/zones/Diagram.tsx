@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { familyLabel } from '../../../shared/families'
 import { layout, NODE } from '../../../shared/layout'
 import { builtinModules, type Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
@@ -14,11 +15,13 @@ export function Diagram(props: {
   selectedId: string | undefined
   troubled: Set<string | undefined>
   onSelect: (id: string) => void
+  /** Con il dettaglio massimo la didascalia dice anche la famiglia. */
+  detailed?: boolean
 }) {
   const { project, lang, t } = props
   const plan = useMemo(() => layout(project), [project])
   if (project.modules.length === 0) return <p>{t('diagram.empty')}</p>
-  const description = diagramDescription(project, t, plan)
+  const description = diagramDescription(project, t, plan, { lang, detailed: !!props.detailed })
   return (
     <figure className="diagram">
       <svg width={plan.width} height={plan.height} viewBox={`0 0 ${plan.width} ${plan.height}`} aria-hidden="true">
@@ -63,8 +66,18 @@ export function Diagram(props: {
 }
 
 /** Il diagramma detto a parole: quanti moduli e collegamenti, chi manda a chi, chi è isolato. */
-export function diagramDescription(project: Project, t: Translate, plan = layout(project)): string {
+export function diagramDescription(
+  project: Project,
+  t: Translate,
+  plan = layout(project),
+  opts: { lang: Lang; detailed: boolean } = { lang: 'it', detailed: false },
+): string {
   const name = (id: string) => project.modules.find((m) => m.id === id)?.name ?? id
+  const familyOfId = (id: string) => familyLabel(project.modules.find((m) => m.id === id)?.type ?? '', opts.lang).toLowerCase()
+  const link = (from: string, to: string) =>
+    opts.detailed
+      ? t('diagram.link.family', { from: name(from), family: familyOfId(from), to: name(to) })
+      : t('diagram.link', { from: name(from), to: name(to) })
   const linked = new Set(plan.edges.flatMap((e) => [e.from, e.to]))
   return [
     t(plan.edges.length === 1 ? 'diagram.summary.one' : 'diagram.summary.other', {
@@ -72,7 +85,7 @@ export function diagramDescription(project: Project, t: Translate, plan = layout
       modules: String(project.modules.length),
       n: String(plan.edges.length),
     }),
-    ...plan.edges.map((e) => t('diagram.link', { from: name(e.from), to: name(e.to) })),
+    ...plan.edges.map((e) => link(e.from, e.to)),
     ...project.modules.filter((m) => !linked.has(m.id)).map((m) => t('diagram.alone', { name: m.name })),
     t('diagram.note'),
   ].join(' ')

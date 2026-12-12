@@ -391,6 +391,9 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
 .telaino-cell text { fill: var(--text); font-family: var(--font-ui); pointer-events: none; }
 .telaino-cell .cell-name { font-size: 17px; font-weight: 700; }
 .telaino-cell .cell-type { font-size: 14px; fill: var(--text-2); }
+/* L'icona della famiglia sopra il nome, nel colore della famiglia. */
+.telaino-cell .cell-icon { fill: none; stroke: var(--fam); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.telaino-cell.run-done .cell-icon, .telaino-cell.run-running .cell-icon { stroke: var(--on-accent); }
 /* Scelta: un contorno spesso di miele. */
 .telaino-cell.is-selected .cell-rim { stroke: var(--accent-text); stroke-width: 6; }
 /* Con un problema: bordo rosso tratteggiato e il segno "!" nell'angolo. */
@@ -415,11 +418,7 @@ button.primary:hover, .is-primary:hover { background: var(--accent); box-shadow:
 .bee-body { fill: #23190f; }
 .bee-stripe { stroke: #f2a81d; stroke-width: 2.4; fill: none; }
 .bee-wing { fill: #ffffff; fill-opacity: 0.85; stroke: #23190f; stroke-opacity: 0.25; }
-.telaino-narration {
-  position: absolute; inset-inline: 0.75rem; bottom: 0.5rem; margin: 0;
-  padding: 0.375rem 0.75rem; border-radius: var(--r-sm);
-  background: var(--text); color: var(--surface); font-weight: 600;
-}
+/* La narrazione e la didascalia del telaino sono solo per lo screen reader (classe visually-hidden). */
 
 /* ---------- Finestre ---------- */
 .backdrop {
@@ -512,6 +511,7 @@ textarea.review { width: 100%; font: inherit; }
   .telaino-cell.run-skipped .cell-fill, .telaino-cell.run-skipped .cell-rim { opacity: 1; }
   .telaino-cell.is-current .cell-rim, .telaino-cell.run-running .cell-rim { stroke: CanvasText; stroke-width: 5; }
   .telaino-knot, .telaino-way.is-walked .telaino-knot { fill: Canvas; stroke: CanvasText; }
+  .telaino-cell .cell-icon { stroke: CanvasText; }
   .telaino-way .telaino-chevron { fill: CanvasText; stroke: CanvasText; }
   .telaino-cell.run-done text, .telaino-cell.run-skipped text, .telaino-cell.run-failed text, .telaino-cell .cell-mark { fill: CanvasText; }
   .diagram-node text, .diagram-node .diagram-type, .diagram-arrow, .telaino-cell text { fill: CanvasText; }
