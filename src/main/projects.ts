@@ -39,14 +39,21 @@ export function registerProjects(ctx: {
     approve: ctx.approve,
   })
 
+  // Una migrazione alla volta: due richieste insieme (la pagina montata due volte) non copiano due volte.
+  let migrating: Promise<number | undefined> | null = null
+  const migrateOnce = async (): Promise<number | undefined> => {
+    if (ctx.settings().migrated) return undefined
+    const result = await store.migrate(ctx.recent()).catch(() => null)
+    // Se la cartella non si è potuta preparare, o un file non si è copiato, si riprova al prossimo elenco.
+    if (!result) return undefined
+    ctx.setRecent(ctx.recent().map((path) => result.map[path] ?? path))
+    if (result.failed === 0) ctx.setSettings({ migrated: true })
+    return result.copied > 0 ? result.copied : undefined
+  }
+
   ipcMain.handle('projects:list', async () => {
-    let migrated: number | undefined
-    if (!ctx.settings().migrated) {
-      const result = await store.migrate(ctx.recent()).catch(() => ({ copied: 0, map: {} as Record<string, string> }))
-      ctx.setRecent(ctx.recent().map((path) => result.map[path] ?? path))
-      ctx.setSettings({ migrated: true })
-      if (result.copied > 0) migrated = result.copied
-    }
+    migrating ??= migrateOnce().finally(() => (migrating = null))
+    const migrated = await migrating
     const list = await store.list()
     return migrated ? { ...list, migrated } : list
   })
@@ -86,7 +93,8 @@ export function registerProjects(ctx: {
     const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths[0]) return null
-    ctx.setSettings({ projectsDir: result.filePaths[0] })
+    // L'ultimo progetto era nella cartella di prima: all'avvio non si riapre un omonimo della cartella nuova.
+    ctx.setSettings({ projectsDir: result.filePaths[0], lastProject: null })
     return result.filePaths[0]
   })
 }

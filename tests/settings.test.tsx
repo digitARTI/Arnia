@@ -4,7 +4,7 @@ import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
 import { accelerator, matchesCommand, shortcutText } from '../src/shared/commands'
 import { duplicateModule, outline, swapSiblings } from '../src/shared/graph'
-import { DEFAULT_SETTINGS, mergeSettings } from '../src/shared/settings'
+import { DEFAULT_SETTINGS, fromRenderer, mergeSettings } from '../src/shared/settings'
 import { templates } from '../src/shared/templates'
 
 const status = () => {
@@ -18,6 +18,12 @@ const SETTINGS = '{Control>},{/Control}'
 const base = () => templates('it')[0].project
 
 describe('impostazioni', () => {
+  it('dall’interfaccia non arrivano la cartella dei progetti né lo stato della migrazione: li decide il processo principale', () => {
+    const fromUi = fromRenderer({ projectsDir: '/Users/altri', migrated: true, ui: 'essential' })
+    expect(mergeSettings(DEFAULT_SETTINGS, fromUi)).toMatchObject({ projectsDir: null, migrated: false, ui: 'essential' })
+    expect(fromRenderer('niente')).toEqual({})
+  })
+
   it('accetta solo valori validi', () => {
     expect(mergeSettings(DEFAULT_SETTINGS, { lang: 'en', mode: 'boh', diagram: 'sì', altro: 1 })).toEqual({
       ...DEFAULT_SETTINGS,

@@ -84,6 +84,17 @@ const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): value i
   typeof value === 'string' && (allowed as readonly string[]).includes(value)
 
 /** Applica a `base` solo i valori validi di `input`: un file rovinato non blocca l'avvio. */
+/**
+ * Ciò che l'interfaccia può cambiare: tutto tranne la cartella dei progetti e lo stato della migrazione.
+ * La cartella la sceglie il processo principale con la finestra di sistema: un'interfaccia compromessa
+ * non deve poterla puntare su una cartella qualunque e poi leggerne e scriverne i progetti.
+ */
+export function fromRenderer(input: unknown): Record<string, unknown> {
+  if (typeof input !== 'object' || input === null) return {}
+  const { projectsDir: _dir, migrated: _migrated, ...rest } = input as Record<string, unknown>
+  return rest
+}
+
 export function mergeSettings(base: Settings, input: unknown): Settings {
   const next = { ...base }
   if (typeof input !== 'object' || input === null) return next

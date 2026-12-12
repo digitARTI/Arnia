@@ -87,5 +87,44 @@ describe('le tre pagine', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Progetti' })).toBeTruthy()
     expect(Object.keys(fake.files)).toEqual(['prova.arnia.json'])
   })
+
+  it('Salva una copia… scrive una copia con un id nuovo: non condivide i permessi del progetto aperto', async () => {
+    let menu: ((id: string) => void) | null = null
+    const saved: { text: string; id: string }[] = []
+    const project = { ...withModules('Prova'), id: 'p-originale001' }
+    const files = { 'prova.arnia.json': serializeProject(project) }
+    const fake = fakeShellServices({ onboarded: true, lastProject: 'prova.arnia.json' }, files, {
+      onMenuCommand: (fn: (id: string) => void) => ((menu = fn), () => {}),
+      saveProject: async (_path: string | null, text: string, id: string) => (saved.push({ text, id }), '/altrove/copia.arnia.json'),
+    } as Partial<Services>)
+    render(<Shell lang="it" services={fake.services} settings={fake.settings} />)
+    await screen.findByRole('tree')
+    menu!('saveAs')
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(JSON.parse(saved[0].text).id).not.toBe('p-originale001')
+    expect(saved[0].id).toBe(JSON.parse(saved[0].text).id)
+    expect(document.querySelector('.project-name')?.textContent).toBe('Prova')
+  })
+
+  it('cambiare la cartella dalle Impostazioni, sulla pagina Progetti, rilegge l’elenco', async () => {
+    const user = userEvent.setup()
+    const files: Record<string, string> = { 'vecchio.arnia.json': serializeProject(withModules('Vecchio')) }
+    const fake = fakeShellServices({ onboarded: true }, files)
+    const projects = {
+      ...fake.projects,
+      chooseDir: async () => {
+        delete files['vecchio.arnia.json']
+        files['nuovo.arnia.json'] = serializeProject(withModules('Nuovo'))
+        return '/Nuova'
+      },
+    }
+    render(<Shell lang="it" services={{ ...fake.services, projects } as Services} settings={fake.settings} />)
+    const table = await screen.findByRole('table', { name: 'Progetti' })
+    expect(within(table).getByRole('button', { name: 'Vecchio' })).toBeTruthy()
+    await user.click(within(screen.getByRole('group', { name: 'Barra di stato' })).getByRole('button', { name: 'Impostazioni' }))
+    await user.click(await screen.findByRole('button', { name: 'Cambia cartella…' }))
+    await user.keyboard('{Escape}')
+    expect(await within(await screen.findByRole('table', { name: 'Progetti' })).findByRole('button', { name: 'Nuovo' })).toBeTruthy()
+  })
 })
 

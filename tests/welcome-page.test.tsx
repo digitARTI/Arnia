@@ -133,6 +133,8 @@ describe('la configurazione guidata', () => {
     await user.click(screen.getByRole('button', { name: 'Inizia' }))
     await waitFor(() => expect(done).toHaveLength(1))
     expect(JSON.parse(done[0]?.text ?? '{}').template).toBe('assistente')
+    // Un id nuovo: i permessi dati a un esempio non valgono per un altro.
+    expect(JSON.parse(done[0]?.text ?? '{}').id).toMatch(/^p-/)
     expect(Object.keys(files)).toEqual(['assistente.arnia.json'])
     expect(changed).toContainEqual({ onboarded: true })
   })

@@ -32,6 +32,8 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
   // Cambia a ogni arrivo sulla pagina Progetti: la pagina si rilegge, e Nuovo o Apri partono da capo.
   const [projectsKey, setProjectsKey] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Cambia quando cambia la cartella dei progetti: la pagina Progetti rilegge l'elenco, senza perdere il focus.
+  const [dirVersion, setDirVersion] = useState(0)
   // La configurazione guidata riaperta dal menu Aiuto non crea progetti.
   const [welcomeAgain, setWelcomeAgain] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -183,6 +185,7 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
           onOpen={openInEditor}
           initialAction={projectsAction}
           busy={settingsOpen}
+          refresh={dirVersion}
           footer={<PageStatus t={t} ui={settings.ui} onExperience={switchUi} onAutomations={openAutomations} onSettings={() => setSettingsOpen(true)} />}
         />
       )}
@@ -196,6 +199,7 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
           announce: (text) => announce(text),
           automations: automations ? { services: automations } : undefined,
           projects: services?.projects,
+          onProjectsDir: () => setDirVersion((v) => v + 1),
         })}
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
         {announcement}

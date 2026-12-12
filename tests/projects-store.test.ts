@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Origins } from '../src/main/origins'
@@ -72,6 +72,32 @@ describe('la cartella dei progetti', () => {
     const data = json(copy!.file)
     expect(data.id).not.toBe(original.id)
     expect(data.name).toBe('Prova (copia)')
+  })
+
+  it('duplicare un progetto ricevuto dà una copia ancora ricevuta: la prima esecuzione chiede ancora', async () => {
+    const s = store()
+    await s.list()
+    writeFileSync(join(dir, 'arrivato.arnia.json'), JSON.stringify(emptyProject('Arrivato')))
+    const copy = await s.duplicate('arrivato.arnia.json')
+    expect(origins.of(join(dir, copy!.file))).toBe('received')
+    await s.create(emptyProject('Mio'))
+    const mine = await s.duplicate('mio.arnia.json')
+    expect(origins.of(join(dir, mine!.file))).toBe('this-computer')
+  })
+
+  it('la migrazione non si ferma a un file che non si copia, e dice quanti non sono riusciti', async () => {
+    const s = store()
+    await s.list()
+    const good = join(root, 'buono.arnia.json')
+    writeFileSync(good, JSON.stringify(emptyProject('Buono')))
+    chmodSync(dir, 0o500)
+    try {
+      const result = await s.migrate([good])
+      expect(result).toEqual({ copied: 0, failed: 1, map: {} })
+    } finally {
+      chmodSync(dir, 0o700)
+    }
+    expect(await s.migrate([good])).toEqual({ copied: 1, failed: 0, map: { [good]: join(dir, 'buono.arnia.json') } })
   })
 
   it('elimina solo spostando nel cestino: se il cestino non riesce, il file resta', async () => {

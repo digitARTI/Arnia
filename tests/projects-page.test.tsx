@@ -117,6 +117,23 @@ describe('la pagina Progetti', () => {
     expect(within(table).getByRole('button', { name: 'Prova' })).toBeTruthy()
   })
 
+  it('se la cartella non si può scrivere lo dice, invece di non fare niente', async () => {
+    const user = userEvent.setup()
+    const base = fakeShellServices({}, two())
+    const fail = async () => {
+      throw new Error('EACCES')
+    }
+    const { announced, opened } = setup(two(), { projects: { ...base.projects, create: fail, duplicate: fail, rename: fail } })
+    await user.click(await screen.findByRole('button', { name: 'Nuovo progetto' }))
+    await user.keyboard('{Enter}{Enter}')
+    const text = 'Non riesco a scrivere nella cartella dei progetti, /Arnia. Controlla i permessi, oppure scegli un’altra cartella nelle Impostazioni.'
+    await waitFor(() => expect(announced).toContain(text))
+    expect(opened).toEqual([])
+    announced.length = 0
+    await user.click(screen.getByRole('button', { name: 'Duplica' }))
+    await waitFor(() => expect(announced).toContain(text))
+  })
+
   it('la cartella mancante si dice, con la scelta di un’altra cartella', async () => {
     setup(two(), {
       projects: { ...fakeShellServices().projects, list: async () => ({ ok: false as const, code: 'missing' as const }) },
@@ -132,6 +149,7 @@ describe('la pagina Progetti', () => {
     await waitFor(() => expect(opened).toHaveLength(1))
     expect(Object.keys(files)).toEqual(['assistente.arnia.json'])
     expect(JSON.parse(files['assistente.arnia.json']).template).toBe('assistente')
+    expect(JSON.parse(files['assistente.arnia.json']).id).toMatch(/^p-/)
   })
 
   it('i progetti copiati dai recenti si annunciano una volta', async () => {

@@ -154,7 +154,7 @@ export function WelcomePage(props: {
     }
     const chosen = first === 'template' ? templates(lang).find((x) => x.id === template) : undefined
     const project: Project =
-      first === 'example' ? initialProject() : chosen ? { ...chosen.project, id: newProjectId() } : emptyProject(t('projects.new'))
+      first === 'example' ? { ...initialProject(), id: newProjectId() } : chosen ? { ...chosen.project, id: newProjectId() } : emptyProject(t('projects.new'))
     const created = await api.create(project).catch(() => null)
     if (!created) {
       props.announce(t('projects.failed'))

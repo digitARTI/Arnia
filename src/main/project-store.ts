@@ -119,7 +119,9 @@ export function createProjectStore(opts: {
       if (!project) return null
       const names = (await Promise.all((await files()).map((f) => readProject(pathOf(f))))).flatMap((p) => (p ? [p.name] : []))
       const copy = { ...project, id: newProjectId(), name: uniqueName(`${project.name} (copia)`, names) }
-      const { file: created } = await add(copy, true)
+      // La copia eredita la provenienza: un progetto ricevuto, duplicato, chiede ancora prima della prima esecuzione.
+      const { file: created, path } = await add(copy, false)
+      opts.origins.copy(pathOf(file), path)
       return { file: created }
     },
 
@@ -148,8 +150,9 @@ export function createProjectStore(opts: {
     },
 
     /** Copia nella cartella, una volta, i recenti che stanno fuori: stesso id, gli originali restano. */
-    async migrate(recent: readonly string[]): Promise<{ copied: number; map: Record<string, string> }> {
+    async migrate(recent: readonly string[]): Promise<{ copied: number; failed: number; map: Record<string, string> }> {
       const map: Record<string, string> = {}
+      let failed = 0
       await ensureDir()
       const dir = resolve(opts.dir())
       for (const source of recent) {
@@ -158,11 +161,17 @@ export function createProjectStore(opts: {
         if (!project) continue
         const file = uniqueFileName(basename(source).replace(/\.arnia\.json$|\.json$/i, '') || project.name, await files())
         const path = pathOf(file)
-        await copyFile(source, path)
+        // Un file che non si copia non ferma gli altri: si conta, e la migrazione si riproverà.
+        try {
+          await copyFile(source, path)
+        } catch {
+          failed++
+          continue
+        }
         opts.origins.copy(source, path)
         map[source] = path
       }
-      return { copied: Object.keys(map).length, map }
+      return { copied: Object.keys(map).length, failed, map }
     },
   }
 }

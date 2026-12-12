@@ -611,7 +611,9 @@ export function App(props: {
   const doSaveCopy = async () => {
     if (!services) return announce(t('file.unavailable'), false)
     try {
-      const path = await services.saveProject(null, serializeProject(project), project.id)
+      // La copia ha un id suo: riaperta più tardi, non condivide cartelle e strumenti autorizzati con questo progetto.
+      const copy = { ...project, id: newProjectId() }
+      const path = await services.saveProject(null, serializeProject(copy), copy.id)
       if (path) announce(t('file.copySaved', { file: path.split(/[\\/]/).pop() ?? path }))
     } catch (error) {
       announce(t('file.error.write', { message: error instanceof Error ? error.message : String(error) }))

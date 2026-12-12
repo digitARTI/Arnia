@@ -16,6 +16,9 @@ import { emptyProject, initialProject } from '../util'
 import { PageTitle } from './PageTitle'
 import { relativeDate } from './relative-date'
 
+/** Un'operazione sulla cartella che non è riuscita. */
+const FAILED = Symbol('failed')
+
 /** Come aprire l'editor: `describe` apre subito la richiesta della descrizione. */
 export type StartWith = 'describe'
 
@@ -35,6 +38,8 @@ export function ProjectsPage(props: {
   initialAction?: 'new' | 'import'
   /** Una finestra della Shell (le Impostazioni) è aperta sopra la pagina. */
   busy?: boolean
+  /** Cambia quando la cartella dei progetti è cambiata: l'elenco si rilegge. */
+  refresh?: number
   /** La barra di stato in fondo: la disegna la Shell. */
   footer?: ReactNode
 }) {
@@ -71,7 +76,7 @@ export function ProjectsPage(props: {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- la prima lettura della cartella, all'arrivo sulla pagina.
     void reload()
-  }, [reload])
+  }, [reload, props.refresh])
 
   // Dopo un'operazione il focus torna sulla riga del progetto toccato.
   useEffect(() => {
@@ -90,20 +95,37 @@ export function ProjectsPage(props: {
   }, [entries, query])
   const chosen = shown.find((e) => e.file === selected) ?? shown[0]
 
+  /** Una richiesta alla cartella: se il processo principale non riesce (cartella in sola lettura, disco tolto) lo dice. */
+  const attempt = async <T,>(call: () => Promise<T> | undefined): Promise<T | null | typeof FAILED> => {
+    try {
+      return (await call()) ?? null
+    } catch {
+      announce(t('projects.cantWrite', { dir }))
+      return FAILED
+    }
+  }
+  /** null: il processo principale ha detto di no; FAILED: non è riuscito, e l'ha già detto `attempt`. */
+  const refused = (value: unknown): value is null | typeof FAILED => {
+    if (value === FAILED) return true
+    if (value === null) announce(t('projects.failed'))
+    return value === null
+  }
+
   const open = async (entry: ProjectEntry, startWith?: StartWith) => {
-    const opened = await api?.open(entry.file)
-    if (!opened) return announce(t('projects.failed'))
+    const opened = await attempt(() => api?.open(entry.file))
+    if (refused(opened)) return
     props.onOpen({ path: opened.path, text: opened.text, origin: opened.origin ?? undefined }, startWith)
   }
   const createAndOpen = async (project: Project, startWith?: StartWith) => {
-    const created = await api?.create(project)
-    if (!created) return announce(t('projects.failed'))
+    const created = await attempt(() => api?.create(project))
+    if (refused(created)) return
     props.onOpen({ path: created.path, text: serializeProject(project), origin: 'this-computer' }, startWith)
   }
   const openExample = async () => {
     const existing = entries.find((e) => e.template === 'assistente')
     if (existing) return open(existing)
-    await createAndOpen(initialProject())
+    // Un id nuovo, come ogni progetto nuovo: `template` dice già che è l'esempio.
+    await createAndOpen({ ...initialProject(), id: newProjectId() })
   }
   const startNew = async (how: 'empty' | 'describe', name: string) => {
     setStep(null)
@@ -116,14 +138,14 @@ export function ProjectsPage(props: {
   }
   const rename = async (entry: ProjectEntry, name: string) => {
     setStep(null)
-    const done = await api?.rename(entry.file, name)
-    if (!done) return announce(t('projects.failed'))
+    const done = await attempt(() => api?.rename(entry.file, name))
+    if (refused(done)) return
     announce(t('projects.renamed', { name }))
     await reload(done.file)
   }
   const duplicate = async (entry: ProjectEntry) => {
-    const done = await api?.duplicate(entry.file)
-    if (!done) return announce(t('projects.failed'))
+    const done = await attempt(() => api?.duplicate(entry.file))
+    if (refused(done)) return
     await reload(done.file)
     const copy = (await api?.list())
     const name = copy?.ok ? copy.entries.find((e) => e.file === done.file)?.name : undefined
@@ -131,7 +153,8 @@ export function ProjectsPage(props: {
   }
   const trash = async (entry: ProjectEntry) => {
     setStep(null)
-    const done = await api?.trash(entry.file)
+    const done = await attempt(() => api?.trash(entry.file))
+    if (done === FAILED) return
     if (!done?.ok) {
       announce(t('projects.trashFailed', { name: entry.name }))
       pendingFocus.current = entry.file
@@ -143,8 +166,8 @@ export function ProjectsPage(props: {
     await reload(next?.file)
   }
   const importFrom = async () => {
-    const result = await api?.importFrom()
-    if (!result) return
+    const result = await attempt(() => api?.importFrom())
+    if (!result || result === FAILED) return
     if ('error' in result) return announce(t(`projects.importError.${result.error}`))
     await reload(result.file)
     const fresh = await api?.list()

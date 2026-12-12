@@ -20,6 +20,8 @@ export function SettingsDialog(props: {
   /** La cartella dei progetti, dove c'è (non nelle prove dell'editor). */
   projects?: ProjectsApi
   announce?: (text: string) => void
+  /** La cartella dei progetti è cambiata: chi mostra l'elenco lo rilegge. */
+  onProjectsDir?: () => void
 }) {
   const { t, settings, onChange } = props
   const id = useId()
@@ -36,6 +38,7 @@ export function SettingsDialog(props: {
     if (!chosen) return
     setDir(chosen)
     props.announce?.(t('projects.dirChanged', { dir: chosen }))
+    props.onProjectsDir?.()
   }
   return (
     <Dialog title={t('settings.title')} onClose={props.onClose}>
@@ -172,6 +175,7 @@ export function settingsDialog(ctx: {
   announce: Announce
   automations?: { services: AutomationServices }
   projects?: ProjectsApi
+  onProjectsDir?: () => void
 }): ReactNode {
   const { t, settings, systemLang, close, changeSettings, announce } = ctx
   return (
@@ -180,6 +184,7 @@ export function settingsDialog(ctx: {
       settings={settings}
       onClose={close}
       projects={ctx.projects}
+      onProjectsDir={ctx.onProjectsDir}
       announce={(text) => announce(text, false)}
       automations={ctx.automations ? { services: ctx.automations.services, announce: (text) => announce(text, false) } : undefined}
       onChange={(patch) => {

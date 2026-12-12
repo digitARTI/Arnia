@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Lang } from '../shared/modules'
 import { listModels, LlmError, streamChat, type ChatMessage, type ToolSpec } from '../shared/openai'
-import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../shared/settings'
+import { DEFAULT_SETTINGS, fromRenderer, mergeSettings, type Settings } from '../shared/settings'
 import { Broker, type Sender } from './broker'
 import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
@@ -145,7 +145,7 @@ export function registerServices(): Services {
     }
     return settings
   }
-  ipcMain.handle('settings:set', (event, patch: unknown) => applySettings(patch, event.sender))
+  ipcMain.handle('settings:set', (event, patch: unknown) => applySettings(fromRenderer(patch), event.sender))
   // Solo in sviluppo ARNIA_AVVIO=editor fa partire dall'editor, come prima delle pagine Benvenuto e Progetti.
   ipcMain.handle('system:forced-start', () => (devEnv('ARNIA_AVVIO') === 'editor' ? 'editor' : null))
   // Solo in sviluppo ARNIA_LETTORE risponde al posto del sistema, per le prove.

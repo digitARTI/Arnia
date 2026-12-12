@@ -4,7 +4,10 @@ const base = { onboarded: true, hasDraft: false, lastProjectOpens: false, forceE
 
 describe('la pagina all’avvio', () => {
   it('la prima volta accoglie con la configurazione guidata', () => {
-    expect(startPage({ ...base, onboarded: false, hasDraft: true, lastProjectOpens: true })).toBe('welcome')
+    expect(startPage({ ...base, onboarded: false, lastProjectOpens: true })).toBe('welcome')
+  })
+  it('una bozza da recuperare vince anche sulla configurazione guidata: non si perde', () => {
+    expect(startPage({ ...base, onboarded: false, hasDraft: true })).toBe('editor')
   })
   it('una bozza da recuperare apre l’editor', () => {
     expect(startPage({ ...base, hasDraft: true })).toBe('editor')
