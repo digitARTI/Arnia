@@ -167,7 +167,7 @@ describe('Conoscenza nell’interfaccia', () => {
     render(<App lang="it" initial={project()} />)
     expect(screen.getAllByRole('option').map((o) => o.textContent).join(' | ')).toMatch(/Conoscenza/)
     const labels = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label')).join(' | ')
-    expect(labels).toMatch(/Documenti\. Conoscenza\. Invia a: Modello/)
+    expect(labels).toMatch(/Documenti\. Conoscenza\. consegna a: Modello/)
   })
 
   it('dice quanti documenti ha letto e da quali vengono i brani', async () => {

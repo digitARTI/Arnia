@@ -32,7 +32,7 @@ describe('i moduli divisi per famiglia', () => {
     const user = userEvent.setup()
     setup()
     act(() => screen.getAllByRole('option')[0].focus())
-    expect(card()).toBe('Ingresso')
+    expect(card()).toBe('Domanda')
     await user.keyboard('{ArrowDown}')
     expect(card()).toBe('Istruzioni')
     await user.keyboard('{End}')

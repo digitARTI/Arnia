@@ -210,7 +210,7 @@ describe('creazione da descrizione nell’interfaccia', () => {
     expect(calls[0].messages.at(-1)).toEqual({ role: 'user', content: 'Risponde sui resi leggendo le pagine web che indico, e io approvo prima.' })
     expect(document.title).toBe('Assistente resi — Arnia')
     expect(screen.getByRole('region', { name: 'Problemi' }).textContent).toContain('Nessun problema.')
-    expect(document.activeElement?.getAttribute('aria-label')).toContain('Domanda. Ingresso.')
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('Domanda. consegna a: ')
   })
 
   it('dalla pagina Progetti: la richiesta si apre subito e riempie il progetto vuoto appena creato, con il suo nome', async () => {

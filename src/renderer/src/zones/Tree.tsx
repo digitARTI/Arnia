@@ -1,7 +1,8 @@
 // La Struttura: il flusso del progetto come albero, percorribile con le frecce.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { sendsTo, type OutlineNode, type Problem } from '../../../shared/graph'
-import type { Lang, ModuleDefinition } from '../../../shared/modules'
+import { familyOf } from '../../../shared/families'
+import { ERROR_PORT, type Lang, type ModuleDefinition } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import type { Translate } from '../i18n'
@@ -165,7 +166,13 @@ export function describeNode(
       list: project.connections.filter((c) => c.from.module === node.moduleId && c.from.port === port.id).map((c) => nameOf(c.to.module)),
     }))
     .filter((path) => path.list.length > 0)
-    .map((path) => t('structure.port', { port: path.port.label[lang], list: path.list.join(', ') }))
+    // Le uscite dei moduli che decidono la strada, e Non riesce, sono strade; le altre sono dati con un nome.
+    .map((path) =>
+      t(familyOf(defOf(node.moduleId)?.type ?? '') === 'paths' || path.port.id === ERROR_PORT.id ? 'structure.port' : 'structure.data', {
+        port: path.port.label[lang],
+        list: path.list.join(', '),
+      }),
+    )
   const flow =
     targets.length === 0
       ? t('structure.end')

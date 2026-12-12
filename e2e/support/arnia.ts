@@ -197,7 +197,7 @@ export async function chiudiArnia(arnia: Arnia): Promise<void> {
   }
 }
 
-/** Avvia l'esecuzione con F5 e risponde alla domanda dell'Ingresso. */
+/** Avvia l'esecuzione con F5 e risponde alla domanda della Domanda. */
 export async function esegui(page: Page, risposta: string): Promise<void> {
   await page.keyboard.press('F5')
   const domanda = page.getByRole('dialog')

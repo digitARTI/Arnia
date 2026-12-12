@@ -270,21 +270,21 @@ describe('progetti inclusi nell’interfaccia', () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={withSub(undefined)} services={services()} />)
     await user.keyboard('{ArrowDown}')
-    expect(problems()).toEqual(['Esperto: il campo Progetto incluso è vuoto.', 'Fine: l’ingresso Testo non è collegato.'])
+    expect(problems()).toEqual(['Esperto: il campo Progetto incluso è vuoto.', 'Fine: nessun modulo gli consegna Testo.'])
     const properties = screen.getByRole('region', { name: 'Proprietà' })
     const field = within(properties).getByLabelText<HTMLInputElement>('Progetto incluso (obbligatorio)')
     expect(field.readOnly).toBe(true)
     await user.click(within(properties).getByRole('button', { name: 'Scegli il progetto' }))
     await waitFor(() => expect(status()).toBe('Incluso il progetto Assistente, con 4 moduli.'))
     expect(field.value).toBe('Assistente')
-    expect(problems()).toEqual(['Esperto: l’ingresso Domanda non è collegato.', 'Fine: l’ingresso Testo non è collegato.'])
+    expect(problems()).toEqual(['Esperto: nessun modulo gli consegna Domanda.', 'Fine: nessun modulo gli consegna Testo.'])
 
     screen.getAllByRole('treeitem')[1].focus()
     await user.keyboard('{Control>}l{/Control}')
     const dialog = screen.getByRole('dialog', { name: 'Collega Esperto' })
     expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Ricevi Testo da Testo, ingresso Domanda',
-      'Invia Risposta a Fine, ingresso Testo',
+      'Riceve Domanda da Testo, che consegna Testo',
+      'Consegna Risposta a Fine, che lo riceve come Testo',
     ])
   })
 
@@ -296,7 +296,7 @@ describe('progetti inclusi nell’interfaccia', () => {
     await user.keyboard('{ArrowDown}')
     await user.click(screen.getByRole('button', { name: 'Scegli il progetto' }))
     await waitFor(() => expect(status()).toBe('Questo file non è un progetto di Arnia che si può includere. Scegline un altro.'))
-    expect(problems()).toEqual(['Esperto: il campo Progetto incluso è vuoto.', 'Fine: l’ingresso Testo non è collegato.'])
+    expect(problems()).toEqual(['Esperto: il campo Progetto incluso è vuoto.', 'Fine: nessun modulo gli consegna Testo.'])
   })
 
   it('durante il ciclo il Registro dice a quale elemento e a quale modulo interno si riferisce ogni passo', async () => {
@@ -321,7 +321,7 @@ describe('progetti inclusi nell’interfaccia', () => {
     await user.keyboard('Buongiorno{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Fine: Buongiorno'))
     const steps = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
-    expect(steps).toContain('Esperto › È una domanda?. Ha ricevuto: Buongiorno Strada scelta: Se no.')
+    expect(steps).toContain('Esperto › È una domanda?. Ha ricevuto: Buongiorno Strada scelta: No.')
     expect(steps).toContain('Esperto › Modello. Non eseguito: era su una strada non scelta.')
   })
 

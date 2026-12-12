@@ -205,7 +205,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     render(<App lang="it" initial={checked()} />)
     expect(screen.getAllByRole('option').map((o) => o.textContent).join(' | ')).toMatch(/Approvazione umana/)
     const labels = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'))
-    expect(labels.join(' | ')).toMatch(/Controllo\. Approvazione umana\. Approvato: Invia; Rifiutato: Scartato/)
+    expect(labels.join(' | ')).toMatch(/Controllo\. Approvazione umana\. strada Approvato: consegna a Invia; strada Rifiutato: consegna a Scartato/)
   })
 
   it('la finestra mostra domanda e testo, il focus va sul testo, e una correzione prosegue', async () => {

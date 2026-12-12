@@ -250,7 +250,7 @@ describe('finestra di conversazione', () => {
     render(<App lang="it" initial={two} services={services} />)
     await user.keyboard(OPEN)
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(status()).toBe('Per conversare serve un progetto con un solo modulo Ingresso e almeno un modulo Uscita.')
+    expect(status()).toBe('Per conversare serve un progetto con un solo modulo Domanda e almeno un modulo Risposta.')
   })
 
   it('se il progetto cambia, la conversazione ricomincia e lo dice', async () => {

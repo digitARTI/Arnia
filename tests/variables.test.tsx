@@ -372,6 +372,6 @@ describe('variabili e campi nell’interfaccia', () => {
     )
     await open(project)
     const labels = screen.getAllByRole('treeitem').map((e) => e.getAttribute('aria-label') ?? '')
-    expect(labels.find((l) => l.startsWith('Modello'))).toContain('categoria: Risposta')
+    expect(labels.find((l) => l.startsWith('Modello'))).toContain('categoria: consegna a Risposta')
   })
 })

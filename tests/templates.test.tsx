@@ -165,7 +165,7 @@ describe('template', () => {
       ),
     )
     expect(document.title).toBe('Riassunto di un testo — Arnia')
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Domanda. Ingresso. Invia a: Modello')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Domanda. consegna a: Modello')
     expect(screen.getByRole('region', { name: 'Problemi' }).textContent).toContain('Nessun problema.')
 
     await user.keyboard('{F5}')
@@ -239,8 +239,8 @@ describe('zona Diagramma', () => {
     const { container } = render(<App lang="it" />)
     expect(zone().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(zone().querySelector('figcaption')?.textContent).toBe(
-      'Diagramma di Assistente: 4 moduli, 3 collegamenti. Domanda invia a Modello. Istruzioni invia a Modello. ' +
-        'Modello invia a Risposta. Il diagramma si dispone da solo e segue la Struttura. Per cambiarlo, lavora nella Struttura.',
+      'Diagramma di Assistente: 4 moduli, 3 collegamenti. Domanda consegna a Modello. Istruzioni consegna a Modello. ' +
+        'Modello consegna a Risposta. Il diagramma si dispone da solo e segue la Struttura. Per cambiarlo, lavora nella Struttura.',
     )
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations.map((v) => v.id)).toEqual([])
@@ -267,7 +267,7 @@ describe('zona Diagramma', () => {
   it('un clic su un modulo del disegno lo seleziona nella Struttura', () => {
     render(<App lang="it" />)
     fireEvent.click(zone().querySelector('[data-module="risposta"]')!)
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Risposta. Uscita. Fine del flusso')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Risposta. qui finisce')
   })
 
   it('si nasconde e si mostra con un comando, e F6 la salta quando è nascosta', async () => {

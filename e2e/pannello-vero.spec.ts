@@ -25,7 +25,7 @@ function portaLibera(): Promise<number> {
   })
 }
 
-/** Ingresso → Uscita: un progetto che non chiede niente al modello. */
+/** Domanda → Risposta: un progetto che non chiede niente al modello. */
 const progetto = {
   format: 'arnia.project',
   version: 1,

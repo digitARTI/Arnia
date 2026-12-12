@@ -10,7 +10,7 @@ const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 // Da togliere appena corrette: vedi docs/rapporto-qualita.md.
 const NOTE: Record<string, string> = {
   'label-content-name-mismatch':
-    'Opzioni e nodi della Struttura hanno un nome accessibile ("Ingresso. Chiede…") diverso dal testo visibile ("Ingresso Chiede…"): WCAG 2.5.3.',
+    'Opzioni e nodi della Struttura hanno un nome accessibile ("Domanda. chiede…") diverso dal testo visibile ("Domanda chiede…"): WCAG 2.5.3.',
 }
 
 export async function controlla(page: Page, dove: string) {

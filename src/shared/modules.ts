@@ -104,7 +104,7 @@ const input: ModuleDefinition = {
   type: 'input',
   version: 1,
   category: 'input',
-  label: { it: 'Ingresso', en: 'Input' },
+  label: { it: 'Domanda', en: 'Question' },
   description: {
     it: "Chiede un testo alla persona che avvia l'agente.",
     en: 'Asks the person who starts the agent for a text.',
@@ -504,7 +504,7 @@ const output: ModuleDefinition = {
   type: 'output',
   version: 1,
   category: 'output',
-  label: { it: 'Uscita', en: 'Output' },
+  label: { it: 'Risposta', en: 'Answer' },
   description: {
     it: "Mostra il risultato alla persona che ha avviato l'agente.",
     en: 'Shows the result to the person who started the agent.',
@@ -694,13 +694,13 @@ const condition: ModuleDefinition = {
   category: 'control',
   label: { it: 'Condizione', en: 'Condition' },
   description: {
-    it: 'Guarda il testo che riceve e lo manda su una di due strade: "Se sì" oppure "Se no". I moduli sulla strada non scelta non vengono eseguiti.',
-    en: 'Looks at the text it receives and sends it down one of two paths: "If yes" or "If no". The modules on the path not chosen are not run.',
+    it: 'Guarda il testo che riceve e lo manda su una di due strade: Sì oppure No. I moduli sulla strada non scelta non vengono eseguiti.',
+    en: 'Looks at the text it receives and sends it down one of two paths: Yes or No. The modules on the path not chosen are not run.',
   },
   inputs: [textIn],
   outputs: [
-    { id: 'yes', label: { it: 'Se sì', en: 'If yes' }, type: 'text' },
-    { id: 'no', label: { it: 'Se no', en: 'If no' }, type: 'text' },
+    { id: 'yes', label: { it: 'Sì', en: 'Yes' }, type: 'text' },
+    { id: 'no', label: { it: 'No', en: 'No' }, type: 'text' },
   ],
   fields: [
     {
@@ -749,27 +749,27 @@ const router: ModuleDefinition = {
   },
   inputs: [textIn],
   outputs: [
-    { id: 'first', label: { it: 'Prima strada', en: 'First path' }, type: 'text' },
-    { id: 'second', label: { it: 'Seconda strada', en: 'Second path' }, type: 'text' },
+    { id: 'first', label: { it: '1', en: '1' }, type: 'text' },
+    { id: 'second', label: { it: '2', en: '2' }, type: 'text' },
     { id: 'other', label: { it: 'Altrimenti', en: 'Otherwise' }, type: 'text' },
   ],
   fields: [
     {
       id: 'first',
-      label: { it: 'Parole della prima strada', en: 'Words of the first path' },
+      label: { it: 'Parole della strada 1', en: 'Words of path 1' },
       help: {
-        it: 'Se il testo contiene una di queste parole va sulla prima strada. Più parole si separano con una virgola.',
-        en: 'If the text contains one of these words it takes the first path. Separate several words with a comma.',
+        it: 'Se il testo contiene una di queste parole va sulla strada 1. Più parole si separano con una virgola.',
+        en: 'If the text contains one of these words it takes path 1. Separate several words with a comma.',
       },
       kind: 'text',
       required: true,
     },
     {
       id: 'second',
-      label: { it: 'Parole della seconda strada', en: 'Words of the second path' },
+      label: { it: 'Parole della strada 2', en: 'Words of path 2' },
       help: {
-        it: 'Contano solo se il testo non va sulla prima strada. Lascia vuoto se ti bastano due strade, la prima e Altrimenti.',
-        en: 'Checked only if the text does not take the first path. Leave it empty if two paths are enough, the first one and Otherwise.',
+        it: 'Contano solo se il testo non va sulla strada 1. Lascia vuoto se ti bastano due strade, la 1 e Altrimenti.',
+        en: 'Checked only if the text does not take path 1. Leave it empty if two paths are enough, path 1 and Otherwise.',
       },
       kind: 'text',
     },
@@ -913,8 +913,8 @@ const subagent: ModuleDefinition = {
   category: 'control',
   label: { it: 'Sotto-agente', en: 'Sub-agent' },
   description: {
-    it: 'Usa un altro progetto come se fosse un solo modulo. I suoi moduli Ingresso diventano gli ingressi, i suoi moduli Uscita le uscite.',
-    en: 'Uses another project as if it were a single module. Its Input modules become the inputs, its Output modules the outputs.',
+    it: 'Usa un altro progetto come se fosse un solo modulo. Riceve ciò che chiedono i suoi moduli Domanda e consegna ciò che arriva ai suoi moduli Risposta.',
+    en: 'Uses another project as if it were a single module. It receives what its Question modules ask for and passes on what reaches its Answer modules.',
   },
   inputs: [],
   outputs: [],
@@ -956,8 +956,8 @@ const loop: ModuleDefinition = {
     {
       ...projectField,
       help: {
-        it: 'Il progetto da eseguire per ogni elemento: deve avere un solo modulo Ingresso, che riceve l’elemento, e almeno un modulo Uscita. Ne viene inclusa una copia.',
-        en: 'The project to run for each item: it must have a single Input module, which receives the item, and at least one Output module. A copy is included.',
+        it: 'Il progetto da eseguire per ogni elemento: deve avere un solo modulo Domanda, che riceve l’elemento, e almeno un modulo Risposta. Ne viene inclusa una copia.',
+        en: 'The project to run for each item: it must have a single Question module, which receives the item, and at least one Answer module. A copy is included.',
       },
     },
     {
@@ -1000,7 +1000,7 @@ const loop: ModuleDefinition = {
 }
 
 /** L'uscita in più dei moduli che proseguono anche quando non riescono. */
-export const ERROR_PORT: PortDef = { id: 'error', label: { it: 'Se fallisce', en: 'If it fails' }, type: 'text' }
+export const ERROR_PORT: PortDef = { id: 'error', label: { it: 'Non riesce', en: 'Fails' }, type: 'text' }
 
 const errorFields: FieldDef[] = [
   {
@@ -1018,15 +1018,15 @@ const errorFields: FieldDef[] = [
     id: 'onError',
     label: { it: 'Se alla fine non riesce', en: 'If in the end it fails' },
     help: {
-      it: 'Con la strada "Se fallisce" il modulo ha un’uscita in più, che porta ciò che aveva ricevuto: collegala a un altro modulo, per esempio un secondo Modello.',
-      en: 'With the "If it fails" path the module has one more output, carrying what it had received: connect it to another module, for example a second Model.',
+      it: 'Con la strada Non riesce il modulo consegna anche su una strada in più ciò che aveva ricevuto: collegala a un altro modulo, per esempio un secondo Modello.',
+      en: 'With the Fails path the module also passes what it had received down one more path: connect it to another module, for example a second Model.',
     },
     kind: 'select',
     advanced: true,
     default: 'stop',
     options: [
       { value: 'stop', label: { it: 'Ferma l’esecuzione e spiega', en: 'Stop the run and explain' } },
-      { value: 'fallback', label: { it: 'Prosegui sulla strada "Se fallisce"', en: 'Go on down the "If it fails" path' } },
+      { value: 'fallback', label: { it: 'Prosegui sulla strada Non riesce', en: 'Go on down the Fails path' } },
     ],
   },
 ]

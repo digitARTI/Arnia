@@ -198,8 +198,8 @@ describe('strade nell’interfaccia', () => {
   it('la Struttura dice dove porta ciascuna strada', () => {
     render(<App lang="it" initial={example()} />)
     const labels = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'))
-    expect(labels).toContain('È una domanda?. Condizione. Se sì: Modello; Se no: Unisci')
-    expect(labels).toContain('Rimando a Unisci')
+    expect(labels).toContain('È una domanda?. Condizione. strada Sì: consegna a Modello; strada No: consegna a Unisci')
+    expect(labels).toContain('consegna anche a Unisci, già sopra')
   })
 
   it('"Scollega" nomina l’uscita', async () => {
@@ -211,9 +211,9 @@ describe('strade nell’interfaccia', () => {
     await user.keyboard('scollega{Enter}')
     const dialog = screen.getByRole('dialog', { name: 'Scollega È una domanda?' })
     expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Da Testo, uscita Testo',
-      'Uscita Se sì verso Modello, ingresso Richiesta',
-      'Uscita Se no verso Unisci, ingresso Testi',
+      'Riceve da Testo: Testo',
+      'Strada Sì: consegna a Modello, che lo riceve come Richiesta',
+      'Strada No: consegna a Unisci, che lo riceve come Testi',
     ])
   })
 
@@ -225,7 +225,7 @@ describe('strade nell’interfaccia', () => {
     await user.keyboard('Buongiorno{Enter}')
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Buongiorno'))
     const steps = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('ol.steps li')].map((li) => li.textContent)
-    expect(steps).toContain('È una domanda?. Ha ricevuto: Buongiorno Strada scelta: Se no.')
+    expect(steps).toContain('È una domanda?. Ha ricevuto: Buongiorno Strada scelta: No.')
     expect(steps).toContain('Modello. Non eseguito: era su una strada non scelta.')
     expect(steps).toContain('Unisci. Ha ricevuto: Buongiorno Ha prodotto: Buongiorno')
   })
@@ -241,7 +241,7 @@ describe('strade nell’interfaccia', () => {
     await user.keyboard('Saluti{Enter}')
     await waitFor(() =>
       expect(status()).toBe(
-        'Esecuzione terminata, ma nessuna Uscita ha ricevuto un testo: la strada scelta non arriva a un modulo Uscita.',
+        'Esecuzione terminata, ma nessuna Risposta ha ricevuto un testo: la strada scelta non arriva a un modulo Risposta.',
       ),
     )
   })

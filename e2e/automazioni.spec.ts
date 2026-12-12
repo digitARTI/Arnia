@@ -39,7 +39,7 @@ function registro(app: ElectronApplication): string[] {
   return righe
 }
 
-/** Ingresso → Agente che scrive un file chiedendo ogni volta → Uscita, sul finto servizio. */
+/** Domanda → Agente che scrive un file chiedendo ogni volta → Risposta, sul finto servizio. */
 function progetto(servizio: string, cartella: string) {
   return {
     format: 'arnia.project',

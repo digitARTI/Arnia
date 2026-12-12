@@ -123,7 +123,7 @@ describe('salvare e aprire', () => {
     render(<App lang="it" services={services} />)
     await user.keyboard('{Control>}o{/Control}')
     await waitFor(() => expect(status()).toBe('Progetto Prova aperto. 1 moduli, 1 problema.'))
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Uscita. Fine del flusso. 1 problema')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Uscita. Risposta. qui finisce. 1 problema')
     expect(document.title).toBe('Prova — Arnia')
   })
 
@@ -247,7 +247,7 @@ describe('eseguire un agente', () => {
     ])
     expect(within(logZone()).getByRole('heading', { name: 'Risultato' })).toBeTruthy()
     expect(logZone().querySelector('.result')?.textContent).toBe('Buongiorno')
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Domanda. Ingresso. Invia a: Modello')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Domanda. consegna a: Modello')
   })
 
   it('non esegue un progetto con problemi', async () => {

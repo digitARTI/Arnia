@@ -206,7 +206,7 @@ describe('gestire i servizi AI dalla tastiera', () => {
     await waitFor(() => expect([...model.options].map((o) => o.value)).toContain('grande'))
     await user.selectOptions(model, 'grande')
     expect(screen.getAllByRole('treeitem')[1].getAttribute('aria-label')).toBe(
-      'Modello. Invia a: Risposta. I dati escono dal computer',
+      'Modello. consegna a: Risposta. I dati escono dal computer',
     )
 
     await user.keyboard('{F5}')

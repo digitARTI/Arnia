@@ -58,11 +58,11 @@ describe('zone e navigazione', () => {
     const tree = screen.getByRole('tree', { name: 'Struttura di Assistente' })
     const items = within(tree).getAllByRole('treeitem')
     expect(labels()).toEqual([
-      'Domanda. Ingresso. Invia a: Modello',
-      'Modello. Invia a: Risposta',
-      'Risposta. Uscita. Fine del flusso',
-      'Istruzioni. Invia a: Modello',
-      'Rimando a Modello',
+      'Domanda. consegna a: Modello',
+      'Modello. consegna a: Risposta',
+      'Risposta. qui finisce',
+      'Istruzioni. consegna a: Modello',
+      'consegna anche a Modello, già sopra',
     ])
     items[0].focus()
     await user.keyboard('{ArrowDown}')
@@ -76,10 +76,10 @@ describe('zone e navigazione', () => {
     expect(items[1].getAttribute('aria-expanded')).toBe('true')
     await user.keyboard('{ArrowLeft}')
     expect(items[1].getAttribute('aria-expanded')).toBe('false')
-    expect(labels()).not.toContain('Risposta. Uscita. Fine del flusso')
+    expect(labels()).not.toContain('Risposta. qui finisce')
     await user.keyboard('{ArrowDown}')
     // Il ramo chiuso si salta: dopo Modello viene Istruzioni.
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Istruzioni. Invia a: Modello')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Istruzioni. consegna a: Modello')
     await user.keyboard('{ArrowUp}{ArrowRight}')
     expect(screen.getAllByRole('treeitem')[1].getAttribute('aria-expanded')).toBe('true')
     // Sinistra chiude di nuovo Modello, poi sale a Domanda.
@@ -94,7 +94,7 @@ describe('zone e navigazione', () => {
     expect(within(tree).getAllByRole('treeitem').filter((i) => i.tabIndex === 0)).toHaveLength(1)
     // Le prime lettere di un nome portano lì.
     await user.keyboard('ri')
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Risposta. Uscita. Fine del flusso')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Risposta. qui finisce')
     // Invio porta alle proprietà del modulo (Uscita non ha campi di base: la zona stessa).
     await user.keyboard('{Enter}')
     expect(screen.getByRole('region', { name: 'Proprietà' }).contains(document.activeElement)).toBe(true)
@@ -115,12 +115,12 @@ describe('costruire un agente da zero con la tastiera', () => {
   it('aggiunge tre moduli, li collega da solo e porta al campo da correggere', async () => {
     const user = userEvent.setup()
     render(<App lang="it" initial={empty} />)
-    expect(screen.getByText('Il progetto è vuoto. Aggiungi un modulo dalla Libreria.')).toBeTruthy()
+    expect(screen.getByText('Il progetto è vuoto. Aggiungi un modulo dalla zona Moduli.')).toBeTruthy()
 
     // Un progetto vuoto parte con il focus sulla Libreria.
     await user.keyboard('{Enter}')
-    expect(status()).toBe('Modulo Ingresso aggiunto. Non è collegato.')
-    expect(focused()).toBe('Ingresso. Fine del flusso. 1 problema')
+    expect(status()).toBe('Modulo Domanda aggiunto. Non è collegato.')
+    expect(focused()).toBe('Domanda. qui finisce. 1 problema')
 
     await user.keyboard(ADD)
     const dialog = screen.getByRole('dialog', { name: 'Aggiungi modulo' })
@@ -135,20 +135,20 @@ describe('costruire un agente da zero con la tastiera', () => {
     await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('9 risultati'))
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(status()).toBe('Modulo Modello aggiunto e collegato a Ingresso.')
-    expect(focused()).toBe('Modello. Fine del flusso. 2 problemi')
+    expect(status()).toBe('Modulo Modello aggiunto e collegato a Domanda.')
+    expect(focused()).toBe('Modello. qui finisce. 2 problemi')
 
-    await user.keyboard(`${ADD}usc{ArrowDown}{Enter}`)
-    expect(status()).toBe('Modulo Uscita aggiunto e collegato a Modello.')
+    await user.keyboard(`${ADD}risp{ArrowDown}{Enter}`)
+    expect(status()).toBe('Modulo Risposta aggiunto e collegato a Modello.')
     expect(labels()).toEqual([
-      'Ingresso. Invia a: Modello. 1 problema',
-      'Modello. Invia a: Uscita. 2 problemi',
-      'Uscita. Fine del flusso',
+      'Domanda. consegna a: Modello. 1 problema',
+      'Modello. consegna a: Risposta. 2 problemi',
+      'Risposta. qui finisce',
     ])
 
     const problems = within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')
     expect(problems.map((b) => b.textContent)).toEqual([
-      'Ingresso: il campo Domanda da mostrare è vuoto.',
+      'Domanda: il campo Domanda da mostrare è vuoto.',
       'Modello: il campo Servizio è vuoto.',
       'Modello: il campo Modello è vuoto.',
     ])
@@ -169,20 +169,20 @@ describe('comandi sulla struttura', () => {
     await user.keyboard('{Control>}{Shift>}l{/Shift}{/Control}')
     const dialog = screen.getByRole('dialog', { name: 'Scollega Modello' })
     expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Da Domanda, uscita Testo',
-      'Da Istruzioni, uscita Istruzioni',
-      'Verso Risposta, ingresso Testo',
+      'Riceve da Domanda: Testo',
+      'Riceve da Istruzioni: Istruzioni',
+      'Consegna a Risposta, che lo riceve come Testo',
     ])
     await user.keyboard('{Enter}')
     expect(status()).toBe('Domanda scollegato da Modello.')
-    expect(focused()).toBe('Modello. Invia a: Risposta. 1 problema')
-    expect(screen.getByRole('button', { name: 'Modello: l’ingresso Richiesta non è collegato.' })).toBeTruthy()
+    expect(focused()).toBe('Modello. consegna a: Risposta. 1 problema')
+    expect(screen.getByRole('button', { name: 'Modello: nessun modulo gli consegna Richiesta.' })).toBeTruthy()
 
     await user.keyboard('{Control>}l{/Control}')
     const options = within(screen.getByRole('dialog', { name: 'Collega Modello' })).getAllByRole('option')
-    expect(options[0].textContent).toBe('Ricevi Testo da Domanda, ingresso Richiesta')
+    expect(options[0].textContent).toBe('Riceve Richiesta da Domanda, che consegna Testo')
     await user.keyboard('{Escape}')
-    expect(focused()).toBe('Modello. Invia a: Risposta. 1 problema')
+    expect(focused()).toBe('Modello. consegna a: Risposta. 1 problema')
 
     await user.keyboard('{Control>}z{/Control}')
     expect(status()).toBe('Annullato: scollegamento tra Domanda e Modello.')
@@ -200,12 +200,12 @@ describe('comandi sulla struttura', () => {
     screen.getAllByRole('treeitem')[2].focus()
     await user.keyboard('{Delete}')
     expect(status()).toBe('Modulo Risposta eliminato. Ctrl più Z per annullare.')
-    expect(focused()).toBe('Modello. Fine del flusso')
+    expect(focused()).toBe('Modello. qui finisce')
     expect(labels()).toHaveLength(4)
     await user.keyboard('{Control>}z{/Control}')
     expect(status()).toBe('Annullato: eliminazione di Risposta.')
     expect(labels()).toHaveLength(5)
-    expect(focused()).toBe('Modello. Invia a: Risposta')
+    expect(focused()).toBe('Modello. consegna a: Risposta')
     await user.keyboard('{Control>}z{/Control}')
     expect(status()).toBe('Niente da annullare.')
   })
@@ -220,7 +220,7 @@ describe('comandi sulla struttura', () => {
     await user.clear(input)
     await user.keyboard('Richiesta{Enter}')
     expect(status()).toBe('Modulo rinominato in Richiesta.')
-    expect(focused()).toBe('Richiesta. Ingresso. Invia a: Modello')
+    expect(focused()).toBe('Richiesta. Domanda. consegna a: Modello')
   })
 
   it('va al modulo collegato', async () => {
@@ -230,12 +230,12 @@ describe('comandi sulla struttura', () => {
     await user.keyboard('{Control>}g{/Control}')
     const options = within(screen.getByRole('dialog')).getAllByRole('option')
     expect(options.map((o) => o.textContent)).toEqual([
-      'Invia a Risposta',
+      'Consegna a Risposta',
       'Riceve da Domanda',
       'Riceve da Istruzioni',
     ])
     await user.keyboard('{End}{Enter}')
-    expect(focused()).toBe('Istruzioni. Invia a: Modello')
+    expect(focused()).toBe('Istruzioni. consegna a: Modello')
   })
 
   it('la tavolozza elenca i comandi con le scorciatoie e li esegue', async () => {
@@ -248,7 +248,7 @@ describe('comandi sulla struttura', () => {
     await user.keyboard('rin{Enter}')
     expect(screen.getByRole('dialog', { name: 'Rinomina Domanda' })).toBeTruthy()
     await user.keyboard('{Escape}')
-    expect(focused()).toBe('Domanda. Ingresso. Invia a: Modello')
+    expect(focused()).toBe('Domanda. consegna a: Modello')
   })
 
   it('le scorciatoie di modifica non scattano mentre si scrive in un campo', async () => {

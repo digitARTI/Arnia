@@ -332,14 +332,14 @@ describe('errori nell’interfaccia', () => {
     await waitFor(() => expect(status()).toBe(`Esecuzione interrotta. ${why} Tentativi fatti: 2.`), { timeout: 4000 })
   })
 
-  it('la Struttura mostra la strada "Se fallisce" e il Registro dice perché è stata presa', async () => {
+  it('la Struttura mostra la strada Non riesce e il Registro dice perché è stata presa', async () => {
     await start(backed(), flaky(99).chat)
     expect(screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label')).join(' | ')).toMatch(
-      /Modello\. Risposta: Unisci; Se fallisce: Riserva/,
+      /Modello\. Risposta: consegna a Unisci; strada Non riesce: consegna a Riserva/,
     )
     await waitFor(() => expect(status()).toBe('Esecuzione terminata. Risposta: Risposta di ollama'))
-    expect(log()).toContain(`Non riuscito. ${why} Proseguo sulla strada Se fallisce.`)
-    expect(steps()).toContain(`Modello. Ha ricevuto: Ciao Non riuscito: ${why} Strada scelta: Se fallisce.`)
+    expect(log()).toContain(`Non riuscito. ${why} Proseguo sulla strada Non riesce.`)
+    expect(steps()).toContain(`Modello. Ha ricevuto: Ciao Non riuscito: ${why} Strada scelta: Non riesce.`)
   })
 
   it('con il servizio di riserva lo dice, nel Registro e a voce, e dà la risposta della riserva', async () => {

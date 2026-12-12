@@ -98,13 +98,13 @@ describe('ricerca nella Libreria', () => {
     render(<App lang="it" />)
     const search = within(library()).getByLabelText('Cerca un modulo')
     await user.click(search)
-    await user.keyboard('usc')
+    await user.keyboard('sotto')
     // Prima il modulo che si chiama così, poi quelli che lo citano nella descrizione.
-    expect(options()).toEqual(['Uscita', 'Sotto-agente'])
+    expect(options()).toEqual(['Sotto-agente', 'Sposta file'])
     // Il conteggio arriva quando si smette di scrivere.
     await waitFor(() => expect(within(library()).getByRole('status').textContent).toBe('2 risultati'))
     await user.keyboard('{Enter}')
-    expect(status()).toMatch(/^Modulo Uscita aggiunto/)
+    expect(status()).toMatch(/^Modulo Sotto-agente aggiunto/)
 
     await user.click(search)
     await user.clear(search)
@@ -131,7 +131,7 @@ describe('dettaglio degli annunci', () => {
   it('breve: voci e annunci ridotti all’essenziale', async () => {
     const user = userEvent.setup()
     withLevel('brief')
-    expect(labels()).toEqual(['Domanda', 'Modello', 'Risposta', 'Istruzioni', 'Rimando a Modello'])
+    expect(labels()).toEqual(['Domanda', 'Modello', 'Risposta', 'Istruzioni', 'consegna anche a Modello, già sopra'])
     act(() => screen.getAllByRole('treeitem')[1].focus())
     await user.keyboard('{Delete}')
     expect(status()).toBe('Eliminato Modello.')
@@ -140,8 +140,8 @@ describe('dettaglio degli annunci', () => {
 
   it('dettagliato: ogni modulo dice anche il suo contenuto', () => {
     withLevel('detailed')
-    expect(labels()[0]).toBe('Domanda. Ingresso. Che cosa vuoi chiedere?. Invia a: Modello')
-    expect(labels()[1]).toBe('Modello. llama3.2, ollama. Invia a: Risposta')
+    expect(labels()[0]).toBe('Domanda. Che cosa vuoi chiedere?. consegna a: Modello')
+    expect(labels()[1]).toBe('Modello. llama3.2, ollama. consegna a: Risposta')
   })
 
   it('si cambia dalle Impostazioni e vale subito', async () => {

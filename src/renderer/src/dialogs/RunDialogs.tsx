@@ -53,7 +53,7 @@ export function runDialog(ctx: {
       <StepDialog
         key={`step-${stepAsk.turn}`}
         title={t('step.title', { name: told.name })}
-        message={t(received.length > 0 ? 'step.next' : 'step.nothing', told)}
+        message={t(`${received.length > 0 ? 'step.next' : 'step.nothing'}${told.type === told.name || !told.type ? '.same' : ''}`, told)}
         received={received}
         receivedTitle={t('step.receives')}
         keysText={t('step.keys')}

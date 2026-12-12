@@ -161,7 +161,7 @@ const badArgument = (moduleId: string, code: 'bad-name' | 'bad-address', message
 const diverged = (failure: RunFailure): boolean => (failure.cause as { code?: unknown } | null | undefined)?.code === 'replay-diverged'
 
 /**
- * Errori dell'ospite che fermano il modulo senza tentativi né strada "Se fallisce": il limite di spesa del
+ * Errori dell'ospite che fermano il modulo senza tentativi né strada Non riesce: il limite di spesa del
  * giorno o del mese di un'automazione, e una ripresa che non corrisponde a ciò che era registrato.
  */
 function hardFailure(cause: unknown, moduleId: string): RunFailure | null {
@@ -538,7 +538,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         if (!go || controller.signal.aborted) return ended()
       }
       host.emit({ type: 'module-start', moduleId: module.id })
-      // Un modulo che non riesce può riprovare, proseguire sulla strada "Se fallisce", oppure fermare tutto.
+      // Un modulo che non riesce può riprovare, proseguire sulla strada Non riesce, oppure fermare tutto.
       const policy = FALLIBLE.has(module.type) ? errorPolicy(module.config) : { retries: 0, fallback: false }
       const backup = module.type === 'model' || module.type === 'agent' ? backupOf(module.config) : null
       for (let tries = 0; ; ) {
@@ -873,7 +873,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         }
         // Il limite di spesa ferma sempre: non c'è strada alternativa che tenga.
         if (policy.fallback && failure.code !== 'max-cost' && !diverged(failure)) {
-          // Sulla strada "Se fallisce" va ciò che il modulo aveva ricevuto, così un altro modulo può occuparsene.
+          // Sulla strada Non riesce va ciò che il modulo aveva ricevuto, così un altro modulo può occuparsene.
           const port = { model: 'prompt', agent: 'prompt', knowledge: 'query', loop: 'text' }[module.type]
           const first = project.connections.find((x) => x.to.module === module.id)?.to.port
           const received = text(input(module, port ?? first ?? ''))
@@ -886,7 +886,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         return 'error'
       }
       }
-      // Solo un modulo riuscito dice i suoi valori: uno passato sulla strada "Se fallisce" alla ripresa va rifatto.
+      // Solo un modulo riuscito dice i suoi valori: uno passato sulla strada Non riesce alla ripresa va rifatto.
       if (!values.has(`${module.id}.error`)) {
         host.emit({ type: 'values', moduleId: module.id, values: Object.fromEntries([...values].filter(([key]) => key.startsWith(`${module.id}.`))) })
       }

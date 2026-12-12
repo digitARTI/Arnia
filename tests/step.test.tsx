@@ -250,7 +250,7 @@ describe('passo per passo e ripresa nell’interfaccia', () => {
     const user = await open(chain(), numbered().chat)
     await user.keyboard('{F10}')
     const first = await stepDialog('Domanda')
-    expect(first.textContent).toContain('Sta per partire Domanda, Ingresso. Non riceve nulla da altri moduli.')
+    expect(first.textContent).toContain('Sta per partire Domanda. Non riceve nulla da altri moduli.')
     expect(document.activeElement?.textContent).toBe('Esegui questo modulo')
     await user.keyboard('{Enter}')
     await screen.findByRole('dialog', { name: 'Domanda' })
