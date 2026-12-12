@@ -54,7 +54,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 
 ---
 
-### Compito 1: gettoni, carattere e controlli di base
+### Task 1 —: gettoni, carattere e controlli di base
 
 **File:**
 - Modifica: `src/renderer/src/style.css` (`@font-face` alle righe 10–57, `:root` e tema scuro alle righe 59–165, controlli di base, `forced-colors`)
@@ -80,7 +80,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 - [ ] **Passo 7: aggiornare `DESIGN.md`** con gettoni, carattere e componenti nuovi. Togliere la storia del guscio verde e del polline, e tenere il miele come unico accento.
 - [ ] **Passo 8: commit** con il messaggio `Interfaccia: gettoni e controlli sul modello di Tassello, il miele unico accento`.
 
-### Compito 2: barra in alto a riquadri e barra di stato
+### Task 2 —: barra in alto a riquadri e barra di stato
 
 **File:**
 - Modifica: `src/renderer/src/experience/AppBar.tsx`
@@ -123,7 +123,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 - [ ] **Passo 7:** `npm test && npm run typecheck`. Atteso: PASS. Aggiornare le altre prove che cercavano Esperienza o Impostazioni nel gruppo "Comandi principali" (`grep -rn "Comandi principali" tests e2e`).
 - [ ] **Passo 8: commit** con il messaggio `Interfaccia: barra in alto a riquadri e barra di stato`.
 
-### Compito 3: zone a riquadri e una sola disposizione
+### Task 3 —: zone a riquadri e una sola disposizione
 
 **File:**
 - Modifica: `src/renderer/src/style.css` (zone, righe 265–335)
@@ -143,7 +143,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 - [ ] **Passo 4:** `npm run build && npx playwright test e2e/finestra-principale.spec.ts e2e/accessibilita.spec.ts e2e/tasti.spec.ts`. Atteso: PASS.
 - [ ] **Passo 5: commit** con il messaggio `Interfaccia: le zone come riquadri sulla fuga, stessa disposizione nelle due esperienze`.
 
-### Compito 4: via il polline, telaino neutro con i segni degli stati
+### Task 4 —: via il polline, telaino neutro con i segni degli stati
 
 **File:**
 - Elimina: `src/renderer/src/experience/pollen.ts`
@@ -168,7 +168,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 - [ ] **Passo 5:** `npm test && npm run typecheck && npm run lint`. Atteso: PASS.
 - [ ] **Passo 6: commit** con il messaggio `Interfaccia: il telaino senza polline, ogni stato con un segno oltre al colore`.
 
-### Compito 5: pannello delle automazioni
+### Task 5 —: pannello delle automazioni
 
 **File:**
 - Modifica: `src/renderer/src/style.css` (pannello, righe 636–760)
@@ -187,7 +187,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 - [ ] **Passo 4:** `npx playwright test e2e/pannello-automazioni.spec.ts e2e/pannello-vero.spec.ts`. Atteso: PASS, con le schermate rigenerate in `test-results/schermate-automazioni/`.
 - [ ] **Passo 5: commit** con il messaggio `Interfaccia: il pannello delle automazioni compatto`.
 
-### Compito 6: finestre di dialogo e moduli
+### Task 6 —: finestre di dialogo e moduli
 
 **File:**
 - Modifica: `src/renderer/src/style.css` (`.backdrop`, `dialog`/`[role=dialog]`, `.dialog-actions`, `.chat`, `.preview`, `.form-summary`, `.mail-confirm`, `.unknown-args`, `.field-error`)
@@ -202,7 +202,7 @@ Raggi: `--r-xs 4px`, `--r-sm 6px`, `--r 10px`, `--r-lg 12px`. `--gap 8px`. Ombra
 - [ ] **Passo 3:** `npm run build && npx playwright test e2e/accessibilita.spec.ts e2e/pannello-automazioni.spec.ts`. Atteso: PASS, nessun contrasto sotto AA.
 - [ ] **Passo 4: commit** con il messaggio `Interfaccia: finestre di dialogo e moduli sul modello di Tassello`.
 
-### Compito 7: verifica completa e prima/dopo
+### Task 7 —: verifica completa e prima/dopo
 
 - [ ] **Passo 1:** `npm run typecheck && npm test && npm run lint && npm run build && npm run e2e`. Atteso: tutto verde.
 - [ ] **Passo 2:** su elitedesk (Windows, `C:\Tests\arnia`) aprire Arnia con il contrasto elevato di Windows attivo e controllare a vista: zona corrente, cella selezionata, pulsante principale, scheda attiva del pannello. Annotare l'esito in `docs/rapporto-qualita.md`.
