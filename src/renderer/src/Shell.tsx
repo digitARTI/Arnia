@@ -16,7 +16,7 @@ import { startPage, type Page } from './start-page'
 import { isMac, stopper } from './util'
 
 /** I comandi che valgono anche fuori dall'editor. */
-const OUTSIDE: CommandId[] = ['projects', 'new', 'open', 'experience', 'settings', 'automations']
+const OUTSIDE: CommandId[] = ['projects', 'new', 'open', 'experience', 'settings', 'automations', 'welcome']
 
 export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; services?: Services | null }) {
   const services = useMemo(() => (props.services === undefined ? bridgeServices() : props.services), [props.services])
@@ -32,6 +32,8 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
   // Cambia a ogni arrivo sulla pagina Progetti: la pagina si rilegge, e Nuovo o Apri partono da capo.
   const [projectsKey, setProjectsKey] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // La configurazione guidata riaperta dal menu Aiuto non crea progetti.
+  const [welcomeAgain, setWelcomeAgain] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const { motion } = useExperience(settings.ui)
 
@@ -84,11 +86,16 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
   }, [page, announce])
 
   const goProjects = useCallback(
-    async (action?: 'new' | 'import') => {
+    async (action?: 'new' | 'import' | 'welcome') => {
       // L'editor può aver cambiato le impostazioni: si rileggono.
       const fresh = await services?.getSettings().catch(() => null)
       if (fresh) setSettings(fresh)
       setDraft(undefined)
+      if (action === 'welcome') {
+        setWelcomeAgain(true)
+        setPage('welcome')
+        return
+      }
       setProjectsAction(action)
       setProjectsKey((k) => k + 1)
       setPage('projects')
@@ -129,6 +136,7 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
       else if (id === 'open') void goProjects(live.current.page === 'projects' ? 'import' : undefined)
       else if (id === 'experience') live.current.switchUi()
       else if (id === 'settings') setSettingsOpen(true)
+      else if (id === 'welcome') void goProjects('welcome')
       else if (id === 'automations') live.current.openAutomations()
     }
     const onKey = (event: KeyboardEvent) => {
@@ -155,7 +163,16 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
   return (
     <>
       {page === 'welcome' ? (
-        <WelcomePage t={t} onDone={openInEditor} />
+        <WelcomePage
+          t={t}
+          lang={lang}
+          settings={settings}
+          services={services}
+          announce={announce}
+          onChange={changeSettings}
+          again={welcomeAgain}
+          onDone={(file) => (file ? openInEditor(file) : void goProjects())}
+        />
       ) : (
         <ProjectsPage
           key={projectsKey}

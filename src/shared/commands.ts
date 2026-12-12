@@ -84,6 +84,7 @@ export const COMMANDS = {
   powers: { label: { it: 'Che cosa può fare il progetto', en: 'What the project can do' }, keys: [], scope: 'global', inFields: true },
   shortcuts: { label: { it: 'Scorciatoie', en: 'Shortcuts' }, keys: [], scope: 'global', inFields: true },
   help: { label: { it: 'Guida rapida', en: 'Quick guide' }, keys: ['F1'], scope: 'global', inFields: true },
+  welcome: { label: { it: 'Configurazione guidata', en: 'Guided setup' }, keys: [], scope: 'global', inFields: true },
   nextZone: { label: { it: 'Zona successiva', en: 'Next zone' }, keys: ['F6'], scope: 'global', inFields: true },
   prevZone: { label: { it: 'Zona precedente', en: 'Previous zone' }, keys: ['Shift+F6'], scope: 'global', inFields: true },
   palette: { label: { it: 'Tutti i comandi', en: 'All commands' }, keys: ['Mod+Shift+P'], scope: 'global', inFields: true },

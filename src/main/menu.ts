@@ -119,6 +119,7 @@ export function buildMenu(
       submenu: [
         item('help'),
         item('shortcuts'),
+        item('welcome'),
         ...(hooks.cleanup ? [separator, { label: own.cleanup, click: () => hooks.cleanup?.() }] : []),
       ],
     },

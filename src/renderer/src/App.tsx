@@ -109,8 +109,8 @@ export function App(props: {
   draft?: Draft
   /** Un progetto della cartella da aprire subito (dalla pagina Progetti o all'avvio). */
   opened?: OpenedFile
-  /** Torna alla pagina Progetti; `new` apre subito la richiesta del nome di un progetto nuovo. */
-  onProjects?: (action?: 'new') => void
+  /** Torna alla pagina Progetti; `new` apre subito la richiesta del nome di un progetto nuovo, `welcome` la configurazione guidata. */
+  onProjects?: (action?: 'new' | 'welcome') => void
   /** `describe`: appena aperto, chiede la descrizione che riempirà il progetto vuoto. */
   startWith?: 'describe'
 }) {
@@ -598,7 +598,7 @@ export function App(props: {
   }
 
   /** Lascia l'editor per la pagina Progetti, dopo aver chiesto che cosa fare delle modifiche. */
-  const leaveToProjects = async (action?: 'new') => {
+  const leaveToProjects = async (action?: 'new' | 'welcome') => {
     if (!props.onProjects) return announce(t('file.unavailable'), false)
     if (runRef.current) return announce(t('run.already'), false)
     if (!(await mayLeave())) return
@@ -1068,6 +1068,7 @@ export function App(props: {
   const actions: Record<CommandId, () => void> = {
     ...automationActions,
     projects: () => void leaveToProjects(),
+    welcome: () => void leaveToProjects('welcome'),
     new: () => void (props.onProjects ? leaveToProjects('new') : doNew()),
     describe: () => void openDescribe(),
     template: () => setDialog('template'),

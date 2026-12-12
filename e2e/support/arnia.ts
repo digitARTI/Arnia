@@ -64,11 +64,13 @@ export function cartellaTemporanea(prefix = 'arnia-e2e-'): string {
  * `pagina: 'automatica'` lascia scegliere ad Arnia la pagina d'avvio (benvenuto, progetti, editor);
  * altrimenti si parte dall'editor con l'esempio, come le prove scritte prima delle pagine.
  */
-export async function avviaArnia(options: { dati?: string; env?: Record<string, string>; pagina?: 'automatica'; impostazioni?: Record<string, unknown> } = {}): Promise<Arnia> {
+export async function avviaArnia(
+  options: { dati?: string; env?: Record<string, string>; pagina?: 'automatica'; impostazioni?: Record<string, unknown>; /** Riavvio: le impostazioni salvate restano. */ riavvio?: boolean } = {},
+): Promise<Arnia> {
   const dati = options.dati ?? cartellaTemporanea()
   mkdirSync(dati, { recursive: true })
   // Le prove leggono i nomi accessibili in italiano, qualunque sia la lingua del sistema.
-  writeFileSync(join(dati, 'settings.json'), JSON.stringify({ lang: 'it', ...options.impostazioni }))
+  if (!options.riavvio) writeFileSync(join(dati, 'settings.json'), JSON.stringify({ lang: 'it', ...options.impostazioni }))
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('ARNIA_')) env[k] = v
   delete env.ELECTRON_RENDERER_URL

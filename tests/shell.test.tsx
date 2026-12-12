@@ -69,4 +69,23 @@ describe('le tre pagine', () => {
     await waitFor(() => expect(dialog.textContent).toContain('Cartella dei progetti: /Arnia'))
     expect(within(dialog).getByRole('button', { name: 'Cambia cartella…' })).toBeTruthy()
   })
+
+  it('dal menu Aiuto la configurazione guidata si riapre e alla fine torna ai progetti', async () => {
+    const user = userEvent.setup()
+    let menu: ((id: string) => void) | null = null
+    const files = { 'prova.arnia.json': serializeProject(withModules('Prova')) }
+    const fake = fakeShellServices({ onboarded: true, lastProject: 'prova.arnia.json' }, files, {
+      onMenuCommand: (fn: (id: string) => void) => ((menu = fn), () => {}),
+    } as Partial<Services>)
+    render(<Shell lang="it" services={fake.services} settings={fake.settings} />)
+    await screen.findByRole('tree')
+    menu!('welcome')
+    const title = await screen.findByRole('heading', { level: 1, name: /^Benvenuto in Arnia/ })
+    await waitFor(() => expect(document.activeElement).toBe(title))
+    for (let i = 0; i < 4; i++) await user.click(screen.getByRole('button', { name: 'Avanti' }))
+    await user.click(screen.getByRole('button', { name: 'Torna ai progetti' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Progetti' })).toBeTruthy()
+    expect(Object.keys(fake.files)).toEqual(['prova.arnia.json'])
+  })
 })
+
