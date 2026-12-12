@@ -1,348 +1,234 @@
 ---
 name: Arnia
-description: Il telaino tenuto controluce. Un costruttore di agenti AI pensato prima per lo screen reader, con un'interfaccia visiva alla pari.
+description: Un programma da scrivania della famiglia di Tassello. Riquadri chiari su una fuga calda, il miele come unico accento. Pensato prima per lo screen reader, con un'interfaccia visiva alla pari.
 colors:
-  shell: "#1f3b2d"
-  shell-2: "#2a4a39"
-  shell-fg: "#f4eed9"
-  shell-muted: "#c3d3c5"
-  shell-line: "#7a9c84"
-  ground: "#e6ece3"
-  surface: "#f9fbf7"
-  surface-2: "#eef2eb"
-  ink: "#23190f"
-  ink-muted: "#4d5a4c"
-  line: "#788877"
-  line-soft: "#c3cec0"
-  honey: "#d98e04"
-  honey-ink: "#855000"
-  honey-soft: "#f8e4b4"
-  honey-glow: "rgb(242 168 29 / 45%)"
-  on-honey: "#23190f"
+  grout: "#ece6da"
+  surface: "#ffffff"
+  surface-2: "#f3f2ef"
+  hover: "#ecebe7"
+  pressed: "#e1dfd9"
+  line: "#e3e1dc"
+  line-strong: "#7c8493"
+  text: "#161b26"
+  text-2: "#3e4757"
+  text-3: "#596374"
+  accent: "#d98e04"
+  on-accent: "#161b26"
+  accent-text: "#855000"
+  accent-soft: "#f8e4b4"
   focus: "#855000"
-  danger: "#9e3519"
-  danger-soft: "#fbe8e1"
+  danger: "#b10e1c"
+  danger-soft: "#fdecec"
   ok: "#2d6638"
   ok-soft: "#e1efdf"
-  wax: "#e9c97a"
-  wax-line: "rgb(255 255 255 / 55%)"
-  wax-deep: "#c99a48"
-  frame: "#a87842"
-  frame-dark: "#6f4a22"
-  stage-light: "#fff6dc"
-  pollen-words: "#b04a2e"
-  pollen-words-ink: "#ffffff"
-  pollen-guide: "#b9c46a"
-  pollen-guide-ink: "#23190f"
-  pollen-mind: "#9c3f66"
-  pollen-mind-ink: "#ffffff"
-  pollen-knowledge: "#4a6a8a"
-  pollen-knowledge-ink: "#ffffff"
-  pollen-paths: "#55702a"
-  pollen-paths-ink: "#ffffff"
-  pollen-guard: "#6b4c9a"
-  pollen-guard-ink: "#ffffff"
-  pollen-nest: "#2f7671"
-  pollen-nest-ink: "#ffffff"
+  scrim: "rgb(16 22 34 / 16%)"
 typography:
-  headline:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
-    fontSize: "1.25rem"
-    fontWeight: 800
-    letterSpacing: "-0.01em"
-  title:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 800
-  subtitle:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 700
-  body:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 400
-    lineHeight: 1.5
-    fontFeature: "tnum"
-  label:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 600
-  help:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
-    fontSize: "0.9375rem"
-    fontWeight: 400
-  mono:
-    fontFamily: "'Atkinson Hyperlegible Mono', ui-monospace, monospace"
+  base:
+    fontFamily: "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
-  stamp:
-    fontFamily: "'Atkinson Hyperlegible Mono', ui-monospace, monospace"
+    lineHeight: 1.45
+    fontFeature: "tnum"
+  headline:
+    fontSize: "0.9375rem"
+    fontWeight: 700
+  zone-title:
+    fontSize: "0.8125rem"
+    fontWeight: 700
+  label:
     fontSize: "0.75rem"
     fontWeight: 600
+  help:
+    fontSize: "0.75rem"
+    fontWeight: 400
+  mono:
+    fontFamily: "'Cascadia Mono', Consolas, ui-monospace, 'SF Mono', Menlo, monospace"
+    fontSize: "0.6875rem"
   cell-name:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
     fontSize: "17px"
-    fontWeight: 800
+    fontWeight: 700
   cell-type:
-    fontFamily: "'Atkinson Hyperlegible Next', system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 400
 rounded:
-  radius: "0.875rem"
-  radius-small: "0.5rem"
-  stamp: "0.25rem"
-  pill: "999px"
+  r-xs: "4px"
+  r-sm: "6px"
+  r: "10px"
+  r-lg: "12px"
 spacing:
-  zone-gap: "0.875rem"
-  control-height: "2.5rem"
+  gap: "0.5rem"
+  control-height: "1.875rem"
 components:
-  bar-button:
-    backgroundColor: "transparent"
-    textColor: "{colors.shell-fg}"
-    typography: "{typography.label}"
-    rounded: "{rounded.radius-small}"
-    padding: "0.375rem 0.75rem"
-    height: "{spacing.control-height}"
-  bar-button-hover:
-    backgroundColor: "{colors.shell-2}"
-  bar-primary:
-    backgroundColor: "{colors.honey}"
-    textColor: "{colors.on-honey}"
-    typography: "{typography.label}"
-    rounded: "{rounded.radius-small}"
-    width: "11.5rem"
-    height: "{spacing.control-height}"
-  button:
+  tile:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.radius-small}"
-    padding: "0.4375rem 0.875rem"
+    rounded: "{rounded.r-lg}"
+  button:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text}"
+    typography: "{typography.base}"
+    rounded: "{rounded.r-sm}"
+    padding: "0.25rem 0.625rem"
     height: "{spacing.control-height}"
   button-hover:
-    backgroundColor: "{colors.surface-2}"
+    backgroundColor: "{colors.hover}"
+  button-primary:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+  button-danger:
+    textColor: "{colors.danger}"
+    borderColor: "{colors.danger}"
   input:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.radius-small}"
-    padding: "0.4375rem 0.625rem"
+    borderColor: "{colors.line-strong}"
+    rounded: "{rounded.r-sm}"
     height: "{spacing.control-height}"
-  zone:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.radius}"
-    padding: "0.875rem 1rem 1rem"
-  list-row:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.radius-small}"
-    padding: "0.4375rem 0.5rem"
   list-row-selected:
-    backgroundColor: "{colors.honey-soft}"
-  problem:
-    backgroundColor: "{colors.danger-soft}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.radius-small}"
-    padding: "0.4375rem 0.875rem"
-  result:
-    backgroundColor: "{colors.honey-soft}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.radius-small}"
-    padding: "0.75rem 0.875rem"
+    backgroundColor: "{colors.accent-soft}"
+    borderColor: "{colors.accent-text}"
   dialog:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.radius}"
-    padding: "1.125rem 1.25rem"
-    width: "38rem"
-  telaino-frame:
-    backgroundColor: "{colors.wax}"
-    width: "52rem"
+    rounded: "{rounded.r-lg}"
+    width: "40rem"
 ---
 
 # Design System: Arnia
 
 ## Overview
 
-**Creative North Star: "Il telaino controluce"**
+**Riferimento: Tassello.** Arnia appartiene alla stessa famiglia visiva di Tassello (`svitatlco.github.io/tassello`). La finestra è fatta di riquadri bianchi arrotondati che galleggiano su una fuga calda di 8px. Il carattere è quello di sistema e compatto, i pulsanti sono piatti e c'è un solo colore d'accento. Chi vede si trova davanti un programma da scrivania composto come se lo aspetta: barra in alto, tre colonne di riquadri, barra di stato in fondo.
 
-Arnia è un telaino d'alveare tenuto davanti alla luce. Ogni modulo è una cella; quando l'agente lavora, il miele riempie le celle una dopo l'altra e quelle finite si chiudono con la cera. Il guscio è verde come un'arnia dipinta, il fondo è salvia imbiancata di giorno e bruno d'alveare di sera. Rifiutiamo la tela scura a puntini con i fili al neon, tipica dei costruttori di agenti.
+La struttura resta la verità. Disegni e movimento spiegano e non sostituiscono: tutto ciò che si vede esiste anche come testo, nella Struttura, nel Registro o in una didascalia. Lo stesso documento ha due esperienze, scelte su `<html>`: `data-ui="visual"` (telaino in prospettiva, movimento) e `data-ui="essential"` (diagramma piatto, nessun movimento). La disposizione è la stessa e si passa dall'una all'altra senza riavviare.
 
-La struttura è la verità. Disegni e movimento spiegano, non sostituiscono: tutto ciò che si vede esiste anche come testo nella Struttura, nel Registro o in una didascalia. Lo stesso documento ha due template d'interfaccia, scelti su `<html>`: `data-ui="visual"` (profondità, telaino 3D, movimento) e `data-ui="essential"` (documento piatto per lo screen reader, nessun movimento). Si passa dall'uno all'altro senza riavviare.
+Tutto è locale (CSP stretta) e non si carica nessun font: si usa quello di sistema, così anche l'avvio è più leggero.
 
-Tutto è locale: niente font, immagini o codice da remoto (CSP stretta). L'avvio veloce viene prima di ogni effetto.
-
-**Key Characteristics:**
-- Due template, stesso contenuto: `visual` ed `essential`.
+**Caratteristiche:**
+- Riquadri (`--surface`, `--r-lg`) sulla fuga (`--grout`), separati da `--gap`.
 - Miele solo per ciò che lavora, è scelto o va premuto.
-- Un colore di polline per famiglia di moduli, sempre accanto al nome del tipo.
-- La cella esagonale come segno unico, a ogni scala.
-- Movimento solo in `visual`, solo senza `prefers-reduced-motion`, mai a vuoto.
+- Il tipo di modulo lo dicono il nome e l'etichetta, mai un colore.
+- Pulsanti piatti; l'unico pieno è l'azione principale.
 - Contrasto forzato di Windows e zoom al 200% trattati come casi primari.
 
 ## Colors
 
-Una palette d'alveare: verde arnia per il guscio, cera e legno per il telaino, miele come unico accento, sette pollini per i tipi di modulo.
+Base neutra fredda su una fuga calda appena tinta di miele, come Tassello tinge la fuga del suo accento.
 
-### Primary
-- **Miele** (`--honey`): esecuzione in corso, pulsante Esegui/Ferma, marchio, cella che lavora. Testo sopra: `--on-honey`.
-- **Miele scuro** (`--honey-ink`): bordo della selezione, collegamenti già percorsi nel telaino, `accent-color` delle caselle, colore del cursore di testo.
-- **Miele tenue** (`--honey-soft`): sfondo della riga selezionata, del Risultato e della selezione del testo.
-- **Bagliore** (`--honey-glow`): alone della zona corrente e della cella in esecuzione.
-- **Fuoco** (`--focus`): anello di fuoco, 3px pieno con 2px di distacco. Nella barra verde il fuoco usa `--honey`.
+### Accento
+- **Miele** (`--accent`): azione principale (Esegui/Ferma, pulsanti `.primary`/`.is-primary`), cella che lavora, bordo della zona corrente, marchio. Testo sopra: `--on-accent`.
+- **Miele scuro** (`--accent-text`, `--focus`): anello di fuoco, bordo della selezione, collegamenti percorsi, `accent-color` di caselle e pulsanti di scelta. Passa AA su `--surface`.
+- **Miele tenue** (`--accent-soft`): sfondo della riga selezionata, del Risultato e della riga della tabella a fuoco.
 
-### Neutral
-- **Guscio** (`--shell`, `--shell-2`, `--shell-fg`, `--shell-muted`, `--shell-line`): solo la barra in alto.
-- **Fondo e superfici** (`--ground`, `--surface`, `--surface-2`): pagina, zone, hover e campi in sola lettura.
-- **Inchiostro** (`--ink`, `--ink-muted`): testo principale bruno propoli e testo secondario.
-- **Linee** (`--line`, `--line-soft`): bordi dei campi e bordi delle zone.
-
-### Telaino
-- **Cera** (`--wax`, `--wax-line`, `--wax-deep`): fondo del telaino, reticolo vuoto, bordo delle celle.
-- **Legno** (`--frame`, `--frame-dark`): cornice del telaino, collegamenti non ancora percorsi.
-- **Luce** (`--stage-light`): la luce dietro il telaino, in un gradiente radiale.
+### Neutri
+- **Fuga** (`--grout`): lo sfondo della finestra, tra i riquadri.
+- **Superfici** (`--surface`, `--surface-2`, `--hover`, `--pressed`): riquadri, pulsanti a riposo, hover, pressione.
+- **Testo** (`--text`, `--text-2`, `--text-3`): principale, secondario (etichette), terziario (aiuti, intestazioni di tabella).
+- **Linee** (`--line`, `--line-strong`): divisori e bordi tenui; bordi dei campi e celle del telaino.
 
 ### Stati
-- **Pericolo** (`--danger`, `--danger-soft`): errori, Problemi, celle fallite.
-- **Riuscito** (`--ok`, `--ok-soft`): timbro dei passi riusciti nel Registro.
-
-### Polline
-Una famiglia per colore (vedi `pollen.ts`), ognuna con il suo testo `-ink`:
-- `--pollen-words`: Input, Output.
-- `--pollen-guide`: Istruzioni.
-- `--pollen-mind`: Modello, Agente.
-- `--pollen-knowledge`: Conoscenza.
-- `--pollen-paths`: condizioni, instradamento, unione, trasformazione, ciclo (e ogni tipo non mappato).
-- `--pollen-guard`: approvazione.
-- `--pollen-nest`: sotto-progetto.
+- **Pericolo** (`--danger`, `--danger-soft`): errori, Problemi, "Ferma tutto", celle con un problema o fallite.
+- **Riuscito** (`--ok`, `--ok-soft`): timbro dei passi riusciti, interruttore acceso.
 
 ### Sera
-Con `prefers-color-scheme: dark` (o `data-theme="dark"`) cambiano: `--shell` #0f2219, `--ground` #15120d, `--surface` #201b14, `--surface-2` #2a231a, `--ink` #f3e9cf, `--ink-muted` #cdbf9d, `--line` #8d7d60, `--line-soft` #4a3f2e, `--honey` #f2a81d, `--honey-ink` e `--focus` #f7c457, `--honey-soft` #4a3410, `--on-honey` #1b140b, `--danger` #f29274, `--ok` #93cf8c, `--wax` #8a6420, `--frame` #6b4a26, `--stage-light` #6e4c12. I pollini restano uguali. `data-theme="light"` forza il giorno.
+Con `prefers-color-scheme: dark` o `data-theme="dark"`: `--grout` #15120d, `--surface` #1e2026, `--surface-2` #272a31, `--hover` #2f333c, `--line` #363a44, `--line-strong` #6b7280, `--text` #eef1f6, `--text-2` #c9d0db, `--text-3` #a3acbb, `--accent` #f2a81d, `--accent-text` e `--focus` #f7c457, `--accent-soft` #3d2c0c, `--danger` #ff8a8a, `--ok` #7fd18b. Con `data-theme="light"` si forza il giorno.
 
 ### Contrasto (WCAG 1.4.3)
-Ogni testo regge 4.5:1 in tutti e due i temi e in tutte e due le esperienze (che usano gli stessi token). Le coppie che axe non sa misurare da solo (testo SVG sopra forme, sfondi sfumati), verificate a mano:
-- Celle del telaino, `--pollen-*` con il suo `-ink`: da 5.3:1 (`nest`) a 9.2:1 (`guide`), uguali di giorno e di sera.
-- Cella in esecuzione, `--honey` / `--on-honey`: 6.4:1 di giorno, 9.0:1 di sera. Cella finita, tappo di cera / #3a2a10: almeno 9.5:1.
-- Cella saltata, `--surface-2` / `--ink-muted`: 6.4:1 e 8.5:1.
-- Diagramma piatto: `--ink` e `--ink-muted` su `--surface` (16.6 e 7.0 di giorno, 14.1 e 9.4 di sera) e su `--honey-soft` (13.8 e 5.8; 9.7 e 6.4).
-- Narrazione: #f8eed4 su bruno all'86%, almeno 9.7:1 anche sulla luce più chiara della scena.
+Ogni testo regge 4.5:1 in tutti e due i temi e in tutte e due le esperienze. Lo controllano axe in `e2e/finestra-principale.spec.ts`, `e2e/accessibilita.spec.ts` ed `e2e/pannello-automazioni.spec.ts`. Il testo SVG del telaino sta su `--surface` o su `--accent` con `--on-accent`.
 
-### Named Rules
-**La regola del miele.** Il miele compare solo per tre cose: ciò che sta lavorando, ciò che è scelto, l'azione principale. Se un elemento ambrato non è nessuna delle tre, è sbagliato. Per questo nessun colore dei moduli somiglia al miele, e la cella che lavora ha anche un bordo scuro spesso.
+### Regole
+**La regola del miele.** Il miele compare solo per tre cose: ciò che sta lavorando, ciò che è scelto, l'azione principale. Un elemento ambrato che non è nessuna delle tre è un errore.
 
-**La regola del polline.** Un colore per famiglia di moduli, mai l'unico segnale: il nome del tipo è sempre scritto accanto. In `essential` e nel contrasto forzato il polline sparisce o diventa `CanvasText`, e non si perde nulla.
-
-**La regola del timbro.** Stato ed errore non sono mai solo colore: bordo tratteggiato, punto esclamativo, testo del passo.
+**La regola del segno.** Uno stato non è mai solo colore. La cella scelta ha un contorno spesso; quella che lavora è piena e ha un bordo scuro; quella con un problema ha il bordo tratteggiato e un "!"; un campo sbagliato ha il bordo tratteggiato e il messaggio con il "!".
 
 ## Typography
 
-**Testo:** Atkinson Hyperlegible Next (`--font-ui`, ripiego `system-ui, sans-serif`), peso variabile 200–800, normale e corsivo.
-**Mono:** Atkinson Hyperlegible Mono (`--font-mono`, ripiego `ui-monospace, monospace`) per tasti, timbri e anteprime.
+**Testo:** il carattere di sistema (`--font-ui`: Segoe UI Variable su Windows, San Francisco sul Mac). **Mono:** `--font-mono` (Cascadia Mono, Consolas, SF Mono, Menlo).
 
-Entrambi i font stanno in `src/renderer/src/fonts`, divisi in latin e latin-ext, con `font-display: swap`. Scelti per la leggibilità con ipovisione. Numeri tabellari ovunque.
+La radice del documento resta al 100%, perché la dimensione del testo delle Impostazioni la porta al 125% o al 150%. La base di 13px sta su `body` (`0.8125rem`) e tutte le misure sono in `rem`/`em`, quindi ingrandendo cresce tutto insieme.
 
-### Hierarchy
-- **Headline** (800, 1.25rem, -0.01em): il nome "Arnia" nella barra.
-- **Title** (800, 1rem): titolo di ogni zona, preceduto dall'esagono; 1.125rem nelle finestre.
-- **Subtitle** (700, 1rem): sottosezioni.
-- **Body** (400, 1rem, interlinea 1.5): testo corrente. Le guide si fermano a 68ch.
-- **Label** (600, 1rem): etichette, pulsanti, legende.
-- **Help** (400, 0.9375rem): aiuto sotto i campi, Registro.
-- **Mono** (0.8125rem): `kbd`; 0.75rem nella barra. **Stamp** (600, 0.75rem) per i timbri del Registro.
-- **Cell name / Cell type** (800 17px / 400 14px): testo dentro le celle del telaino, colore `--pollen-ink`.
+- **Headline** (700, 0.9375rem): "Arnia", titoli delle finestre.
+- **Titolo di zona** (700, 0.8125rem) con un divisore sotto.
+- **Base** (400, 0.8125rem, interlinea 1.45): testo, pulsanti (600).
+- **Etichetta** (600, 0.75rem, `--text-2`): `label`, `legend`.
+- **Aiuto** (400, 0.75rem, `--text-3`): aiuto sotto i campi, pillole della barra di stato.
+- **Mono** (0.6875rem): `kbd`.
+- **Celle del telaino** (700 17px / 400 14px).
 
 ## Layout
 
-Una griglia di zone con passo `0.875rem` (gap e margine), ogni zona con padding `0.875rem 1rem 1rem`. Tutti i controlli sono alti almeno 2.5rem.
+`main` è una colonna di riquadri con `--gap` di spazio e di margine: barra in alto, zone, barra di stato.
 
-- **`visual`, da 72rem:** la pagina è alta quanto la finestra e ogni zona scorre da sola. Tre colonne: `minmax(15rem, 19rem)` | `1fr` | `minmax(17rem, 22rem)`. A sinistra Libreria (max 24rem) sopra Struttura; al centro il telaino sopra il Registro; a destra Proprietà sopra Problemi. Senza diagramma il Registro prende il centro.
-- **`essential`, da 60rem:** due colonne che scorrono come un documento, senza altezze fisse. Libreria a sinistra; Struttura, Proprietà, Problemi a destra; Registro e Diagramma sotto, a tutta larghezza.
-- **Sotto queste larghezze:** una colonna.
-- **Zoom al 200% o finestra bassa** (`max-height: 34rem` o `max-width: 40rem`): niente scorrimenti dentro scorrimenti. Conversazione, guide, ricevuto, elenchi nelle finestre e Libreria si allungano; scorre la finestra intera. La barra in alto smette di essere `sticky` e nasconde le scorciatoie.
+- **Da 72rem, tutte e due le esperienze:** `main` è alto quanto la finestra e ogni zona scorre da sola, con il titolo che resta in cima. Tre colonne: `minmax(15rem, 19rem)` | `1fr` | `minmax(17rem, 22rem)`. A sinistra Libreria sopra Struttura, al centro il diagramma sopra il Registro, a destra Proprietà sopra Problemi. Senza diagramma il Registro prende il centro.
+- **Sotto i 72rem:** una colonna e la pagina scorre.
+- **Zoom al 200% o finestra bassa** (`max-height: 34rem` o `max-width: 40rem`): niente scorrimenti dentro scorrimenti e le scorciatoie si nascondono.
 
-La barra in alto non è una zona: F6 la salta e i suoi comandi hanno scorciatoie e stanno nell'elenco dei comandi.
+L'ordine nel DOM (e quindi di F6) è Libreria, Struttura, Proprietà, Problemi, Registro, Diagramma: la griglia li dispone con le aree, senza cambiare l'ordine. La barra in alto e la barra di stato non sono zone e F6 le salta.
 
 ## Elevation & Depth
 
-Profondità leggera e tonale, solo in `visual`.
-
-**Shadow Vocabulary**
-- `--shadow` (giorno: `0 1px 2px rgb(35 25 15 / 8%), 0 6px 18px -8px rgb(35 25 15 / 22%)`): ogni zona.
-- Zona corrente: `0 0 0 3px var(--honey-glow), var(--shadow)` e bordo `--honey-ink`.
-- Finestre: `0 24px 60px -20px rgb(0 0 0 / 45%)` su un velo `rgb(20 15 8 / 55%)`.
-- Telaino: cornice con `inset 0 0 0 2px var(--frame-dark), 0 2px 0 var(--frame-dark), 18px 26px 40px -18px rgb(60 35 5 / 45%)`.
-
-Il telaino è l'unica scena 3D: `perspective: 1300px`, inclinato (`rotateX(10deg)`, `rotateY(-8deg)`), con tre strati a profondità diverse (cera -1px, celle 22px, ape 48px). La parallasse al puntatore muove solo la cornice.
-
-**La regola del documento piatto.** In `essential` nessuna ombra: bordi di 2px in `--line`, la zona corrente ha bordo e anello di 2px in `--focus`.
+Piatto. I riquadri non hanno ombra, perché si staccano dalla fuga. L'ombra (`--shadow`) c'è solo per le finestre di dialogo, sopra una velatura leggera (`--scrim`). Il telaino è l'unica scena in prospettiva, solo in `visual`: leggermente inclinato, con la parallasse al puntatore e tre strati (cera, celle, ape).
 
 ## Shapes
 
-- Zone e finestre: `--radius` (0.875rem). Controlli, righe, Risultato, palco: `--radius-small` (0.5rem). Timbri 0.25rem, etichetta "non salvato" a pillola.
-- Bordi da 1.5px quasi ovunque (2px in `essential` e nelle finestre).
-- **L'esagono** è il segno unico: titolo delle zone, righe di Libreria e Struttura (`clip-path` esagonale, 1rem × 1.125rem), celle del telaino, marchio. In grande e in piccolo è sempre la stessa cella.
-- Le celle non si spostano mai tra uno stato e l'altro: cambia solo il riempimento.
+Raggi `--r-xs` 4px, `--r-sm` 6px (controlli, righe), `--r` 10px (riquadri interni, fieldset), `--r-lg` 12px (riquadri e finestre). Bordi di 1px. L'esagono resta solo nel marchio, nell'intestazione del pannello e nelle celle del telaino.
 
 ## Components
 
 ### Barra in alto
-Verde, densa, sempre a portata di mouse. Marchio (cella color miele con ape), "Arnia", nome del progetto e "non salvato". A destra: Comandi, Aggiungi, Cambia esperienza e Impostazioni (`bar-button`, trasparenti con bordo `--shell-line`, hover `--shell-2`), poi Esegui (`bar-primary`, miele). Esegui e Ferma si danno il cambio nello stesso posto e con la stessa larghezza (11.5rem): la barra non si muove. Le scorciatoie in `kbd` sono `aria-hidden`.
+Tre riquadri: il marchio con "Arnia", il progetto (nome tagliato con i puntini e intero nel `title`, "modifiche non salvate" sotto) e il gruppo "Comandi principali" con Tutti i comandi, Aggiungi modulo ed Esegui/Ferma. Esegui è pieno in miele e ha una larghezza minima fissa, così il cambio con Ferma non sposta niente. Le scorciatoie in `kbd` sono `aria-hidden`.
+
+### Barra di stato
+Un `footer` con il gruppo "Barra di stato". A sinistra le pillole dello stato (Pronto / In esecuzione / In attesa di te) e dei problemi, poi il suggerimento sui tasti (`aria-hidden`, perché per lo screen reader lo stesso testo sta sopra le zone). A destra Esperienza, Automazioni e Impostazioni. Non è una regione live: gli annunci restano quelli di sempre.
 
 ### Pulsanti
-Superficie chiara, bordo `--line`, peso 600, alti 2.5rem. Hover: `--surface-2` e bordo `--ink-muted`. Disabilitato: opacità 0.65. Fuoco: anello 3px `--focus`.
+Piatti: `--surface-2`, senza bordo, `--r-sm`, alti 1.875rem. Hover `--hover`, pressione `--pressed`. Principale (`.primary`, `.is-primary`): `--accent`. Pericolo (`.is-danger`, `.panel-stop`): testo e bordo `--danger`. Fuoco: anello di 3px `--focus` con 2px di distacco.
 
 ### Campi
-Larghi quanto il contenitore, bordo 1.5px `--line`, alti 2.5rem. Errore: bordo `--danger` **tratteggiato** e messaggio `.field-error` con il "!" in un cerchio. Sola lettura: `--surface-2`.
+Bordo 1px `--line-strong`, alti 1.875rem. Errore: bordo `--danger` tratteggiato e `.field-error` con il "!". Le etichette delle caselle e dei pulsanti di scelta sono testo normale accanto al controllo.
 
 ### Elenchi e albero
-Righe con padding `0.4375rem 0.5rem`. Hover `--surface-2`. Selezione: `--honey-soft` con bordo `--honey-ink`. In `visual` l'esagono del polline sta a sinistra (disegnato dal foglio di stile, non letto); in `essential` sparisce. Nell'albero si incornicia solo la riga, non il ramo.
+Righe compatte; hover `--hover`; selezione `--accent-soft` con bordo `--accent-text`. Nell'albero si incornicia solo la riga.
 
 ### Zone
-Sezioni su `--surface` con titolo e piccolo esagono `--line`; la zona corrente lo colora di miele.
+Riquadri `--surface` con il titolo su un divisore. La zona corrente ha un bordo interno di 2px in miele.
 
-### Problemi e Registro
-Problemi: pulsanti a tutta larghezza su `--danger-soft` con bordo `--danger`. Registro: il Risultato su `--honey-soft`; i passi sono righe con un timbro mono ruotato di -3° (verde riuscito, rosso fallito, muto saltato), nascosto agli screen reader perché il testo dice già com'è andato. Niente scompare.
+### Pannello Automazioni
+Testata, schede e foglio come riquadri. La scheda scelta è sottolineata in miele. Tabella compatta: intestazioni 0.75rem `--text-3`, divisori `--line`, riga a fuoco `--accent-soft` con un filetto. Le azioni di riga (interruttore Attiva, Modifica…, Esegui ora, Cronologia, Elimina…) sono pulsanti piatti piccoli: da 80rem stanno su una riga sola, sotto vanno a capo senza sovrapporsi.
 
 ### Finestre
-Bordo 2px `--ink`, max 38rem e 84vh. Conversazione come registro di articoli: quello a fuoco prende `--honey-soft` e il filetto `--honey-ink`.
+`--surface`, bordo 1px `--line`, `--r-lg`, `--shadow`, al massimo 40rem e 84vh. Riquadri interni (anteprima, conversazione, conferme) con bordo 1px `--line` e `--r`.
 
-### Il telaino (componente firma, solo `visual`)
-Una `figure`: il disegno è `aria-hidden`, la `figcaption` porta la stessa descrizione testuale del diagramma piatto. La scena cede altezza alla didascalia (minimo 8rem, il telaino si adatta): la zona non deve scorrere, perché nel telaino nulla prende il fuoco e con la tastiera non si scorrerebbe. Cornice in legno `--frame` (0.875rem), fondo di cera con il reticolo vuoto. Ogni cella: bordo `--wax-deep`, riempimento `--pollen`, testo `--pollen-ink`.
-- Scelta: bordo `--honey-ink` con tratto `--ink` di 3px.
-- Problema: bordo `--danger` tratteggiato.
-- In esecuzione: riempimento `--honey` con bagliore, testo `--on-honey`.
-- Finita: tappo di cera chiara sopra.
-- Fallita: bordo `--danger` pieno. Saltata: riempimento pieno `--surface-2`, testo `--ink-muted` (6.4:1 di giorno, 8.5:1 di sera), bordo tratteggiato con opacità 0.45. Niente polline trasparente sotto il testo: sulla cera scendeva a 3:1.
-- Collegamenti: archi tratteggiati in `--frame-dark`; quelli percorsi diventano pieni in `--honey-ink`.
-- Sotto, la striscia di narrazione (testo chiaro su bruno 86%) dice a parole il passo in corso.
+### Il telaino (solo `visual`)
+Una `figure`: il disegno è `aria-hidden` e la `figcaption` dice la stessa cosa a parole. Palco `--surface-2`, cornice `--line`, cera `--grout`. Celle `--surface` con bordo `--line-strong`.
+- Scelta: contorno `--accent` di 6px.
+- Problema: bordo `--danger` tratteggiato e "!" in alto a sinistra.
+- In esecuzione: piena di `--accent`, testo `--on-accent`, bordo `--text` di 5px.
+- Finita: tappo `--accent-soft`. Fallita: bordo `--danger` pieno. Saltata: `--surface-2` con bordo tratteggiato.
+- Collegamenti tratteggiati in `--line-strong`, pieni in `--accent-text` quando sono stati percorsi.
+- La narrazione è una striscia `--text` su cui il testo è `--surface`.
 
-In `essential` al suo posto c'è il diagramma piatto: rettangoli `--surface`, selezione `--honey-soft`, problema tratteggiato.
+In `essential` c'è il diagramma piatto: si adatta alla larghezza della zona e non scorre per conto suo.
 
 ### Movimento
-Solo dentro `:root[data-ui='visual']` e `prefers-reduced-motion: no-preference`; altrove `animation` e `transition` sono spenti con `!important`. Curva `--ease` (`cubic-bezier(0.2, 0.8, 0.2, 1)`), 160–240ms per gli stati. Ape: un volo di 0.9s lungo il collegamento a ogni passo, poi svanisce. Pulsazione di Esegui e bagliore della cella solo mentre lavorano davvero. Cambio di template con una sola View Transition.
+Solo dentro `:root[data-ui='visual']` e `prefers-reduced-motion: no-preference`, con la curva `--ease`, 160–240ms. Ape lungo il collegamento a ogni passo e pulsazione di Esegui solo mentre si lavora davvero.
 
 ### Contrasto forzato
-Bordi in `CanvasText`, selezione in `Highlight`/`HighlightText`, zona corrente con contorno `Highlight`. Esagoni e marchio in `CanvasText`. Telaino piatto: niente cera, niente inclinazione, niente ombre; cella in esecuzione in `Highlight`. Esegui in `ButtonText` su `ButtonFace`.
+Riquadri, campi e pulsanti con bordo `CanvasText`. Selezione in `Highlight`/`HighlightText`, zona corrente con contorno `Highlight`. Pulsante principale `ButtonText` su `ButtonFace` con bordo. Telaino piatto in `Canvas`/`CanvasText`; il "!" in `CanvasText`.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** usare i token per nome (`--honey`, `--pollen-mind`, `--focus`) invece di esadecimali sciolti; oggi fanno eccezione solo ape, tappo di cera, narrazione e ombre del telaino.
-- **Do** accoppiare ogni `--pollen-*` al suo `--pollen-*-ink` per il testo sopra.
-- **Do** scrivere il nome del tipo accanto a ogni colore di polline.
-- **Do** mettere ogni nuova animazione dentro `@media (prefers-reduced-motion: no-preference)` e `:root[data-ui='visual']`.
-- **Do** dare a ogni disegno `aria-hidden="true"` e un equivalente testuale (didascalia, testo del passo, nome del tipo).
+- **Do** usare i gettoni per nome (`--accent`, `--surface`, `--focus`); fanno eccezione solo ape e marchio.
+- **Do** mettere ogni nuova parte dentro un riquadro sulla fuga, non su un fondo colorato.
+- **Do** mettere ogni nuova animazione dentro `prefers-reduced-motion: no-preference` e `:root[data-ui='visual']`.
+- **Do** dare a ogni disegno `aria-hidden="true"` e un equivalente testuale.
 - **Do** aggiungere la regola `forced-colors: active` per ogni nuovo elemento colorato.
-- **Do** verificare a 200% di zoom: un solo scorrimento, barra non incollata.
-- **Do** tenere i controlli alti almeno 2.5rem e il fuoco a 3px `--focus`.
+- **Do** verificare al 200%: un solo scorrimento, niente scorrimento orizzontale.
+- **Do** tenere le misure in `rem`: la dimensione del testo delle Impostazioni deve ingrandire tutto.
 
 ### Don't:
-- **Don't** usare il miele per decorare, per i link o per gli avvisi: solo esecuzione, selezione, azione principale.
-- **Don't** affidare uno stato al solo colore: errore = tratteggio e testo, passo = timbro e frase.
-- **Don't** far partire movimento da solo: si muove solo ciò che la persona ha chiesto o che riporta lavoro vero.
-- **Don't** spostare o ridimensionare le celle tra uno stato e l'altro, né far saltare la barra quando Esegui diventa Ferma.
-- **Don't** aggiungere ombre, 3D o esagoni decorativi in `essential`.
+- **Don't** usare il miele per decorare, per i link o per gli avvisi.
+- **Don't** affidare uno stato al solo colore.
+- **Don't** dare un bordo a ogni pulsante: solo l'azione principale si distingue.
+- **Don't** mettere una dimensione di testo sulla radice del documento.
 - **Don't** caricare font o risorse da remoto.
-- **Don't** fare la tela scura a puntini con i fili al neon.
+- **Don't** far partire movimento da solo.
 - **Don't** mettere scorrimenti dentro scorrimenti quando lo zoom è forte.
