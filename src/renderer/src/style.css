@@ -456,6 +456,9 @@ textarea.review { width: 100%; font: inherit; }
 @media (forced-colors: active) {
   section, [role='dialog'], .result, .preview, input, select, textarea, button, .bar-button { border-color: CanvasText; }
   section[data-current] { outline: 3px solid Highlight; box-shadow: none; }
+  section, [role='dialog'] { border: 1px solid CanvasText; }
+  .bar-primary .bar-keys { color: ButtonFace; }
+  .telaino-cell.is-selected.has-problem .cell-rim { stroke: Highlight; stroke-dasharray: none; }
   [role='option']:not([aria-selected='true']), [aria-selected='false'] > .tree-label { border-color: Canvas; }
   [aria-selected='true'] > .tree-label, [role='option'][aria-selected='true'] {
     background: Highlight; color: HighlightText; forced-color-adjust: none;

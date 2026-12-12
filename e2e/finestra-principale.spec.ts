@@ -60,3 +60,41 @@ test('al 200% la finestra scorre in verticale e mai in orizzontale', async () =>
   await impostazioni.focus()
   await expect(impostazioni).toBeInViewport()
 })
+
+test('con i colori forzati la zona corrente, la scelta e il pulsante principale restano distinguibili', async () => {
+  const { page } = arnia
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' })
+  await page.getByRole('treeitem').nth(1).focus()
+  await finiteLeAnimazioni(page)
+  mkdirSync(SCHERMATE, { recursive: true })
+  await page.screenshot({ path: join(SCHERMATE, 'principale-colori-forzati.png') })
+  const stile = (selettore: string) =>
+    page.locator(selettore).first().evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { outline: s.outlineStyle, outlineWidth: s.outlineWidth, border: s.borderTopStyle, borderWidth: s.borderTopWidth }
+    })
+  const corrente = await stile('section[data-current]')
+  expect(corrente.outline).toBe('solid')
+  expect(parseFloat(corrente.outlineWidth)).toBeGreaterThanOrEqual(2)
+  // Ogni zona ha un bordo, perché senza ombre e senza fuga colorata i riquadri si confonderebbero.
+  const zona = await stile('section[data-zone="library"]')
+  expect(zona.border).toBe('solid')
+  // La cella scelta (qui anche con un problema) usa i colori di sistema, non il miele.
+  const cella = await page.locator('.telaino-cell.is-selected .cell-rim').first().evaluate((el) => getComputedStyle(el).stroke)
+  const evidenza = await page.evaluate(() => {
+    const probe = document.createElement('div')
+    probe.style.color = 'Highlight'
+    document.body.append(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  })
+  expect(cella).toBe(evidenza)
+  // La scorciatoia sul pulsante principale si legge: colore diverso dallo sfondo.
+  const tasti = await page.locator('.bar-primary .bar-keys').evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.parentElement!).backgroundColor])
+  expect(tasti[0]).not.toBe(tasti[1])
+  const esegui = await stile('.bar-primary')
+  expect(esegui.border).toBe('solid')
+  expect(parseFloat(esegui.borderWidth)).toBeGreaterThanOrEqual(2)
+})
