@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addModule, outline, validate } from '../src/shared/graph'
+import { addModule, duplicateModule, outline, validate } from '../src/shared/graph'
 import { builtinModules } from '../src/shared/modules'
 import { loadProject, serializeProject, type Project } from '../src/shared/project'
+import { emptyProject } from '../src/renderer/src/util'
 
 const dir = join(__dirname, '..', 'examples')
 const files = readdirSync(dir).filter((f) => f.endsWith('.arnia.json'))
@@ -96,5 +97,25 @@ describe('struttura', () => {
     const { project, id } = addModule(example(), builtinModules.get('model')!, 'Modello')
     expect(id).toBe('model-1')
     expect(project.modules.at(-1)?.config).toEqual({ temperature: 0.7, instructionsAs: 'auto', retries: 0, onError: 'stop' })
+  })
+})
+
+describe('moduli aggiunti dall’interfaccia', () => {
+  it('ogni tipo di modulo aggiunto dà un progetto che si salva e si riapre', () => {
+    let project: Project = emptyProject('Tutti')
+    for (const def of builtinModules.values()) project = addModule(project, def, def.label.it).project
+    const reopened = loadProject(JSON.parse(JSON.stringify(project)))
+    expect(reopened.ok ? 'ok' : reopened).toBe('ok')
+    if (reopened.ok) expect(() => serializeProject(reopened.project)).not.toThrow()
+  })
+})
+
+describe('moduli duplicati', () => {
+  it('anche la copia di un modulo con il tipo in maiuscole ha un codice valido', () => {
+    const { project, id } = addModule(emptyProject('Copia'), builtinModules.get('emailDraft')!, 'Bozza')
+    const copy = duplicateModule(project, id, 'Bozza (copia)')
+    expect(copy?.id).toBe('emaildraft-2')
+    const reopened = loadProject(JSON.parse(JSON.stringify(copy!.project)))
+    expect(reopened.ok ? 'ok' : reopened).toBe('ok')
   })
 })

@@ -168,8 +168,10 @@ export function outline(project: Project): OutlineNode[] {
 export function addModule(project: Project, def: ModuleDefinition, name: string): { project: Project; id: string } {
   const used = new Set(project.modules.map((m) => m.id))
   let n = 1
-  while (used.has(`${def.type}-${n}`)) n += 1
-  const id = `${def.type}-${n}`
+  // Il codice del modulo è in minuscolo: il formato non accetta maiuscole (saveFile → savefile-1).
+  const base = def.type.toLowerCase()
+  while (used.has(`${base}-${n}`)) n += 1
+  const id = `${base}-${n}`
   const config: Record<string, unknown> = {}
   for (const f of def.fields) if (f.default !== undefined) config[f.id] = f.default
   return { project: { ...project, modules: [...project.modules, { id, type: def.type, name, config }] }, id }
@@ -263,8 +265,9 @@ export function duplicateModule(project: Project, moduleId: string, name: string
   const original = project.modules[index]
   const used = new Set(project.modules.map((m) => m.id))
   let n = 1
-  while (used.has(`${original.type}-${n}`)) n += 1
-  const id = `${original.type}-${n}`
+  const base = original.type.toLowerCase()
+  while (used.has(`${base}-${n}`)) n += 1
+  const id = `${base}-${n}`
   const copy = { id, type: original.type, name, config: structuredClone(original.config) }
   const modules = [...project.modules.slice(0, index + 1), copy, ...project.modules.slice(index + 1)]
   return { project: { ...project, modules }, id }

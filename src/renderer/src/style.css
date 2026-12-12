@@ -787,3 +787,17 @@ input.short, select.short { max-width: 7rem; }
   .welcome-note { border: 1px solid CanvasText; }
   .projects-table tbody tr[data-selected] th { outline: 2px solid CanvasText; outline-offset: -2px; }
 }
+
+/* ---------- La scheda del modulo: famiglia, riceve → fa → consegna, segni ---------- */
+.module-card { border: 1px solid var(--line); border-radius: var(--r); padding: 0.625rem 0.75rem; background: var(--surface); }
+.card-head { display: flex; gap: 0.625rem; align-items: center; margin-bottom: 0.5rem; }
+.card-head .fam-icon { width: 2rem; height: 2rem; padding: 0.375rem; }
+.card-name { font-size: 0.9375rem; font-weight: 650; color: var(--text); overflow-wrap: anywhere; }
+.card-kind { font-size: 0.75rem; color: var(--text-3); }
+.card-rfc { display: grid; grid-template-columns: max-content 1fr; gap: 0.1875rem 0.75rem; margin: 0; font-size: 0.8125rem; }
+.card-rfc dt { color: var(--text-3); }
+.card-rfc dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.card-signs { display: flex; flex-wrap: wrap; gap: 0.375rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.card-sign { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.75rem; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 0.125rem 0.5rem 0.125rem 0.375rem; }
+.card-sign .icon { width: 0.875rem; height: 0.875rem; }
+@media (forced-colors: active) { .module-card, .card-sign { border: 1px solid CanvasText; } }

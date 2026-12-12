@@ -1,0 +1,30 @@
+import { render, screen } from '@testing-library/react'
+import axe from 'axe-core'
+import { ModuleCard } from '../src/renderer/src/zones/ModuleCard'
+import { translator } from '../src/renderer/src/i18n'
+
+const t = translator('it')
+
+describe('la scheda del modulo, a vista', () => {
+  it('mostra famiglia e tre righe, e la dice una volta sola allo screen reader', async () => {
+    const { container } = render(<ModuleCard t={t} lang="it" type="condition" signs={[]} conditional={false} />)
+    expect(screen.getByText('Condizione', { selector: '.card-name' })).toBeTruthy()
+    expect(screen.getByText('Decide la strada', { selector: '.card-kind' })).toBeTruthy()
+    expect(container.querySelector('.card-rows')?.getAttribute('aria-hidden')).toBe('true')
+    expect(container.querySelector('.visually-hidden')?.textContent).toBe(
+      'Condizione, decide la strada. Riceve un testo. Fa: controlla se è vero ciò che chiedi. Consegna il testo, sulla strada Sì oppure No.',
+    )
+    expect((await axe.run(container)).violations).toEqual([])
+  })
+  it('i segni al condizionale nella Libreria, certi nelle Proprietà', () => {
+    const { rerender } = render(<ModuleCard t={t} lang="it" type="saveFile" signs={['asks']} conditional />)
+    expect(screen.getAllByText('Può chiedere il permesso').length).toBeGreaterThan(0)
+    rerender(<ModuleCard t={t} lang="it" type="saveFile" signs={['asks']} conditional={false} />)
+    expect(screen.getAllByText('Chiede il permesso').length).toBeGreaterThan(0)
+  })
+  it('con il nome dato nel progetto, il tipo e la famiglia vanno sotto', () => {
+    render(<ModuleCard t={t} lang="it" type="saveFile" name="Salva il riassunto" signs={[]} conditional={false} />)
+    expect(screen.getByText('Salva il riassunto', { selector: '.card-name' })).toBeTruthy()
+    expect(screen.getByText('Salva in un file · Agisce', { selector: '.card-kind' })).toBeTruthy()
+  })
+})

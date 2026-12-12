@@ -82,3 +82,27 @@ export const FamilyIcon = ({ family }: { family: Family }) => (
     ))}
   </svg>
 )
+
+/** Le icone dei segni della scheda: lucchetto, mondo, schermo. */
+export const IconSign = ({ sign }: { sign: 'asks' | 'network' | 'local' }) => (
+  <Icon>
+    {sign === 'asks' && (
+      <>
+        <rect x="4.5" y="9" width="11" height="8" rx="1.5" />
+        <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+      </>
+    )}
+    {sign === 'network' && (
+      <>
+        <circle cx="10" cy="10" r="7" />
+        <path d="M3 10h14M10 3c2.4 2.8 2.4 11.2 0 14M10 3c-2.4 2.8-2.4 11.2 0 14" />
+      </>
+    )}
+    {sign === 'local' && (
+      <>
+        <rect x="2.5" y="4" width="15" height="10" rx="1.5" />
+        <path d="M7 17h6M10 14v3" />
+      </>
+    )}
+  </Icon>
+)
