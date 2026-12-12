@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { annuncio, apriProgetto, avviaArnia, cartellaTemporanea, finestreDiSistema, MOD, progettoDiProva, scorciatoia } from './support/arnia'
+import { annuncio, apriProgetto, avviaArnia, cartellaTemporanea, finestreDiSistema, MOD, progettoDiProva, scorciatoia, terminaArnia } from './support/arnia'
 
 test('dopo un arresto improvviso le modifiche non salvate si recuperano', async () => {
   const dati = cartellaTemporanea()
@@ -17,7 +17,7 @@ test('dopo un arresto improvviso le modifiche non salvate si recuperano', async 
   await expect(primo.page).toHaveTitle(/^•/)
   // La bozza viene scritta poco dopo la modifica.
   await expect.poll(() => existsSync(join(dati, 'bozza.json')), { timeout: 10_000 }).toBe(true)
-  primo.app.process().kill('SIGKILL')
+  terminaArnia(primo.app)
   await primo.app.waitForEvent('close').catch(() => {})
 
   const secondo = await avviaArnia({ dati })

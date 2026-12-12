@@ -3,6 +3,7 @@
 // Le conferme del processo principale (scritture, server, prima esecuzione di un progetto ricevuto) sono finestre
 // di sistema che Playwright non vede: le risolve ARNIA_CONFERME, "si" se la prova non dice altro.
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -160,12 +161,24 @@ export async function apriProgetto(arnia: Arnia, path: string, { ricevuto = true
   await expect(riepilogo).toBeHidden()
 }
 
+/**
+ * Termina l'app di colpo, come un arresto improvviso: il processo principale e tutti i suoi figli.
+ * Su Windows Playwright avvia Electron attraverso cmd.exe, e app.process() è quel cmd.exe: ucciderlo lascia vivo
+ * Arnia (principale, motore, finestre), che continua a tenere aperti i canali di Playwright e il blocco
+ * dell'istanza singola. Lì si termina l'albero intero con taskkill, come fa Playwright stesso.
+ */
+export function terminaArnia(app: ElectronApplication): void {
+  const child = app.process()
+  if (process.platform === 'win32' && child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+  else child.kill('SIGKILL')
+}
+
 /** Chiude l'app; se un avviso di sistema la trattiene, la termina dopo qualche secondo. */
 export async function chiudiArnia(arnia: Arnia): Promise<void> {
   const closed = arnia.app.close().then(() => true)
   const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000))
   if (!(await Promise.race([closed, late]))) {
-    arnia.app.process().kill('SIGKILL')
+    terminaArnia(arnia.app)
     await closed.catch(() => {})
   }
 }
