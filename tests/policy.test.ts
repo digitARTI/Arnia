@@ -76,6 +76,17 @@ describe('scrittura dentro un progetto incluso (punto 1)', () => {
     expect(moduleAt(project, ['ciclo', 'domanda'])!.config).toEqual({ question: 'Che cosa?' })
   })
 
+  it('un progetto incluso non porta con sé le cartelle dei suoi Documenti; il progetto esterno le tiene', () => {
+    const inner: Project = { ...writer(), documents: { folders: [{ path: '/fatture', recursive: true }] } }
+    const top: Project = { ...outer(inner), documents: { folders: [{ path: '/lavoro', recursive: false }] } }
+    const { project } = sanitizeProject(top)
+    expect(project.documents).toEqual({ folders: [{ path: '/lavoro', recursive: false }] })
+    const included = loadProject(project.modules[1].config.project)
+    expect(included.ok && included.project.documents).toBeFalsy()
+    // Scelto direttamente come incluso (onPick: trail con il nome del modulo): niente cartelle.
+    expect(sanitizeProject(inner, undefined, ['Sotto-agente']).project.documents).toBeUndefined()
+  })
+
   it('gli esempi e i template non perdono nulla', () => {
     const dir = join(__dirname, '..', 'examples')
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.arnia.json'))) {

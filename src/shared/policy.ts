@@ -39,7 +39,11 @@ export interface Dropped {
   keys: string[]
 }
 
-/** Il progetto con le sole chiavi dichiarate in ogni modulo, anche nei progetti inclusi. Si usa all'apertura. */
+/**
+ * Il progetto con le sole chiavi dichiarate in ogni modulo, anche nei progetti inclusi. Si usa all'apertura e quando
+ * si include un progetto (`trail` non vuoto: è un incluso). Un incluso perde le cartelle dei suoi Documenti: i Documenti
+ * sono sempre quelli del progetto che si esegue, e le cartelle di un incluso non si usano (scelta della persona).
+ */
 export function sanitizeProject(project: Project, registry: Registry = builtinModules, trail: string[] = []): { project: Project; dropped: Dropped[] } {
   const dropped: Dropped[] = []
   const modules = project.modules.map((m): ProjectModule => {
@@ -56,6 +60,10 @@ export function sanitizeProject(project: Project, registry: Registry = builtinMo
     }
     return { ...m, config: clean.config }
   })
+  if (trail.length > 0 && project.documents) {
+    const { documents: _ignored, ...rest } = project
+    return { project: { ...rest, modules }, dropped }
+  }
   return { project: { ...project, modules }, dropped }
 }
 

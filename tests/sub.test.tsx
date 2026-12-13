@@ -343,6 +343,20 @@ describe('progetti inclusi nell’interfaccia', () => {
     ])
   })
 
+  it('un progetto incluso con cartelle nei Documenti arriva senza, e lo si dice', async () => {
+    const user = userEvent.setup()
+    const withFolders = JSON.stringify({ ...JSON.parse(file('assistente.arnia.json')), documents: { folders: [{ path: '/fatture', recursive: true }] } })
+    render(<App lang="it" initial={withSub(undefined)} services={services({ readProjectFile: async () => ({ path: 'x', text: withFolders }) })} />)
+    await user.keyboard('{ArrowDown}')
+    await user.click(screen.getByRole('button', { name: 'Scegli il progetto' }))
+    await waitFor(() =>
+      expect(status()).toBe(
+        'Incluso il progetto Assistente, con 4 moduli. Le cartelle dei suoi Documenti non sono state incluse: qui si usano i Documenti di questo progetto.',
+      ),
+    )
+    expect(problems()).toEqual(['Esperto: nessun modulo gli consegna Domanda.', 'Fine: nessun modulo gli consegna Testo.'])
+  })
+
   it('un file che non è un progetto viene rifiutato con una spiegazione', async () => {
     const user = userEvent.setup()
     render(

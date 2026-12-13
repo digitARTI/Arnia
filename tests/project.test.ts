@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addModule, duplicateModule, hasDocumentFolders, outline, validate } from '../src/shared/graph'
+import { addModule, duplicateModule, outline, validate } from '../src/shared/graph'
 import { builtinModules, UNKNOWN_CONTEXT } from '../src/shared/modules'
 import { loadProject, serializeProject, type Project } from '../src/shared/project'
 import { emptyProject } from '../src/renderer/src/util'
@@ -119,22 +119,13 @@ describe('validazione', () => {
     expect(validate(p, builtinModules, 0, { ...UNKNOWN_CONTEXT, ignoreCase: true })).toEqual([])
   })
 
-  it('le cartelle dei Documenti di un progetto incluso non si usano, e lo dice un problema sul modulo che lo include', () => {
+  it('un progetto incluso che porta ancora cartelle nei Documenti non blocca il progetto', () => {
     const inner = example()
     inner.documents = { folders: [{ path: '/lavoro', recursive: true }] }
     const outer = example()
     outer.modules.push({ id: 'incluso', type: 'subagent', name: 'Incluso', config: { project: inner } })
-    const found = validate(outer, builtinModules).filter((p) => p.code === 'documents-in-included' || p.code === 'sub-invalid')
-    // Il progetto incluso resta usabile: il problema dice solo che le sue cartelle non contano.
-    expect(found).toEqual([{ code: 'documents-in-included', moduleId: 'incluso', fieldId: 'project' }])
-    // Anche più in fondo: un incluso dentro l'incluso.
-    const middle = example()
-    middle.modules.push({ id: 'dentro', type: 'subagent', name: 'Dentro', config: { project: inner } })
-    expect(hasDocumentFolders(middle)).toBe(true)
-    expect(hasDocumentFolders(example())).toBe(false)
-    // Senza cartelle, nessun problema.
-    inner.documents = { folders: [] }
-    expect(validate(outer, builtinModules).filter((p) => p.code === 'documents-in-included')).toEqual([])
+    // Le cartelle di un incluso non si usano (e all'apertura si tolgono): nessun problema, e l'incluso resta usabile.
+    expect(validate(outer, builtinModules).filter((p) => p.moduleId === 'incluso' && p.fieldId === 'project')).toEqual([])
   })
 
   it('una cartella collegata non autorizzata su questo computer è un problema; se non si sa, no', () => {

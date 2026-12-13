@@ -1519,6 +1519,8 @@ export function App(props: {
                       [
                         t('sub.embedded', { name: sub.name, n: String(sub.modules.length) }),
                         sub.modules.some((m) => m.type === 'agent') ? t('sub.embedded.tools') : '',
+                        // Le cartelle dei Documenti di un incluso non si portano (sanitizeProject): lo si dice.
+                        (loaded.project.documents?.folders.length ?? 0) > 0 ? t('sub.embedded.noFolders') : '',
                         droppedText(dropped),
                       ]
                         .filter(Boolean)

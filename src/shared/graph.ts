@@ -31,11 +31,6 @@ export type ProblemCode =
   | 'documents-outside-limits'
   /** Una cartella collegata ai Documenti non autorizzata su questo computer: si risolve con «Autorizza». `detail` è il percorso. */
   | 'documents-not-authorized'
-  /**
-   * Un progetto incluso (Sotto-agente, Per ogni elemento), o uno incluso dentro di lui, ha cartelle nei Documenti: non
-   * si usano, i Documenti sono quelli del progetto che si esegue. Non rende inutilizzabile l'incluso.
-   */
-  | 'documents-in-included'
 
 /** I campi di testo in cui valgono i richiami {{…}}, per tipo di modulo. */
 export const TEXTS_WITH_VARIABLES: Record<string, string[]> = {
@@ -78,17 +73,6 @@ export function hasCycle(project: Project): boolean {
     return false
   }
   return project.modules.some((m) => visit(m.id))
-}
-
-/** Vero se il progetto, o uno dei progetti che include (fino a MAX_DEPTH), ha cartelle nei Documenti. */
-export function hasDocumentFolders(project: Project, depth = 0): boolean {
-  if ((project.documents?.folders.length ?? 0) > 0) return true
-  if (depth >= MAX_DEPTH) return false
-  return project.modules.some((m) => {
-    if (m.type !== 'subagent' && m.type !== 'loop') return false
-    const sub = isEmpty(m.config.project) ? null : embedded(m.config)
-    return sub !== null && hasDocumentFolders(sub, depth + 1)
-  })
 }
 
 export function validate(project: Project, registry: Registry, depth = 0, ctx: FieldContext = UNKNOWN_CONTEXT): Problem[] {
@@ -139,9 +123,8 @@ export function validate(project: Project, registry: Registry, depth = 0, ctx: F
         depth < MAX_DEPTH &&
         count('output') >= 1 &&
         (m.type !== 'loop' || count('input') === 1) &&
-        validate(sub, registry, depth + 1, ctx).every((p) => p.code === 'documents-in-included')
+        validate(sub, registry, depth + 1, ctx).length === 0
       if (!usable) problems.push({ code: 'sub-invalid', moduleId: m.id, fieldId: 'project' })
-      else if (hasDocumentFolders(sub)) problems.push({ code: 'documents-in-included', moduleId: m.id, fieldId: 'project' })
     }
     for (const port of def.inputs) {
       const n = project.connections.filter((c) => c.to.module === m.id && c.to.port === port.id).length
