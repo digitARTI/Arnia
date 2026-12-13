@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contentSecurityPolicy } from './csp'
 import { devEnv, devServerUrl } from './dev'
+import { checkDocuments } from './documents-check'
 import { activateProva } from './prova-settimana'
 import { setEngineNotices } from './handlers/runs'
 import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
@@ -310,6 +311,14 @@ function start(): void {
         log: (line) => console.log(line),
       })
       await refresh()
+    }
+
+    // Solo in sviluppo: la verifica dei Documenti (docs/documenti-verifica.md). Stampa la risposta e chiude l'app.
+    if (devEnv('ARNIA_VERIFICA_DOCUMENTI')) {
+      void checkDocuments().then((reply) => {
+        console.log(`[arnia] verifica documenti: ${JSON.stringify(reply)}`)
+        app.exit((reply as { ok?: boolean }).ok ? 0 : 1)
+      })
     }
 
     // Partita all'accesso: niente finestra, solo l'icona. Il motore controlla l'archivio e dice le automazioni.

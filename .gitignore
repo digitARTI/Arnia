@@ -11,3 +11,7 @@ tools/lint/node_modules/
 # Screenshot e prove locali
 .playwright-mcp/
 .impeccable/mocks/
+
+# Il modello dei Documenti si scarica con scripts/modello-e5.mjs (build/modelli/LEGGIMI.md)
+build/modelli/*
+!build/modelli/LEGGIMI.md

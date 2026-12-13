@@ -20,10 +20,14 @@
     "pacchetto:win": "electron-builder --win"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "imapflow": "^2.12.2",
     "mailparser": "^3.15.4",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sqlite-vec": "^0.1.9",
     "zod": "^4.6.7"
   },
   "devDependencies": {

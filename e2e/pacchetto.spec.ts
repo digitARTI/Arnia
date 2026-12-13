@@ -32,3 +32,32 @@ test('il pacchetto si avvia e mostra la Struttura', async () => {
     await app.close()
   }
 })
+
+// I Documenti (docs/documenti-verifica.md): dentro l'app installata il processo dei Documenti carica sqlite-vec,
+// onnxruntime e il modello e5 dalle Resources, e trova vicini il brano e la domanda in italiano. Nell'app installata
+// il comando di sviluppo (ARNIA_VERIFICA_DOCUMENTI) è spento: il processo si avvia da qui, nel principale.
+test('il pacchetto porta sqlite-vec, onnxruntime e il modello dei Documenti', async () => {
+  test.skip(!eseguibile, 'ARNIA_PACCHETTO non impostato')
+  const dati = realpathSync(cartellaTemporanea('arnia-pacchetto-'))
+  const app = await electron.launch({ executablePath: eseguibile!, args: [`--user-data-dir=${dati}`] })
+  try {
+    await app.firstWindow()
+    const reply = await app.evaluate(
+      ({ app, utilityProcess }) =>
+        new Promise<unknown>((resolve) => {
+          const child = utilityProcess.fork(`${app.getAppPath()}/out/main/documents.js`, [], { serviceName: 'Arnia documenti', stdio: 'inherit' })
+          child.on('message', (message) => {
+            resolve(message)
+            child.kill()
+          })
+          child.on('exit', (code) => resolve({ ok: false, error: `terminato (${code})` }))
+          child.postMessage({ type: 'verifica' })
+        }),
+    )
+    console.log(`[arnia] verifica documenti nel pacchetto: ${JSON.stringify(reply)}`)
+    expect(reply).toMatchObject({ ok: true, vec: true, dims: 384 })
+    expect((reply as { distance: number }).distance).toBeLessThan(0.25)
+  } finally {
+    await app.close()
+  }
+})

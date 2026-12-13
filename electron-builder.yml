@@ -19,6 +19,22 @@ asar: true
 extraResources:
   - from: build/tray
     to: tray
+  # I Documenti (src/documents): il modello di embedding, scaricato da scripts/modello-e5.mjs (build/modelli/LEGGIMI.md),
+  # e le parti native che electron.vite.config.ts lascia fuori dal bundle. Stanno in Resources/node_modules, fuori
+  # dall'asar: `require` le trova risalendo da app.asar/out/main. Di onnxruntime-node si copia solo la piattaforma
+  # del pacchetto (sezioni mac e win).
+  - from: build/modelli/multilingual-e5-small
+    to: modelli/multilingual-e5-small
+    filter: ['**/*', '!**/*.parziale']
+  - from: node_modules/onnxruntime-common
+    to: node_modules/onnxruntime-common
+    filter: [package.json, 'dist/cjs/*.js', dist/cjs/package.json]
+  - from: node_modules/onnxruntime-node
+    to: node_modules/onnxruntime-node
+    filter: [package.json, 'dist/*.js']
+  - from: node_modules/sqlite-vec
+    to: node_modules/sqlite-vec
+    filter: [package.json, index.cjs]
 publish: null
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
@@ -39,6 +55,15 @@ mac:
       to: Library/LaunchAgents/app.arnia.desktop.login.plist
   hardenedRuntime: false
   gatekeeperAssess: false
+  # Su Mac basta libonnxruntime.1.dylib (quella che onnxruntime_binding.node chiede): l'altra è una copia identica.
+  # Per x64 onnxruntime-node 1.30 non ha la libreria (né npm installa sqlite-vec-darwin-x64 su un Mac arm64): lì i
+  # Documenti non funzionano ancora (docs/documenti-verifica.md).
+  extraResources:
+    - from: node_modules/onnxruntime-node/bin/napi-v6/darwin/${arch}
+      to: node_modules/onnxruntime-node/bin/napi-v6/darwin/${arch}
+      filter: [onnxruntime_binding.node, libonnxruntime.1.dylib]
+    - from: node_modules/sqlite-vec-darwin-${arch}
+      to: node_modules/sqlite-vec-darwin-${arch}
 dmg:
   writeUpdateInfo: false
   title: ${productName} ${version}
@@ -55,6 +80,15 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
+  # Su Windows bastano il collegamento e onnxruntime.dll: DirectML.dll, dxcompiler.dll e dxil.dll (38 MB) servono solo
+  # all'accelerazione DirectML, che i Documenti non usano (si calcola sulla CPU). Provato senza: docs/documenti-verifica.md.
+  # Per arm64 sqlite-vec non ha la libreria (non c'è sqlite-vec-windows-arm64): lì i Documenti non funzionano ancora.
+  extraResources:
+    - from: node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}
+      to: node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}
+      filter: [onnxruntime_binding.node, onnxruntime.dll]
+    - from: node_modules/sqlite-vec-windows-${arch}
+      to: node_modules/sqlite-vec-windows-${arch}
 nsis:
   # Installazione assistita, non a un clic: ogni pagina è una finestra standard che
   # gli screen reader leggono, e si può scegliere la cartella.

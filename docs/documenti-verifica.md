@@ -1,0 +1,75 @@
+# Documenti: la verifica dentro Electron
+
+Prima di costruire i Documenti (docs/superpowers/specs/2026-12-13-documenti-design.md) andava provato che le tre parti
+nuove funzionano dentro un `utilityProcess` di Electron 45, in sviluppo e nell'app impacchettata, su Mac e Windows:
+
+- `sqlite-vec` 0.1.9 caricato in `node:sqlite` (`DatabaseSync` con `allowExtension: true`, `getLoadablePath()`);
+- onnxruntime (`onnxruntime-node` 1.30.0) tramite transformers.js (`@huggingface/transformers` 4.3.2);
+- il modello `Xenova/multilingual-e5-small` quantizzato int8 (`onnx/model_quantized.onnx`, 118 MB), incluso nel pacchetto.
+
+**Esito: regge.** Su Mac arm64 (sviluppo e pacchetto) e su Windows 10 x64 (pacchetto installato) la risposta è la stessa.
+
+## La prova
+
+Il processo dei Documenti (`src/documents/index.ts`, ingresso `out/main/documents.js`) riceve `{ type: 'verifica' }`,
+apre un archivio in memoria, carica sqlite-vec, crea una tabella `vec0` da 384 dimensioni con distanza del coseno,
+calcola con e5 i vettori di `passage: Il contratto di locazione scade a marzo.` e `query: quando finisce l'affitto?`,
+inserisce il primo, cerca con il secondo e risponde `{ vec, dims, distance, ms }`.
+
+- In sviluppo: `npm run build`, poi `ARNIA_VERIFICA_DOCUMENTI=1 npm run start`. Il comando passa da `src/main/dev.ts`,
+  quindi nell'app installata è spento; stampa la risposta e chiude l'app.
+- Nell'app impacchettata: `ARNIA_PACCHETTO=<eseguibile> npx playwright test e2e/pacchetto.spec.ts`. La prova avvia il
+  pacchetto e, dal processo principale, il processo dei Documenti dentro l'asar.
+- Atteso: `vec: true`, `dims: 384`, distanza sotto 0,25.
+
+| Dove | vec | dims | distanza | ms (prima / seguenti) |
+| --- | --- | --- | --- | --- |
+| Mac arm64, sviluppo | true | 384 | 0,1373 | 679 / 605 |
+| Mac arm64, pacchetto (fuori dalla cartella del progetto) | true | 384 | 0,1373 | 634 / 481–554 |
+| Windows 10 x64, installato con l'installatore NSIS | true | 384 | 0,1381 | 1328–1826 (quattro prove) |
+
+`ms` va dall'apertura dell'archivio alla risposta, caricamento del modello compreso: sul Mac sqlite-vec si carica in
+2–3 ms, il modello in circa 600 ms, i due vettori in 8–10 ms, la ricerca in 6–7 ms. La piccola differenza di distanza
+su Windows viene dai calcoli della CPU (x64 contro arm64), non cambia nulla.
+
+## Come sta nel pacchetto
+
+- `electron.vite.config.ts`: `onnxruntime-node`, `onnxruntime-common` (che transformers.js deve condividere con
+  onnxruntime-node, altrimenti i tensori non si riconoscono) e `sqlite-vec` restano fuori dal bundle. `sharp`, che
+  transformers.js importa per le immagini, è sostituito da un modulo vuoto (`src/documents/sharp-assente.ts`): niente
+  libvips nel pacchetto.
+- `electron-builder.yml`, `extraResources`: in `Resources/node_modules` solo i file che servono (i `.js`, la libreria
+  della piattaforma del pacchetto, `vec0.dylib`/`vec0.dll`); in `Resources/modelli/multilingual-e5-small` il modello.
+  `require` li trova risalendo da `app.asar/out/main`; il processo dei Documenti legge il modello da
+  `process.resourcesPath` quando gira dentro l'asar, da `build/modelli` in sviluppo. Il modello si legge solo dal disco
+  (`allowRemoteModels: false`): l'app non scarica niente.
+- Su Mac si copia solo `libonnxruntime.1.dylib` (l'altra è una copia identica). Su Windows solo `onnxruntime.dll` e il
+  collegamento: `DirectML.dll`, `dxcompiler.dll` e `dxil.dll` servono all'accelerazione DirectML, che non usiamo. Provato
+  su elitedesk togliendole dall'app installata: la verifica passa uguale.
+- Il modello si scarica con `node scripts/modello-e5.mjs` (revisione fissata, sha256 controllati): `build/modelli/LEGGIMI.md`.
+
+## Dimensioni
+
+| Pacchetto | Prima | Dopo | Differenza |
+| --- | --- | --- | --- |
+| Mac arm64, `.dmg` | 120,6 MB | 218,4 MB | +97,8 MB |
+| Mac arm64, `.zip` | 117,1 MB | 214,8 MB | +97,7 MB |
+| Mac arm64, `Arnia.app` sul disco | 261 MB | 434 MB | +173 MB |
+| Windows x64, installatore | 111,4 MB | 199,6 MB | +88,2 MB |
+| Windows x64, installata | 378,4 MB | 544,4 MB | +166,0 MB |
+
+Sul disco si aggiungono il modello (135 MB con il tokenizer), onnxruntime (44 MB su Mac, 29 MB su Windows), sqlite-vec
+(0,2–0,3 MB) e il codice del processo dei Documenti (1,1 MB, quasi tutto transformers.js con onnxruntime-web dentro).
+"Prima" su Mac è il commit e70aaa7 impacchettato allo stesso modo; su Windows è il pacchetto del 12 dicembre (d1d7cab)
+già presente su elitedesk.
+
+## Limiti trovati
+
+- **Mac Intel (x64)**: `onnxruntime-node` 1.30 non porta la libreria per darwin-x64, e sul Mac arm64 npm installa solo
+  `sqlite-vec-darwin-arm64`. Il pacchetto x64 si costruisce, ma lì i Documenti non partirebbero.
+- **Windows arm64**: non esiste `sqlite-vec-windows-arm64`. electron-builder lo segnala («file source doesn't exist») e
+  costruisce lo stesso; lì manca sqlite-vec. onnxruntime invece c'è.
+- Per entrambi serve una decisione prima di rilasciare i Documenti: escluderli su quelle piattaforme (la ricerca per
+  parole resta) o procurarsi le librerie.
+- In sviluppo su Windows `npm run start` non parte in `C:\Tests\arnia\_prove\documenti`: `npm ci` lì non esegue lo
+  script di installazione di `electron` («Electron uninstall»). Non riguarda i Documenti; il pacchetto è stato provato.
