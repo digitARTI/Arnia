@@ -178,7 +178,7 @@ describe('Conoscenza e i Documenti del progetto', () => {
     const grants = new Grants(join(dir, 'grants.json'))
     const store = new McpStore(join(dir, 'mcp.json'), { available: () => true, encrypt: (t: string) => t, decrypt: (t: string) => t })
     const folders: string[] = []
-    const searched: { projectId: string; req: { roots?: string[] } & Record<string, unknown>; signal?: AbortSignal }[] = []
+    const searched: { projectId: string; req: { roots?: string[] } & Record<string, unknown>; signal?: AbortSignal; runId: string }[] = []
     const h = createToolHandlers({
       gate: new ToolGate({ grants, mcp: store, confirm: async () => true }),
       grants,
@@ -190,8 +190,8 @@ describe('Conoscenza e i Documenti del progetto', () => {
         return { ...empty, text: 'dalla cartella' }
       },
       documents: {
-        search: async (project, req, signal) => {
-          searched.push({ projectId: project.id, req, signal })
+        search: async (project, req, signal, runId) => {
+          searched.push({ projectId: project.id, req, signal, runId })
           return search(project.id)
         },
         roots: (project) => searchRoots(project, grants, join(dir, 'dati')),
@@ -261,6 +261,8 @@ describe('Conoscenza e i Documenti del progetto', () => {
     expect(s.searched).toHaveLength(1)
     expect(s.searched[0]).toMatchObject({ projectId: 'esterno', req: { query: 'quando scade?', mode: 'search', maxChars: 4000 } })
     expect(s.searched[0].signal).toBeInstanceOf(AbortSignal)
+    // L'esecuzione per cui si cerca: alla sua fine il progetto non si segue più per lei.
+    expect(s.searched[0].runId).toMatch(/\w/)
     expect(s.folders).toEqual([])
     // Con i Documenti la cartella resta vuota: un'altra non passa.
     expect(await s.h['tool:run']({ ...ask, requestId: 'r2', folder: '/docs' })).toMatchObject({ ok: false, code: 'not-allowed' })

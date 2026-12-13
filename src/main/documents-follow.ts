@@ -3,7 +3,8 @@
 // quando il progetto è mostrato nell'editor, ma anche quando lo usa un'automazione accesa, o un'esecuzione che cerca
 // nei suoi Documenti. Niente Electron qui.
 //
-// Ogni progetto può essere chiesto da più parti (l'editor, ciascuna automazione, un'esecuzione), ognuna con le sue
+// Ogni progetto può essere chiesto da più parti (l'editor, ciascuna automazione accesa, ciascuna esecuzione che cerca
+// nei Documenti, finché non finisce: chiave `run:<runId>`), ognuna con le sue
 // fonti: al processo va la loro unione. Una ricerca guarda poi solo le fonti della sua esecuzione (roots, nel
 // messaggio search), quindi l'unione non allarga ciò che un'automazione può leggere.
 import { powersOf } from '../shared/powers'
@@ -25,6 +26,8 @@ export interface DocumentsFollow {
   ensure(projectId: string, key: string, sources: DocumentSource[]): Promise<void>
   /** `key` non chiede più nulla per il progetto: se ne restano altri, si riapre con le loro fonti; se no, si chiude. */
   drop(projectId: string, key: string): Promise<void>
+  /** `key` non chiede più nulla per nessun progetto (la fine di un'esecuzione: `run:<runId>`). */
+  dropKey(key: string): Promise<void>
   /** Chi chiede il progetto adesso. */
   keys(projectId: string): string[]
   /** I progetti seguiti in questa sessione: per gli archivi orfani valgono vivi. */
@@ -70,6 +73,15 @@ export function createDocumentsFollow(deps: DocumentsFollowDeps): DocumentsFollo
     wanted.set(projectId, keys)
   }
 
+  async function drop(projectId: string, key: string): Promise<void> {
+    const keys = wanted.get(projectId)
+    if (!keys?.delete(key)) return
+    if (keys.size > 0) return send(projectId, false)
+    wanted.delete(projectId)
+    sent.delete(projectId)
+    await deps.host.close?.(projectId)
+  }
+
   return {
     async open(projectId, key, sources) {
       set(projectId, key, sources)
@@ -79,13 +91,11 @@ export function createDocumentsFollow(deps: DocumentsFollowDeps): DocumentsFollo
       set(projectId, key, sources)
       await send(projectId, false)
     },
-    async drop(projectId, key) {
-      const keys = wanted.get(projectId)
-      if (!keys?.delete(key)) return
-      if (keys.size > 0) return send(projectId, false)
-      wanted.delete(projectId)
-      sent.delete(projectId)
-      await deps.host.close?.(projectId)
+    drop,
+    async dropKey(key) {
+      for (const [projectId, keys] of [...wanted]) {
+        if (keys.has(key)) await drop(projectId, key)
+      }
     },
     keys: (projectId) => [...(wanted.get(projectId)?.keys() ?? [])],
     ids: () => [...wanted.keys()],

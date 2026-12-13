@@ -37,11 +37,15 @@ export interface ToolHandlerDeps {
    * search_files, i PDF, i Word e le immagini. Senza, la Conoscenza sui Documenti risponde `not-available`.
    */
   documents?: {
-    /** `project`: la copia registrata per l'esecuzione (per un'automazione, quella approvata). */
+    /**
+     * `project`: la copia registrata per l'esecuzione `runId` (per un'automazione, quella approvata). Il progetto si
+     * segue per conto dell'esecuzione finché questa non finisce (services.ts, documents-follow.ts).
+     */
     search(
       project: Project,
       req: { query: string; mode: 'search' | 'all'; maxChars: number; roots: string[] },
-      signal?: AbortSignal,
+      signal: AbortSignal | undefined,
+      runId: string,
     ): Promise<KnowledgeResult>
     /** Le radici delle fonti in cui la copia `project` può cercare (documents-access.ts, searchRoots). */
     roots(project: Project): string[]
@@ -106,7 +110,7 @@ export function createToolHandlers(deps: ToolHandlerDeps) {
       roots: deps.documents.roots(project),
     }
     try {
-      return await deps.documents.search(project, req, signal)
+      return await deps.documents.search(project, req, signal, runId)
     } catch (error) {
       throw fail(codeOf(error))
     }

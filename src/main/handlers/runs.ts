@@ -73,6 +73,8 @@ export interface RunHandlerDeps {
   automations?: Pick<AutomationHandlers, 'gateBegin' | 'gateAuthorize'>
   /** Le automazioni del motore sono cambiate: i Documenti riallineano i progetti da seguire (documents-follow.ts). */
   automationsChanged?(): void
+  /** Un'esecuzione è finita (a mano o di un'automazione): i Documenti non seguono più il progetto per lei. */
+  runEnded?(runId: string): void
 }
 
 type StartResult = { ok: true; runId: string; kept: string[] } | { ok: false; code: string }
@@ -108,6 +110,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
   const end = (runId: string, outcome: 'done' | 'stopped' | 'error', code?: string) => {
     broker.ended(runId, outcome, code)
     gate.end(runId)
+    deps.runEnded?.(runId)
     queueChanged()
   }
 
@@ -269,6 +272,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         }
         case 'gate.end':
           gate.end(message.runId)
+          deps.runEnded?.(message.runId)
           return queueChanged()
         case 'log':
           return void (message.level === 'info' ? console.log : console.error)(`[arnia] motore: ${message.text}`)

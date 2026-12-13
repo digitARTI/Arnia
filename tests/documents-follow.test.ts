@@ -32,6 +32,19 @@ function setup() {
   return { follow, opened }
 }
 
+/** Come setup, con la chiusura dei progetti. */
+function createClosable() {
+  const opened: { projectId: string; sources: DocumentSource[] }[] = []
+  const closed: string[] = []
+  const follow = createDocumentsFollow({
+    host: {
+      open: async (projectId, sources) => void opened.push({ projectId, sources }),
+      close: async (projectId) => void closed.push(projectId),
+    },
+  })
+  return { follow, opened, closed }
+}
+
 const folder = (path: string): DocumentSource => ({ kind: 'folder', path, recursive: true })
 const uploads: DocumentSource = { kind: 'uploads' }
 
@@ -55,6 +68,27 @@ describe('i progetti seguiti dal processo dei documenti', () => {
     await follow.open('p1', 'editor', [uploads])
     await follow.open('p1', 'editor', [uploads])
     expect(opened).toHaveLength(3)
+  })
+
+  it('finita un\'esecuzione, il progetto non si segue più per lei: una cartella scollegata non si legge più', async () => {
+    const { follow, opened } = createClosable()
+    await follow.open('p1', 'editor', [folder('/a'), uploads])
+    await follow.ensure('p1', 'run:r1', [folder('/a'), uploads])
+    // La persona scollega /a nell'editor mentre l'esecuzione cerca ancora.
+    await follow.open('p1', 'editor', [uploads])
+    expect(opened.at(-1)).toEqual({ projectId: 'p1', sources: [folder('/a'), uploads] })
+    await follow.dropKey('run:r1')
+    expect(opened.at(-1)).toEqual({ projectId: 'p1', sources: [uploads] })
+    expect(follow.keys('p1')).toEqual(['editor'])
+    // Un progetto chiesto solo da un'esecuzione si chiude alla sua fine; uno di un'automazione accesa resta.
+    await follow.ensure('p2', 'run:r2', [uploads])
+    await follow.ensure('p3', 'automation:x', [uploads])
+    await follow.ensure('p3', 'run:r3', [uploads])
+    await follow.dropKey('run:r2')
+    await follow.dropKey('run:r3')
+    await follow.dropKey('run:sconosciuta')
+    expect(follow.ids().sort()).toEqual(['p1', 'p3'])
+    expect(follow.keys('p3')).toEqual(['automation:x'])
   })
 
   it('un errore del processo non resta come «già aperto»', async () => {

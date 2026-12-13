@@ -267,8 +267,9 @@ export function registerServices(): Services {
     documents: {
       // Prima di cercare il progetto si apre (o si riallinea) con le fonti della copia: le cartelle si ricontrollano
       // anche se nessuno l'ha mostrato nell'editor. Un errore qui lo dirà la ricerca stessa.
-      search: async (project, req, signal) => {
-        await follow.ensure(project.id, 'run', sourcesOf(project, grants)).catch(() => undefined)
+      // Il progetto si segue per conto dell'esecuzione finché non finisce (runEnded, più sotto).
+      search: async (project, req, signal, runId) => {
+        await follow.ensure(project.id, `run:${runId}`, sourcesOf(project, grants)).catch(() => undefined)
         return documents.search(project.id, req, signal)
       },
       roots: (project) => searchRoots(project, grants, userData),
@@ -446,6 +447,7 @@ export function registerServices(): Services {
     },
     automations,
     automationsChanged: () => void followDocuments(),
+    runEnded: (runId) => void follow.dropKey(`run:${runId}`).catch(() => undefined),
     // Il testo di un documento arrivato in una cartella osservata: solo per un'automazione su cartella consentita e accesa.
     // Solo PDF e Word; si ferma se l'automazione si spegne a metà (documents-access.ts).
     documentText: (path) =>

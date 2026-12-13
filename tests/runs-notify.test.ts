@@ -50,6 +50,17 @@ describe('messaggi del motore per il sistema', () => {
     expect(got).toEqual([['automations']])
   })
 
+  it('la fine di un\'esecuzione (a mano o di un\'automazione) arriva ai Documenti', async () => {
+    const ended: string[] = []
+    const runs = createRunHandlers({
+      gate: { queued: () => [], end: () => {} },
+      broker: undefined,
+      runEnded: (runId: string) => ended.push(runId),
+    } as unknown as RunHandlerDeps)
+    await runs.engineMessage({ type: 'gate.end', runId: 'r-auto' } as Exclude<FromEngine, { type: 'reply' }>)
+    expect(ended).toEqual(['r-auto'])
+  })
+
   it('il motore che lavora tiene sveglio il processo', async () => {
     const busy: boolean[] = []
     setEngineNotices({ busy: (on) => busy.push(on) })
