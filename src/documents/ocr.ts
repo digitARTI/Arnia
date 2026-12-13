@@ -12,10 +12,12 @@
 //
 // Una richiesta alla volta per aiutante: le altre aspettano in fila. Se l'aiutante cade, il file che stava leggendo
 // è `failed` (non si riprova: un file che lo fa cadere lo rifarebbe) e la richiesta seguente avvia un aiutante nuovo.
-// Dopo due cadute di fila, senza nessuna risposta in mezzo, l'OCR resta `unavailable`. Ogni richiesta ha un tempo massimo,
+// Dopo due cadute di fila, senza nessuna risposta in mezzo, l'OCR resta `unavailable` per 10 minuti; poi la richiesta
+// seguente prova un aiutante nuovo. L'aiutante gira a bassa priorità, come il processo dei documenti. Ogni richiesta ha un tempo massimo,
 // 60 s per pagina (o per l'immagine) da quando parte: se scade l'aiutante si ferma, la richiesta è `failed` e la
 // seguente avvia un aiutante nuovo (questo non conta come caduta).
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
+import { constants, setPriority as osSetPriority } from 'node:os'
 import { join, win32 } from 'node:path'
 
 /** `no-codec`: il sistema non sa decodificare quel formato d'immagine (HEIC su un Windows senza l'estensione HEIF). */
@@ -39,6 +41,21 @@ export interface Ocr {
   read(file: string, pages: number[] | null, signal?: AbortSignal): Promise<OcrPage[]>
   close(): void
 }
+
+/** Sotto il normale: sul Mac e su Linux nice 10, su Windows BELOW_NORMAL (Node traduce lo stesso valore). */
+export const LOW_PRIORITY = constants.priority.PRIORITY_BELOW_NORMAL
+
+/** Mette a bassa priorità il processo `pid` (0: questo); se il sistema non lo permette si va avanti lo stesso. */
+export function lowerPriority(set: (pid: number, priority: number) => void = osSetPriority, pid = 0): void {
+  try {
+    set(pid, LOW_PRIORITY)
+  } catch (error) {
+    console.error('[arnia] documenti: priorità bassa non disponibile', error)
+  }
+}
+
+/** Dopo che l'OCR è diventato `unavailable`, quanto aspettare prima di provare un aiutante nuovo. */
+export const OCR_COOLDOWN_MS = 10 * 60_000
 
 export const OCR_LANGS = ['it-IT', 'en-US']
 export const OCR_TIMEOUT_PER_PAGE_MS = 60_000
@@ -89,7 +106,12 @@ export function createOcr(opts: {
   timeoutPerPageMs?: number
   /** Le variabili d'ambiente per trovare Windows (SystemRoot); per le prove. */
   env?: NodeJS.ProcessEnv
+  /** L'orologio della pausa dopo le cadute; per le prove. */
+  now?: () => number
+  /** Come si abbassa la priorità dell'aiutante; per le prove. */
+  setPriority?: (pid: number, priority: number) => void
 }): Ocr {
+  const now = opts.now ?? Date.now
   const spawn = opts.spawn ?? nodeSpawn
   const perPage = opts.timeoutPerPageMs ?? OCR_TIMEOUT_PER_PAGE_MS
   const cmd = command(opts.platform, opts.resources, opts.env ?? process.env)
@@ -98,6 +120,8 @@ export function createOcr(opts: {
   let child: ChildProcess | null = null
   let crashes = 0
   let unavailable = cmd === null
+  /** Quando l'OCR è diventato unavailable per le cadute (null: non lo è, o non c'è proprio). */
+  let downSince: number | null = null
   let closed = false
   let nextId = 1
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -135,6 +159,7 @@ export function createOcr(opts: {
   /** L'OCR non c'è più: rifiuta la richiesta in corso e quelle in fila. */
   function giveUp(): void {
     unavailable = true
+    if (!closed) downSince = now()
     stopTimer()
     const jobs = [...(current ? [current] : []), ...queue.splice(0)]
     current = null
@@ -175,6 +200,7 @@ export function createOcr(opts: {
 
   function start(): ChildProcess {
     const proc = spawn(cmd!.file, cmd!.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    if (typeof proc.pid === 'number') lowerPriority(opts.setPriority, proc.pid)
     let buffer = ''
     let gone = false
     proc.stdout!.setEncoding('utf8')
@@ -243,6 +269,12 @@ export function createOcr(opts: {
     read(file, pages, signal) {
       return new Promise<OcrPage[]>((resolve, reject) => {
         if (signal?.aborted) return reject(abortError())
+        if (!closed && unavailable && downSince !== null && now() - downSince >= OCR_COOLDOWN_MS) {
+          // Passata la pausa: si riprova da capo.
+          unavailable = false
+          downSince = null
+          crashes = 0
+        }
         if (closed || unavailable) return reject(new OcrError('unavailable'))
         const job: Job = { file, pages, resolve, reject, signal, aborted: false }
         if (signal) {

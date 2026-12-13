@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { createOcr, OcrError } from '../src/documents/ocr'
+import { describe, expect, it, vi } from 'vitest'
+import { createOcr, LOW_PRIORITY, lowerPriority, OCR_COOLDOWN_MS, OcrError } from '../src/documents/ocr'
 
 // Un finto aiutante: legge le richieste da stdin e risponde come vuole la prova.
 interface Fake extends EventEmitter {
@@ -55,6 +55,7 @@ function fakeSpawn() {
     child.die = (code = 1) => {
       setImmediate(() => child.emit('exit', code, null))
     }
+    ;(child as unknown as { pid: number }).pid = 4000 + children.length
     children.push(child)
     calls.push({ command, args })
     return child
@@ -230,6 +231,68 @@ describe('OCR del sistema: il cliente', () => {
     children[2].reply({ id: children[2].requests[0].id, pages: [{ page: null, text: 'D' }] })
     await expect(d).resolves.toEqual([{ page: null, text: 'D' }])
     ocr.close()
+  })
+
+  it('dopo una pausa si riprova con un aiutante nuovo', async () => {
+    const { spawn, children } = fakeSpawn()
+    let now = 0
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn, now: () => now })
+    const first = ocr.read('/a.png', null)
+    const second = ocr.read('/b.png', null)
+    await nextRequest(children[0])
+    children[0].die(1)
+    await expect(first).rejects.toMatchObject({ code: 'failed' })
+    await new Promise((r) => setTimeout(r, 5))
+    await nextRequest(children[1])
+    children[1].die(1)
+    await expect(second).rejects.toMatchObject({ code: 'failed' })
+    now += OCR_COOLDOWN_MS - 1
+    await expect(ocr.read('/c.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+    expect(children).toHaveLength(2)
+    now += 1
+    const again = ocr.read('/d.png', null)
+    await nextRequest(children[2])
+    children[2].reply({ id: children[2].requests[0].id, pages: [{ page: null, text: 'D' }] })
+    await expect(again).resolves.toEqual([{ page: null, text: 'D' }])
+    ocr.close()
+  })
+
+  it('l\'aiutante gira a bassa priorità', async () => {
+    const { spawn, children } = fakeSpawn()
+    const setPriority = vi.fn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn, setPriority })
+    const result = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    expect(setPriority).toHaveBeenCalledWith(4000, LOW_PRIORITY)
+    children[0].reply({ id: children[0].requests[0].id, pages: [] })
+    await result
+    ocr.close()
+    // Se il sistema non lo permette, l'OCR va avanti lo stesso.
+    const refused = fakeSpawn()
+    const other = createOcr({
+      platform: 'darwin',
+      resources: '/risorse',
+      spawn: refused.spawn,
+      setPriority: () => {
+        throw new Error('EACCES')
+      },
+    })
+    const read = other.read('/a.png', null)
+    await nextRequest(refused.children[0])
+    refused.children[0].reply({ id: refused.children[0].requests[0].id, pages: [{ page: null, text: 'A' }] })
+    await expect(read).resolves.toEqual([{ page: null, text: 'A' }])
+    other.close()
+  })
+
+  it('il processo dei documenti si mette a bassa priorità, e se non può va avanti', () => {
+    const set = vi.fn()
+    lowerPriority(set)
+    expect(set).toHaveBeenCalledWith(0, LOW_PRIORITY)
+    expect(() =>
+      lowerPriority(() => {
+        throw new Error('EPERM')
+      }),
+    ).not.toThrow()
   })
 
   it('se l\'aiutante non parte due volte l\'OCR è unavailable', async () => {

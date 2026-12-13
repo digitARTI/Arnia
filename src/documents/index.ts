@@ -4,8 +4,12 @@
 //
 // Resta anche la verifica di docs/documenti-verifica.md: `{ type: 'verifica' }`, senza id, riceve
 // `{ type: 'verifica', ok, vec, dims, distance, ms }` (src/main/documents-check.ts e e2e/pacchetto.spec.ts).
+import { lowerPriority } from './ocr'
 import { createDocumentsService } from './service'
 import { verifica } from './verifica'
+
+// «A bassa priorità» (la specifica): leggere centinaia di documenti non deve rallentare il resto del computer.
+lowerPriority()
 
 const port = (process as { parentPort?: Electron.ParentPort }).parentPort
 
