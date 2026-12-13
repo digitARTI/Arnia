@@ -481,6 +481,42 @@ describe('la sezione Documenti', () => {
     expect(screen.queryByText(/da autorizzare/)).toBeNull()
   })
 
+  it('dopo «Autorizza», «Togli la cartella» e «Togli» il fuoco si sposta prima dell’annuncio', async () => {
+    // Trovato con Grillo: il fuoco che arrivava su «Togli» subito dopo interrompeva «Cartella … autorizzata».
+    const user = userEvent.setup()
+    const docs = fakeDocs({
+      folders: [
+        { path: '/Altrove/Archivio', recursive: true, authorized: false },
+        { path: '/Casa', recursive: true, authorized: true },
+      ],
+      uploads: ['a.txt', 'b.txt'],
+    })
+    await show(docs)
+    const region = document.querySelector('[data-documents-live]')!
+    /** Che cosa diceva la regione degli annunci quando il fuoco è arrivato sul controllo. */
+    const atFocus = (name: string) =>
+      new Promise<string>((resolve) => {
+        const el = screen.getByRole(name.startsWith('File') ? 'heading' : 'button', { name })
+        el.addEventListener('focus', () => resolve(region.textContent ?? ''), { once: true })
+      })
+
+    let heard = atFocus('Togli la cartella /Altrove/Archivio')
+    await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove/Archivio' }))
+    expect(await heard).not.toContain('autorizzata')
+    await waitFor(() => expect(region.textContent).toBe('Cartella /Altrove/Archivio autorizzata su questo computer.'))
+
+    heard = atFocus('Togli la cartella /Casa')
+    await user.click(screen.getByRole('button', { name: 'Togli la cartella /Altrove/Archivio' }))
+    expect(await heard).not.toContain('scollegata')
+    await waitFor(() => expect(region.textContent).toContain('scollegata'))
+
+    heard = atFocus('Togli il file b.txt')
+    await user.click(screen.getByRole('button', { name: 'Togli il file a.txt' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Togli' }))
+    expect(await heard).not.toContain('tolto')
+    await waitFor(() => expect(region.textContent).toContain('File a.txt tolto'))
+  })
+
   it('se nella finestra si sceglie un’altra cartella, Autorizza lo dice e non cambia nulla', async () => {
     const user = userEvent.setup()
     const docs = fakeDocs({ folders: [{ path: '/Altrove/Archivio', recursive: true, authorized: false }], refuseAuthorize: true })

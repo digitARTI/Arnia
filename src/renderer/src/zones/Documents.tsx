@@ -113,8 +113,11 @@ export function Documents(props: {
    */
   const [pending, setPending] = useState<string | null>(null)
   const pendingRef = useRef(false)
-  /** Dove portare il fuoco dopo che il comando ha tolto il controllo su cui stava (data-focus). */
-  const [focusKey, setFocusKey] = useState<string | null>(null)
+  /**
+   * Dove portare il fuoco dopo che il comando ha tolto il controllo su cui stava (data-focus), e che cosa annunciare
+   * dopo: l'annuncio va dopo il fuoco, perché Grillo interrompe ciò che sta dicendo quando il fuoco si sposta.
+   */
+  const [focusTo, setFocusTo] = useState<{ key: string; then: string } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   /** Il primo stato di un progetto: se legge già, si dice a che punto è, non che è iniziata. */
   const firstRef = useRef(true)
@@ -258,14 +261,15 @@ export function Documents(props: {
     return () => root.removeEventListener('focusin', entered)
   }, [hasStatus, say, t])
 
-  // Il fuoco va dove il comando ha deciso, dopo che l'elenco si è ridisegnato. Un tentativo solo.
+  // Il fuoco va dove il comando ha deciso, dopo che l'elenco si è ridisegnato (un tentativo solo); poi l'annuncio.
   useEffect(() => {
-    if (!focusKey) return
-    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === focusKey)
+    if (!focusTo) return
+    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === focusTo.key)
     target?.focus()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- il passaggio del fuoco è fatto: si dimentica
-    setFocusKey(null)
-  }, [focusKey, folders, uploads])
+    setFocusTo(null)
+    say(focusTo.then)
+  }, [focusTo, folders, uploads, say])
 
   if (!projectFile) return <p>{t('documents.noFile')}</p>
   const file = projectFile
@@ -334,9 +338,8 @@ export function Documents(props: {
     if (!reply) return
     await refresh()
     if (!reply.authorized) return
-    say(t('documents.authorized', { path }))
     // «Autorizza» sparisce: il fuoco va al «Togli» della stessa riga.
-    setFocusKey(`folder:${path}`)
+    setFocusTo({ key: `folder:${path}`, then: t('documents.authorized', { path }) })
   }
 
   /** Dopo aver tolto la voce `i` di un elenco: la voce seguente, o la precedente, o il titolo dell'elenco. */
@@ -351,8 +354,7 @@ export function Documents(props: {
       'folders-heading',
     )
     if (await changeFolders(() => api.removeFolder(file, path), () => true)) {
-      say(t('documents.unlinked', { path }))
-      setFocusKey(next)
+      setFocusTo({ key: next, then: t('documents.unlinked', { path }) })
     }
   }
 
@@ -400,9 +402,8 @@ export function Documents(props: {
     } else if (what?.kind === 'upload') {
       const next = neighbour(uploads, uploads.indexOf(what.name), 'upload:', 'uploads-heading')
       if (await run(() => api.removeUpload(file, what.name))) {
-        say(t('documents.uploadRemoved', { name: what.name }))
         await refresh()
-        setFocusKey(next)
+        setFocusTo({ key: next, then: t('documents.uploadRemoved', { name: what.name }) })
       }
     }
   }
