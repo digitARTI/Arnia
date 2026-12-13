@@ -3,11 +3,13 @@
 // finestra di sistema del processo principale (pacchetto S): l'interfaccia propone, non attiva.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { Lang } from '../../../shared/modules'
+import { projectNeeds, type ProjectNeeds } from '../../../shared/powers'
 import type { Project } from '../../../shared/project'
 import type { AutomationPreset } from '../../../shared/templates'
 import { describe as describeRule, parseRule } from '../../../shared/schedule'
 import type { NotifyChoices } from '../../../shared/settings'
 import { Dialog } from '../Dialog'
+import { Tabs } from '../Tabs'
 import type { MessageKey, Translate } from '../i18n'
 import { fileName } from '../util'
 import type { AutomationItem, AutomationOptions, AutomationServices, Concurrency, Missed } from './api'
@@ -22,6 +24,12 @@ export type FormMode = { kind: 'new'; project: Project; sourcePath: string | nul
 
 const CONCURRENCY: readonly Concurrency[] = ['queue', 'skip', 'parallel']
 const NOTIFY = ['success', 'error', 'approval'] as const
+
+/** Le schede del modulo: quando parte, come gira, che cosa avvisa. Nome e progetto stanno sopra, sempre a vista. */
+type FormTab = 'start' | 'run' | 'notify'
+const FORM_TABS: readonly FormTab[] = ['start', 'run', 'notify']
+/** In quale scheda sta il campo di ogni errore. */
+const TAB_OF = { trigger: 'start', dayCap: 'run', monthCap: 'run', hours: 'notify' } as const
 
 /** Un importo scritto da una persona: vuoto è "senza limite"; virgola o punto vanno bene. */
 export function parseCap(text: string): number | null | 'invalid' {
@@ -50,6 +58,8 @@ export function AutomationForm(props: {
   firstActive: boolean
   /** La porta dei webhook, dalle Impostazioni: serve all'indirizzo mostrato. */
   webhookPort?: number
+  /** Vero se il servizio è su questo computer, `undefined` se non si sa: decide se i limiti di spesa servono. */
+  localProfile?: (id: string) => boolean | undefined
   /** Rilegge il progetto dal suo file, o lo fa scegliere: per "Aggiorna alla versione attuale". */
   readProject(path: string | null): Promise<{ project: Project; path: string } | null>
   announce(text: string): void
@@ -76,6 +86,17 @@ export function AutomationForm(props: {
   const [notify, setNotify] = useState<NotifyChoices>(() => ({ ...props.notifyDefaults, ...(item?.notify ?? {}) }))
   const [hours, setHours] = useState(String(item?.pendingHours ?? 72))
   const [update, setUpdate] = useState(false)
+  const [formTab, setFormTab] = useState<FormTab>('start')
+  // Che cosa può fare il progetto che girerà: decide quali scelte servono. Con "Aggiorna alla versione attuale" la
+  // versione nuova non è ancora letta, e senza notizie dal motore non si sa: in quei casi si vede tutto.
+  const needs: ProjectNeeds | null = update
+    ? null
+    : project
+      ? projectNeeds(project, props.localProfile ?? (() => undefined))
+      : (item?.needs ?? null)
+  const showCaps = !needs || needs.spends
+  const showAsk = !needs || needs.effects
+  const showPending = !needs || needs.review || (askEffects && needs.effects)
   const [errors, setErrors] = useState<Partial<Record<'name' | 'trigger' | 'dayCap' | 'monthCap' | 'hours', string>>>({})
   const [saving, setSaving] = useState(false)
   /** Il tipo scelto non ha ancora i suoi campi (lo riempie il suo pacchetto). */
@@ -127,18 +148,31 @@ export function AutomationForm(props: {
     const found: typeof errors = {}
     if (!name.trim()) found.name = t('form.required', { field: t('auto.form.name') })
     if (config === null || empty) found.trigger = t('auto.form.triggerError')
-    const day = parseCap(dayCap)
-    const month = parseCap(monthCap)
+    // Una scelta nascosta non si controlla: si salva com'era.
+    const kept = (text: string, before: number | null | undefined) => {
+      const value = parseCap(text)
+      return value === 'invalid' ? (before ?? null) : value
+    }
+    const day = showCaps ? parseCap(dayCap) : kept(dayCap, item?.dayCapUsd)
+    const month = showCaps ? parseCap(monthCap) : kept(monthCap, item?.monthCapUsd)
     if (day === 'invalid') found.dayCap = t('auto.form.capError', { field: t('auto.form.dayCap') })
     if (month === 'invalid') found.monthCap = t('auto.form.capError', { field: t('auto.form.monthCap') })
-    const pendingHours = Number(hours.trim())
-    if (!Number.isInteger(pendingHours) || pendingHours < 1 || pendingHours > 720) found.hours = t('auto.form.pendingError')
+    const typed = Number(hours.trim())
+    const hoursOk = Number.isInteger(typed) && typed >= 1 && typed <= 720
+    if (!hoursOk && showPending) found.hours = t('auto.form.pendingError')
+    const pendingHours = hoursOk ? typed : (item?.pendingHours ?? 72)
     setErrors(found)
     const first = (['name', 'trigger', 'dayCap', 'monthCap', 'hours'] as const).find((f) => found[f])
     if (first) {
+      // L'errore sta in un'altra scheda: si apre quella, e si dice se ce ne sono anche in altre.
+      const where = first === 'name' ? null : TAB_OF[first]
+      if (where) setFormTab(where)
+      const others = [...new Set(Object.keys(found).map((f) => TAB_OF[f as keyof typeof TAB_OF]).filter((x): x is FormTab => !!x && x !== where))]
+      if (others.length > 0) props.announce(t('auto.form.errorsIn', { tabs: others.map((x) => t(`auto.form.tab.${x}`)).join(', ') }))
       // I campi dell'innesco mettono da soli il fuoco sul loro primo errore: qui non si sposta (resoconto O).
       if (first === 'trigger' && !empty) return
-      focusField(first === 'trigger' ? `kind-${kind}` : first)
+      // La scheda appena scelta si mostra al prossimo disegno: il fuoco ci va subito dopo.
+      setTimeout(() => focusField(first === 'trigger' ? `kind-${kind}` : first), 0)
       return
     }
     if (day === 'invalid' || month === 'invalid') return
@@ -215,6 +249,13 @@ export function AutomationForm(props: {
     props.onDone(automationId)
   }
 
+  /** Il nome di una scheda; se ha errori lo dice. Tutte le schede restano nel documento, così i campi non perdono ciò che vi è scritto. */
+  const tabLabel = (x: FormTab) => {
+    const name = t(`auto.form.tab.${x}`)
+    const n = Object.keys(errors).filter((f) => TAB_OF[f as keyof typeof TAB_OF] === x).length
+    if (n === 0) return name
+    return n === 1 ? t('auto.form.tab.errors.one', { tab: name }) : t('auto.form.tab.errors.other', { tab: name, n: String(n) })
+  }
   const described = (field: string, help?: boolean) =>
     [errors[field as keyof typeof errors] ? `${id}-${field}-error` : '', help ? `${id}-${field}-help` : ''].filter(Boolean).join(' ') || undefined
   const fieldError = (field: keyof typeof errors) =>
@@ -266,6 +307,16 @@ export function AutomationForm(props: {
           </label>
         )}
 
+        <Tabs
+          label={t('auto.form.tabs')}
+          orientation="horizontal"
+          listClassName="tabs-row"
+          panelClassName="tabs-panel"
+          tabs={FORM_TABS.map((x) => ({ id: x, label: tabLabel(x) }))}
+          selected={formTab}
+          onSelect={setFormTab}
+        >
+          <div hidden={formTab !== 'start'}>
         <fieldset aria-describedby={errors.trigger ? `${id}-trigger-error` : undefined}>
           <legend>{t('auto.form.trigger')}</legend>
           <div className="choice-row">
@@ -344,6 +395,8 @@ export function AutomationForm(props: {
           </fieldset>
         )}
 
+          </div>
+          <div hidden={formTab !== 'run'}>
         <fieldset>
           <legend>{t('auto.form.concurrency')}</legend>
           {CONCURRENCY.map((c) => (
@@ -355,6 +408,7 @@ export function AutomationForm(props: {
           ))}
         </fieldset>
 
+        {showCaps ? (
         <fieldset aria-describedby={`${id}-caps-help`}>
           <legend>{t('auto.form.caps')}</legend>
           <p className="help" id={`${id}-caps-help`}>
@@ -387,17 +441,24 @@ export function AutomationForm(props: {
             ))}
           </div>
         </fieldset>
-
+        ) : (
+          <p className="help">{t('auto.form.caps.none')}</p>
+        )}
+        {showAsk && (
+          <>
         <label className="check">
           <input type="checkbox" checked={askEffects} aria-describedby={`${id}-ask-help`} onChange={(e) => setAskEffects(e.target.checked)} /> {t('auto.form.askEffects')}
         </label>
         <p className="help" id={`${id}-ask-help`}>
           {t('auto.form.askEffects.help')}
         </p>
-
+          </>
+        )}
+          </div>
+          <div hidden={formTab !== 'notify'}>
         <fieldset>
           <legend>{t('auto.form.notify')}</legend>
-          {NOTIFY.map((key) => (
+          {NOTIFY.filter((key) => key !== 'approval' || showPending).map((key) => (
             <div key={key}>
               <label className="check">
                 <input type="checkbox" checked={notify[key]} onChange={(e) => setNotify((n) => ({ ...n, [key]: e.target.checked }))} /> {t(`auto.form.notify.${key}`)}
@@ -406,6 +467,8 @@ export function AutomationForm(props: {
           ))}
         </fieldset>
 
+        {showPending && (
+          <>
         <label htmlFor={`${id}-hours`}>{t('auto.form.pendingHours')}</label>
         <input
           id={`${id}-hours`}
@@ -425,6 +488,10 @@ export function AutomationForm(props: {
         <p className="help" id={`${id}-hours-help`}>
           {t('auto.form.pendingHours.help')}
         </p>
+          </>
+        )}
+          </div>
+        </Tabs>
 
         <h3 id={`${id}-summary-title`}>{t('auto.form.summary')}</h3>
         <p className="form-summary" id={`${id}-summary`}>

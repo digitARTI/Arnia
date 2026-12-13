@@ -1072,6 +1072,7 @@ export function App(props: {
     path: file.path,
     announce,
     approvalsKeys: shortcutText('approvals', lang, isMac, settings.shortcuts),
+    localProfile: fieldCtx.localProfile,
   })
   const actions: Record<CommandId, () => void> = {
     ...automationActions,

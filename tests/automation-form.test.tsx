@@ -6,17 +6,38 @@ import axe from 'axe-core'
 import { AutomationForm, parseCap, type FormMode } from '../src/renderer/src/automations/AutomationForm'
 import { translator } from '../src/renderer/src/i18n'
 import { emptyProject } from '../src/renderer/src/util'
+import type { Project } from '../src/shared/project'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { templates } from '../src/shared/templates'
 import { automation, fakeAutomations, NOW, type FakeState } from './fixtures/automazioni-finte'
 import { fuoco, perSelettore } from './fixtures/pagina'
 
-const project = () => ({
+/** Un progetto che può spendere (servizio sconosciuto), ha un effetto e si ferma a chiedere: ogni scelta serve. */
+const project = (): Project => ({
   ...emptyProject('Riepilogo'),
-  modules: [{ id: 'domanda', type: 'input', name: 'Domanda', config: {} }],
+  modules: [
+    { id: 'domanda', type: 'input', name: 'Domanda', config: {} },
+    { id: 'modello', type: 'model', name: 'Modello', config: { profile: 'remoto', model: 'm' } },
+    { id: 'salva', type: 'saveFile', name: 'Salva', config: { folder: '/x', fileName: 'a.txt' } },
+    { id: 'controllo', type: 'approval', name: 'Controllo', config: { message: 'Va bene?' } },
+  ],
 })
+/** Un progetto che resta sul computer e non agisce fuori da Arnia. */
+const quiet = (): Project => ({
+  ...emptyProject('Tranquillo'),
+  modules: [
+    { id: 'domanda', type: 'input', name: 'Domanda', config: {} },
+    { id: 'modello', type: 'model', name: 'Modello', config: { profile: 'ollama', model: 'm' } },
+  ],
+})
+const localProfile = (id: string) => (id === 'ollama' ? true : undefined)
 
-function setup(mode: FormMode = { kind: 'new', project: project(), sourcePath: '/p/riepilogo.arnia' }, init: Partial<FakeState> = {}, firstActive = false) {
+function setup(
+  mode: FormMode = { kind: 'new', project: project(), sourcePath: '/p/riepilogo.arnia' },
+  init: Partial<FakeState> = {},
+  firstActive = false,
+  more: { localProfile?: (id: string) => boolean | undefined } = {},
+) {
   const { services, state } = fakeAutomations(init)
   const announced: string[] = []
   const done: string[] = []
@@ -33,6 +54,7 @@ function setup(mode: FormMode = { kind: 'new', project: project(), sourcePath: '
       notifyDefaults={DEFAULT_SETTINGS.notify}
       firstActive={firstActive}
       readProject={async () => ({ project: project(), path: '/p/riepilogo.arnia' })}
+      {...more}
       announce={(text) => announced.push(text)}
       onDone={(id) => done.push(id)}
       onClose={() => closed++}
@@ -99,6 +121,7 @@ describe('modulo di un’automazione', () => {
     expect(parseCap('')).toBeNull()
     expect(parseCap('tanto')).toBe('invalid')
     const { user } = setup()
+    await user.click(screen.getByRole('tab', { name: 'Come gira' }))
     const day = screen.getByRole('textbox', { name: 'Al giorno' })
     await user.type(day, 'tanto')
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
@@ -108,8 +131,10 @@ describe('modulo di un’automazione', () => {
 
   it('una nuova: una sola attivazione con la copia del progetto e le scelte; il principale la accende', async () => {
     const { user, state, announced, done } = setup()
+    await user.click(screen.getByRole('tab', { name: 'Come gira' }))
     await user.type(screen.getByRole('textbox', { name: 'Al giorno' }), '0,50')
     await user.click(screen.getByRole('radio', { name: 'Saltala' }))
+    await user.click(screen.getByRole('tab', { name: 'Quando parte' }))
     await user.selectOptions(screen.getByRole('combobox', { name: 'Domanda' }), 'quando')
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
     await waitFor(() => expect(done).toHaveLength(1))
@@ -160,6 +185,7 @@ describe('modulo di un’automazione', () => {
 
   it('spegnere le domande sugli effetti chiede conferma; se non c’è, lo dice', async () => {
     const { user, state, announced } = setup(undefined, { answers: { setEffects: { ok: false, code: 'refused' } } })
+    await user.click(screen.getByRole('tab', { name: 'Come gira' }))
     await user.click(screen.getByRole('checkbox', { name: 'Chiedi prima di ogni azione con effetti esterni' }))
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
     await waitFor(() => expect(announced.at(-1)).toMatch(/restano accese/))
@@ -171,6 +197,7 @@ describe('modulo di un’automazione', () => {
     const { user, state, done, announced } = setup({ kind: 'edit', item })
     expect(screen.getByRole('dialog', { name: 'Modifica Riepilogo mattino' })).toBeTruthy()
     expect(screen.getByText(/copia congelata: cambiare il file non la cambia/)).toBeTruthy()
+    await user.click(screen.getByRole('tab', { name: 'Avvisi' }))
     await user.click(screen.getByRole('checkbox', { name: 'Quando riesce' }))
     await user.click(screen.getByRole('button', { name: 'Salva' }))
     await waitFor(() => expect(done).toEqual(['a1']))
@@ -194,6 +221,7 @@ describe('modulo di un’automazione', () => {
   it('in modifica, se il principale non sa ancora salvare solo le scelte, le manda con un’attivazione che tiene la copia', async () => {
     const item = automation({ id: 'a1', name: 'Riepilogo mattino', enabled: true })
     const { user, state, done } = setup({ kind: 'edit', item }, { answers: { saveOptions: { ok: false, code: 'unavailable' } } })
+    await user.click(screen.getByRole('tab', { name: 'Come gira' }))
     await user.click(screen.getByRole('radio', { name: 'Saltala' }))
     await user.click(screen.getByRole('button', { name: 'Salva' }))
     await waitFor(() => expect(done).toEqual(['a1']))
@@ -213,5 +241,79 @@ describe('modulo di un’automazione', () => {
     setup()
     const results = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })
     expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([])
+  })
+})
+
+describe('il modulo dell’automazione a schede', () => {
+  const tabs = () => screen.getAllByRole('tab').map((t) => t.textContent)
+  const tab = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }))
+
+  it('tre schede; nome, progetto, riepilogo e pulsanti sempre a vista', async () => {
+    const { user } = setup()
+    expect(tabs()).toEqual(['Quando parte', 'Come gira', 'Avvisi'])
+    expect(screen.getByRole('tab', { name: 'Quando parte' }).getAttribute('aria-selected')).toBe('true')
+    await tab(user, 'Avvisi')
+    expect(screen.getByRole('textbox', { name: 'Nome' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Salva e attiva' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Quando riesce' })).toBeTruthy()
+  })
+
+  it('un progetto solo sul computer non mostra i limiti di spesa, e dice perché', async () => {
+    const { user } = setup({ kind: 'new', project: quiet(), sourcePath: null }, {}, false, { localProfile })
+    await tab(user, 'Come gira')
+    expect(screen.queryByRole('textbox', { name: 'Al giorno' })).toBeNull()
+    expect(screen.getByText('Questo progetto usa solo modelli sul computer: non spende.')).toBeTruthy()
+  })
+
+  it('senza effetti né approvazioni: niente domanda sugli effetti, né ore di attesa, né avviso di approvazione', async () => {
+    const { user } = setup({ kind: 'new', project: quiet(), sourcePath: null }, {}, false, { localProfile })
+    await tab(user, 'Come gira')
+    expect(screen.queryByRole('checkbox', { name: 'Chiedi prima di ogni azione con effetti esterni' })).toBeNull()
+    await tab(user, 'Avvisi')
+    expect(screen.queryByRole('checkbox', { name: 'Quando chiede un’approvazione' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /Se nessuno risponde/ })).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'Quando riesce' })).toBeTruthy()
+  })
+
+  it('in modifica decide la copia congelata; con "Aggiorna" si vede tutto', async () => {
+    const item = automation({ id: 'a1', needs: { effects: false, review: false, spends: false } })
+    const { user } = setup({ kind: 'edit', item })
+    await tab(user, 'Come gira')
+    expect(screen.queryByRole('textbox', { name: 'Al giorno' })).toBeNull()
+    await user.click(screen.getByRole('checkbox', { name: 'Aggiorna alla versione attuale del progetto' }))
+    expect(screen.getByRole('textbox', { name: 'Al giorno' })).toBeTruthy()
+  })
+
+  it('un limite nascosto si salva com’era', async () => {
+    const item = automation({ id: 'a1', dayCapUsd: 2, needs: { effects: false, review: false, spends: false } })
+    const { user, state, done } = setup({ kind: 'edit', item })
+    await tab(user, 'Avvisi')
+    await user.click(screen.getByRole('checkbox', { name: 'Quando riesce' }))
+    await user.click(screen.getByRole('button', { name: 'Salva' }))
+    await waitFor(() => expect(done).toEqual(['a1']))
+    expect((callsOf(state, 'saveOptions')[0].args[0] as { dayCapUsd: number | null }).dayCapUsd).toBe(2)
+  })
+
+  it('un errore in un’altra scheda: si apre quella, il fuoco va al campo, il nome della scheda lo dice', async () => {
+    const { user } = setup()
+    await tab(user, 'Come gira')
+    await user.type(screen.getByRole('textbox', { name: 'Al giorno' }), 'tanto')
+    await tab(user, 'Quando parte')
+    await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
+    expect(screen.getByRole('tab', { name: 'Come gira, 1 problema' }).getAttribute('aria-selected')).toBe('true')
+    expect(fuoco()).toBe(screen.getByRole('textbox', { name: 'Al giorno' }))
+  })
+
+  it('errori in due schede: lo dice, una volta', async () => {
+    const { user, announced } = setup()
+    await tab(user, 'Come gira')
+    await user.type(screen.getByRole('textbox', { name: 'Al giorno' }), 'tanto')
+    await tab(user, 'Avvisi')
+    const hours = screen.getByRole('textbox', { name: /Se nessuno risponde/ })
+    await user.clear(hours)
+    await user.type(hours, '0')
+    await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))
+    expect(screen.getByRole('tab', { name: 'Come gira, 1 problema' }).getAttribute('aria-selected')).toBe('true')
+    expect(announced).toContain('Da correggere anche in: Avvisi.')
   })
 })

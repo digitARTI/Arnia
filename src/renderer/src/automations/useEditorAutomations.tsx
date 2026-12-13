@@ -30,6 +30,8 @@ export function useEditorAutomations(ctx: {
   announce: (text: string, keep?: boolean, urgent?: boolean) => void
   /** Il tasto che apre la coda, scritto come lo legge la persona. */
   approvalsKeys: string
+  /** Vero se il servizio è su questo computer, `undefined` se non si sa. */
+  localProfile?: (id: string) => boolean | undefined
 }): { actions: Record<EditorAutomationCommand, () => void>; form: ReactNode } {
   const { automations, t, announce } = ctx
   const [form, setForm] = useState<{ firstActive: boolean } | null>(null)
@@ -111,6 +113,7 @@ export function useEditorAutomations(ctx: {
         notifyDefaults={ctx.settings.notify}
         webhookPort={ctx.settings.webhookPort}
         firstActive={form.firstActive}
+        {...(ctx.localProfile ? { localProfile: ctx.localProfile } : {})}
         readProject={async () => (ctx.path ? { project: ctx.project, path: ctx.path } : null)}
         announce={(text) => announce(text)}
         onDone={() => {
