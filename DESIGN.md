@@ -197,7 +197,10 @@ Righe compatte; hover `--hover`; selezione `--surface-2` con un filetto di miele
 ### Zone
 Riquadri `--surface` con il titolo su un divisore. La zona corrente ha un bordo interno di 2px in miele.
 
-- **Proprietà:** in cima la scheda del modulo, poi i problemi di quel modulo (pulsanti che portano al campo), poi i campi. I campi in più stanno dietro "Mostra altri N campi"; la modalità Semplice/Avanzata delle Impostazioni decide solo se partono chiusi o aperti.
+- **Proprietà:** in cima la scheda del modulo, poi i problemi di quel modulo (pulsanti che portano al campo), poi i campi. Modello, Agente, Conoscenza e Per ogni elemento dividono i campi in schede in fila (Modello o Impostazioni, Cosa può usare, Costi e riserva, Se non riesce); la scheda scelta resta passando a un altro modulo, e un problema si conta sul nome della sua scheda. Un campo che con le scelte fatte non ha effetto non si mostra (i prezzi con un servizio sul computer, la riserva senza servizio di riserva, la cartella di un Agente che non tocca file…) e ricompare quando serve, annunciato; nel dubbio si vede. La regola sta nelle definizioni dei moduli, e la segue anche il controllo dei problemi. La modalità Semplice nasconde le impostazioni avanzate dietro "Mostra le impostazioni avanzate"; un problema su una di esse le mostra da sé.
+
+### Schede
+Un solo componente (`Tabs.tsx`) per Proprietà, modulo dell'automazione, guida, Impostazioni e pannello: frecce, Home e Fine, la scheda scelta sottolineata in miele scuro; in fila e a capo quando non c'è spazio, a sinistra solo nelle Impostazioni. Con i colori forzati la scheda scelta ha un contorno di sistema. Nel modulo dell'automazione (Quando parte, Come gira, Avvisi) nome, progetto, riepilogo e pulsanti stanno fuori dalle schede; salvando con un errore si apre la sua scheda, e se ce ne sono in altre lo si dice.
 - **Registro:** il Risultato in un riquadro di miele tenue, poi i passi con l'icona della famiglia e un pallino di stato (miele fatto, rosso fallito); la parola dello stato è disegnata dal CSS e lo screen reader non la sente due volte.
 
 ### Pannello Automazioni

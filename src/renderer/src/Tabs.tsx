@@ -22,6 +22,8 @@ export function Tabs<T extends string>(props: {
   autofocus?: boolean
   /** Per chi deve portare il fuoco su una scheda da fuori (il pannello, da una notifica). */
   tabRef?: (id: T, el: HTMLButtonElement | null) => void
+  /** Il pannello prende il fuoco con Tab: serve quando dentro c'è solo testo da scorrere (la guida). */
+  focusablePanel?: boolean
   /** Attributi in più dell'elenco (il pannello lo usa come regione). */
   listProps?: Record<string, string>
   children: ReactNode
@@ -79,7 +81,13 @@ export function Tabs<T extends string>(props: {
         ))}
       </div>
       {shown !== undefined && (
-        <div className={props.panelClassName} role="tabpanel" id={`${base}-panel`} aria-labelledby={tabId(shown)}>
+        <div
+          className={props.panelClassName}
+          role="tabpanel"
+          id={`${base}-panel`}
+          aria-labelledby={tabId(shown)}
+          tabIndex={props.focusablePanel ? 0 : undefined}
+        >
           {props.children}
         </div>
       )}

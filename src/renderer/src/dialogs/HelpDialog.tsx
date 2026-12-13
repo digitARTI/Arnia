@@ -18,6 +18,7 @@ function Guide(props: { t: Translate; close: () => void }): ReactNode {
         listClassName="tabs-row"
         panelClassName="tabs-panel guide"
         autofocus
+        focusablePanel
         tabs={PARTS.map((n) => ({ id: n, label: t(`help.${n}.h`) }))}
         selected={part}
         onSelect={setPart}

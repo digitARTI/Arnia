@@ -266,6 +266,13 @@ Analisi in [docs/redesign-analisi.md](docs/redesign-analisi.md), design in [docs
 - **Seconda tappa (da fare):** finestre di dialogo, pagina Progetti, configurazione guidata, pannello Automazioni e guida (dopo l'unione del ramo `claude/guida`) con le stesse parole e gli stessi segni.
 - Da fare: provare la zona Moduli, la Struttura e la scheda con NVDA e VoiceOver (copione 43).
 
+### Schede e campi che servono (13 dicembre 2026)
+
+Design in [docs/superpowers/specs/2026-12-13-schede-e-campi-design.md](docs/superpowers/specs/2026-12-13-schede-e-campi-design.md), piano in [docs/superpowers/plans/2026-12-13-schede-e-campi.md](docs/superpowers/plans/2026-12-13-schede-e-campi.md).
+
+- **Fatto:** ogni campo dichiara nelle definizioni dei moduli la sua scheda e quando si vede; Proprietà, controllo dei problemi e "vai al campo" seguono la stessa regola. Proprietà a schede; modulo dell'automazione a schede, con limiti di spesa, domanda sugli effetti, ore di attesa e avviso di approvazione solo se il progetto ne ha bisogno (lo calcola il motore sulla copia salvata); servizi AI noti senza indirizzo a vista; guida a schede; un solo componente di schede ovunque.
+- Da fare: provare le schede delle Proprietà e del modulo con NVDA, JAWS e VoiceOver.
+
 ## 9. Tappa 4: apertura
 
 Scopo: profili dei servizi, condivisione e pubblicazione.
