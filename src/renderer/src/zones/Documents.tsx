@@ -382,8 +382,10 @@ export function Documents(props: {
     outside.current.onDialog?.(true)
   }
   /**
-   * Prima l'editor torna attivo (non più inert), poi la finestra si chiude: così il fuoco torna subito al pulsante.
-   * Al contrario si perdeva per un attimo e NVDA leggeva la barra dei comandi prima di tornare nella sezione.
+   * Prima l'editor torna attivo (non più inert), poi la finestra si chiude: così il fuoco torna al pulsante al primo
+   * tentativo, invece di passare un attimo dal corpo della pagina. Sistema solo il percorso del fuoco: NVDA, chiusa
+   * la conferma, legge ancora la barra dei comandi («Aggiungi modulo») prima della sezione, e la causa resta aperta
+   * (docs/prove-lettori.md). flushSync va chiamato solo da un gestore di eventi (Esc, clic), mai da un effetto.
    */
   const closeConfirm = () => {
     flushSync(() => outside.current.onDialog?.(false))

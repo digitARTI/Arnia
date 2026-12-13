@@ -373,6 +373,20 @@ describe('la sezione Documenti', () => {
     expect(said).toEqual([])
   })
 
+  it('il riepilogo non si ripete quando il fuoco torna dalla conferma dopo averla confermata con il pulsante', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    await show(docs)
+    const said = spoken()
+    const opener = screen.getByRole('button', { name: 'Rileggi tutto' })
+    await user.click(opener)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rileggi tutto' }))
+    await waitFor(() => expect(document.activeElement).toBe(opener))
+    await waitFor(() => expect(said).toContain('Rilettura di tutti i documenti avviata.'))
+    await settle()
+    expect(said).not.toContain('0 documenti pronti')
+  })
+
   it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {
     // Trovato con NVDA e Grillo: dopo ogni Invio si sentiva «non disponibile», prima dell'annuncio del comando.
     const user = userEvent.setup()

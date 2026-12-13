@@ -65,9 +65,9 @@ poi confermato, «Togli la cartella». A parte, un progetto con una cartella da 
   mentre un'altra è in corso (un file caricato) non si annuncia di nuovo.
 - **«Non letti».** NVDA dice «Non letti: 3, pulsante, non espanso», poi «espanso»; con la freccia giù legge
   «Non letti, elenco con 3 elementi» e una voce per riga, con il motivo in parole («appunti-vuoti.txt, in …: senza
-  testo», «…: file rovinato», «…: formato non letto»). **Grillo** dice il pulsante e «espanso», ma con le frecce non
-  legge l'elenco (come il testo della finestra «Che cosa può fare»): con Grillo i nomi e i motivi per ora non si
-  raggiungono.
+  testo», «…: file rovinato», «…: formato non letto»). **Grillo** dice «Non letti: 3, pulsante, compresso», poi
+  «espanso», ma con le frecce non legge l'elenco (come il testo della finestra «Che cosa può fare»): con Grillo i
+  nomi e i motivi per ora non si raggiungono.
 - **«Metti in pausa» / «Riprendi».** Il pulsante cambia nome sotto il fuoco: Grillo dice il nome nuovo, NVDA no.
   Con tutti e due si sente «Lettura dei documenti in pausa.» e «… ripresa.».
 - **Le conferme** («Rileggere tutti i documenti?», «Togliere lettera-condominio.txt?»): NVDA dice titolo e testo,
