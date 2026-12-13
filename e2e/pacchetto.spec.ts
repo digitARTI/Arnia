@@ -2,9 +2,11 @@
 // (per esempio dist/mac-arm64/Arnia.app/Contents/MacOS/Arnia o dist/win-unpacked/Arnia.exe).
 // Usa una cartella dei dati temporanea, per non toccare quella vera.
 import { _electron as electron, expect, test } from '@playwright/test'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cartellaTemporanea } from './support/arnia'
+import { aggiungiServizio, cartellaTemporanea, diQuestoComputer, type Arnia } from './support/arnia'
+import { copiaArchivio, ID, percorsoDocumenti, progetto } from './support/documenti'
+import { avviaFintoModello } from './support/finto-modello'
 
 const eseguibile = process.env.ARNIA_PACCHETTO
 
@@ -59,5 +61,42 @@ test('il pacchetto porta sqlite-vec, onnxruntime e il modello dei Documenti', as
     expect((reply as { distance: number }).distance).toBeLessThan(0.25)
   } finally {
     await app.close()
+  }
+})
+
+// Il percorso della prova completa dei Documenti (e2e/documenti.spec.ts) dentro l'app installata. Qui le variabili
+// di sviluppo (ARNIA_DATI, ARNIA_PROGETTI, ARNIA_CONFERME) sono spente: dati e cartella dei progetti stanno in una
+// cartella temporanea passata con --user-data-dir e con le impostazioni, e il progetto risulta «di questo computer»
+// (origini.json), così non chiede conferme in finestre di sistema che Playwright non vede.
+test('il pacchetto legge i Documenti di una cartella e risponde con il brano giusto', async () => {
+  test.skip(!eseguibile, 'ARNIA_PACCHETTO non impostato')
+  test.setTimeout(300_000)
+  const dati = realpathSync(cartellaTemporanea('arnia-pacchetto-'))
+  const progetti = join(dati, 'Progetti')
+  mkdirSync(progetti, { recursive: true })
+  writeFileSync(join(dati, 'settings.json'), JSON.stringify({ lang: 'it', onboarded: true, projectsDir: progetti }))
+  const avvia = async (): Promise<Arnia> => {
+    const app = await electron.launch({ executablePath: eseguibile!, args: [`--user-data-dir=${dati}`] })
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    return { app, page, dati }
+  }
+  const modello = await avviaFintoModello({ eco: true })
+  try {
+    // Il servizio finto si aggiunge con l'app aperta; poi, ad app chiusa, il progetto diventa «di questo computer».
+    let arnia = await avvia()
+    const servizio = await aggiungiServizio(arnia.page, modello.baseUrl)
+    await arnia.app.close()
+    const file = join(progetti, `${ID}.arnia.json`)
+    writeFileSync(file, JSON.stringify(progetto(servizio), null, 2))
+    diQuestoComputer(dati, file)
+    arnia = await avvia()
+    try {
+      await percorsoDocumenti(arnia, modello, file, copiaArchivio(), { ricevuto: false })
+    } finally {
+      await arnia.app.close()
+    }
+  } finally {
+    await modello.chiudi()
   }
 })
