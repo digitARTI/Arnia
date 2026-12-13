@@ -124,6 +124,48 @@ test('[RF 4] con i colori forzati le icone delle famiglie si vedono', async () =
   await page.screenshot({ path: join(SCHERMATE, 'linguaggio-colori-forzati.png') })
 })
 
+test('con i colori forzati la riga scelta usa i colori di sistema, testo e icona compresi', async () => {
+  const { page } = arnia
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' })
+  await page.getByRole('treeitem', { name: /^È lunga\?/ }).focus()
+  await page.getByRole('listbox').getByRole('option').first().click()
+  await finiteLeAnimazioni(page)
+  const sistema = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'HighlightText'
+    document.body.append(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  })
+  const testo = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'CanvasText'
+    document.body.append(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  })
+  // Il contorno del fuoco sulla riga dell'albero è di sistema, non il miele.
+  await page.getByRole('treeitem', { name: /^È lunga\?/ }).focus()
+  const contorno = await page.locator('[role=treeitem]:focus > .tree-label').evaluate((el) => getComputedStyle(el).outlineColor)
+  expect(contorno).toBe(testo)
+  const riga = page.locator('[role=treeitem][aria-selected=true] > .tree-label').first()
+  const opzione = page.locator('[role=option][aria-selected=true]').first()
+  for (const scelta of [riga, opzione]) {
+    const colori = await scelta.evaluate((el) =>
+      [...el.querySelectorAll('*')]
+        .filter((child) => child.textContent?.trim() && child.children.length === 0 && getComputedStyle(child).display !== 'none' && !child.closest('.visually-hidden'))
+        .map((child) => getComputedStyle(child).color),
+    )
+    expect(colori.length).toBeGreaterThan(0)
+    for (const colore of colori) expect(colore).toBe(sistema)
+    const tratti = await scelta.locator('.fam-icon').evaluateAll((icone) => icone.map((i) => getComputedStyle(i).stroke))
+    for (const tratto of tratti) expect(tratto).toBe(sistema)
+  }
+})
+
 test('[RF 4] con i colori forzati, dopo un’esecuzione le icone delle celle finite si vedono', async () => {
   const { page } = arnia
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -161,12 +203,31 @@ test('[RF 3] al 200% un nome di 60 caratteri non fa scorrere di lato', async () 
   await page.screenshot({ path: join(SCHERMATE, 'linguaggio-zoom-200.png'), fullPage: true })
   const largo = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(largo).toBeLessThanOrEqual(0)
+  // Niente resta coperto: in ogni riga della Struttura la pastiglia della strada, il nome e il seguito non si
+  // sovrappongono, e il nome della riga a fuoco è davvero quello che si vede in quel punto.
+  const sovrapposti = await page.locator('.tree-label').evaluateAll((labels) => {
+    const box = (el: Element | null) => el?.getBoundingClientRect() ?? null
+    const overlap = (a: DOMRect | null, b: DOMRect | null) => !!a && !!b && a.width > 0 && b.width > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+    return labels.flatMap((label) => {
+      const [path, name, next] = ['.tree-path', '.tree-name', '.tree-next'].map((s) => box(label.querySelector(s)))
+      return overlap(path, name) || overlap(name, next) || overlap(path, next) ? [label.textContent] : []
+    })
+  })
+  expect(sovrapposti).toEqual([])
+  const nome = page.locator('[role=treeitem]:focus > .tree-label .tree-name')
+  await nome.scrollIntoViewIfNeeded()
+  const visto = await nome.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + Math.min(10, r.width / 2), r.top + r.height / 2)
+    return !!hit && (hit === el || el.contains(hit))
+  })
+  expect(visto).toBe(true)
 })
 
 test('[RF 5] un progetto con Ingresso e Uscita tiene i suoi nomi e arriva alla fine', async () => {
   const { page } = arnia
   await expect(page.getByRole('treeitem', { name: /^Ingresso\. Domanda\. consegna a: / })).toHaveCount(1)
-  await expect(page.getByRole('treeitem', { name: /^Uscita\. Risposta\. qui finisce/ })).toHaveCount(1)
+  await expect(page.getByRole('treeitem', { name: /^Strada Sì\. Uscita\. Risposta\. qui finisce/ })).toHaveCount(1)
   await esegui(page, 'Di che colore è il cielo sereno di giorno?')
   // L'annuncio usa il nome dato al modulo, non il tipo.
   await expect(annuncio(page)).toContainText(`Esecuzione terminata. Uscita: ${RISPOSTA}`)

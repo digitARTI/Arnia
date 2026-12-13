@@ -850,7 +850,7 @@ input.short, select.short { max-width: 7rem; }
 .chooser > .module-card { margin-top: 0.25rem; }
 [role='dialog'] .chooser-list { max-height: 45vh; overflow: auto; }
 @media (forced-colors: active) {
-  .chooser-option[aria-selected='true'] { box-shadow: none; border-color: Highlight; }
+  .chooser-option[aria-selected='true'] { box-shadow: none; border-color: Highlight; background: Highlight; color: HighlightText; }
 }
 
 /* ---------- La Struttura a vista: icona, nome, seguito, strade ---------- */
@@ -866,8 +866,14 @@ input.short, select.short { max-width: 7rem; }
 /* La riga scelta: un filetto di miele a sinistra, non un riempimento. Il fuoco ha il contorno miele scuro. */
 [aria-selected='true'] > .tree-label { background: var(--surface-2); border-color: transparent; box-shadow: inset 3px 0 0 var(--accent-text); }
 @media (forced-colors: active) {
-  [aria-selected='true'] > .tree-label { box-shadow: none; border-color: Highlight; }
+  [aria-selected='true'] > .tree-label { box-shadow: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .tree-path { border: 1px solid CanvasText; }
+  /* La scelta è su Highlight senza adattamento del sistema: tutto ciò che sta dentro usa HighlightText,
+     altrimenti nomi, tipi, pastiglie e icone resterebbero nei colori di Arnia. */
+  [aria-selected='true'] > .tree-label *, [role='option'][aria-selected='true'] * { color: HighlightText; }
+  [aria-selected='true'] > .tree-label .fam-icon, [role='option'][aria-selected='true'] .fam-icon { stroke: HighlightText; background: transparent; }
+  [aria-selected='true'] > .tree-label .tree-path { background: transparent; border-color: HighlightText; }
+  [role='treeitem']:focus > .tree-label { outline-color: CanvasText; }
 }
 
 /* ---------- Proprietà: la scheda in cima, i problemi del modulo, i campi in più ---------- */

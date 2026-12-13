@@ -199,7 +199,8 @@ describe('strade nell’interfaccia', () => {
     render(<App lang="it" initial={example()} />)
     const labels = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'))
     expect(labels).toContain('È una domanda?. Condizione. strada Sì: consegna a Modello; strada No: consegna a Unisci')
-    expect(labels).toContain('consegna anche a Unisci, già sopra')
+    // La strada da cui si arriva fa parte del nome, come la sua pastiglia a vista.
+    expect(labels).toContain('Strada No. consegna anche a Unisci, già sopra')
   })
 
   it('"Scollega" nomina l’uscita', async () => {

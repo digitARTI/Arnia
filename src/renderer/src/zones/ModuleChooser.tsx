@@ -8,13 +8,18 @@ import { FamilyIcon } from '../experience/Icons'
 import type { Translate } from '../i18n'
 import { ModuleCard } from './ModuleCard'
 
+/** I nomi che i moduli avevano prima del linguaggio comune: chi li cerca trova ancora il modulo. */
+const FORMER: Record<string, Partial<Record<Lang, string>>> = {
+  input: { it: 'Ingresso', en: 'Input' },
+  output: { it: 'Uscita', en: 'Output' },
+}
+
 export function ModuleChooser(props: {
   lang: Lang
   t: Translate
   /** Il nome dell'elenco per lo screen reader. */
   label: string
   searchLabel: string
-  /** Nella finestra: la ricerca prende il fuoco all'apertura. */
   /** Nella finestra Aggiungi modulo la ricerca riceve il fuoco all'apertura (lo fa Dialog). */
   focusSearch?: boolean
   onAdd: (def: ModuleDefinition) => void
@@ -35,7 +40,7 @@ export function ModuleChooser(props: {
     const name = d.label[lang].toLowerCase()
     return !wanted || name.startsWith(wanted) ? 0 : name.includes(wanted) ? 1 : 2
   }
-  const found = all.filter((d) => `${d.label[lang]} ${short(d)} ${d.description[lang]}`.toLowerCase().includes(wanted))
+  const found = all.filter((d) => `${d.label[lang]} ${FORMER[d.type]?.[lang] ?? ''} ${short(d)} ${d.description[lang]}`.toLowerCase().includes(wanted))
   // I gruppi seguono l'ordine delle famiglie; cercando, prima il gruppo con il risultato migliore.
   const groups = FAMILIES.map((family, order) => {
     const defs = found.filter((d) => familyOf(d.type) === family.id).sort((a, b) => rank(a) - rank(b))

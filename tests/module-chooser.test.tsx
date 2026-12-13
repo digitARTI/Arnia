@@ -58,6 +58,17 @@ describe('i moduli divisi per famiglia', () => {
     expect(added).toEqual(['saveFile'])
   })
 
+  it('i nomi di prima trovano ancora i moduli: Ingresso è Domanda, Uscita è Risposta', async () => {
+    const user = userEvent.setup()
+    setup()
+    const search = screen.getByLabelText('Cerca un modulo')
+    await user.type(search, 'ingresso')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Domanda/)])
+    await user.clear(search)
+    await user.type(search, 'uscita')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Risposta/)])
+  })
+
   it('i tasti sono spiegati allo screen reader, non a vista', () => {
     setup()
     const hint = document.getElementById(screen.getByRole('listbox').getAttribute('aria-describedby')!)

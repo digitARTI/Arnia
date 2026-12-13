@@ -3,6 +3,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { sendsTo, type OutlineNode, type Problem } from '../../../shared/graph'
 import { familyOf, familyLabel, type Family } from '../../../shared/families'
 import { ERROR_PORT, type Lang, type ModuleDefinition } from '../../../shared/modules'
+import { signsOf } from '../../../shared/module-card'
 import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import type { Translate } from '../i18n'
@@ -52,7 +53,9 @@ export function nodeView(
   const def = defOf(node.moduleId)
   const typeLabel = def?.label[lang]
   const out = project.connections.filter((c) => c.from.module === node.moduleId)
-  const paths = (def ? [...def.outputs, ERROR_PORT] : [])
+  // Non riesce è già tra le uscite quando il modulo la usa: si aggiunge solo se manca, così non conta due volte.
+  const ports = def ? (def.outputs.some((p) => p.id === ERROR_PORT.id) ? def.outputs : [...def.outputs, ERROR_PORT]) : []
+  const paths = ports
     .filter((port) => isPath(def, port.id))
     .flatMap((port) => out.filter((c) => c.from.port === port.id).map((c) => ({ label: port.label[lang], toId: c.to.module })))
   const targets = sendsTo(project, node.moduleId).map(nameOf)
@@ -76,6 +79,8 @@ export function Tree(props: {
   onActivate: (key: string) => void
   describe: (node: OutlineNode) => string
   view: (node: OutlineNode) => TreeRow
+  /** Come si dice la strada da cui si arriva a una riga ("Strada Approvato"): entra nel nome che si sente. */
+  pathName: (port: string) => string
   /** Invio su un modulo: di solito porta alle sue proprietà. */
   onEnter?: (key: string) => void
 }) {
@@ -154,7 +159,7 @@ export function Tree(props: {
           key={key}
           role="treeitem"
           data-key={key}
-          aria-label={text}
+          aria-label={path ? `${props.pathName(path)}. ${text}` : text}
           aria-level={level}
           aria-posinset={i + 1}
           aria-setsize={nodes.length}
@@ -239,10 +244,9 @@ export function describeNode(
   const trouble =
     count === 0 ? '' : count === 1 ? t('structure.problems.one') : t('structure.problems.other', { n: String(count) })
   const module = project.modules.find((m) => m.id === node.moduleId)
-  const remote =
-    module && usesModel(module) && profiles.some((p) => p.id === module.config.profile && !p.local)
-      ? t('structure.dataLeaves')
-      : ''
+  // La stessa regola della scheda del modulo: conta anche il servizio di riserva.
+  const localProfile = (id: string) => profiles.some((p) => p.id === id && p.local)
+  const remote = module && usesModel(module) && signsOf(module, { localProfile }).includes('network') ? t('structure.dataLeaves') : ''
   if (verbosity === 'brief') return [name, trouble].filter(Boolean).join('. ')
   const content =
     verbosity === 'detailed' && module ? (defOf(node.moduleId)?.summarize(module.config, lang) ?? '') : ''

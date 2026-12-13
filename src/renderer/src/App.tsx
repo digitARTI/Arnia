@@ -1328,6 +1328,7 @@ export function App(props: {
                 onActivate={setActiveKey}
                 describe={describe}
                 view={view}
+                pathName={(port) => t('structure.viaPath', { port })}
                 onEnter={() => {
                   // Invio porta al primo campo del modulo; se non ne ha, alla zona Proprietà.
                   const zone = zoneRefs.current.properties

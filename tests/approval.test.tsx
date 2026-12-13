@@ -206,6 +206,10 @@ describe('Approvazione umana nell’interfaccia', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent).join(' | ')).toMatch(/Approvazione umana/)
     const labels = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label'))
     expect(labels.join(' | ')).toMatch(/Controllo\. Approvazione umana\. strada Approvato: consegna a Invia; strada Rifiutato: consegna a Scartato/)
+    // Sotto il modulo che decide, la pastiglia della strada che si vede fa parte anche del nome che si sente
+    // (chi comanda Arnia con la voce dice le parole che vede).
+    expect(labels).toContain('Strada Approvato. Invia. Risposta. qui finisce')
+    expect(labels).toContain('Strada Rifiutato. Scartato. Risposta. qui finisce')
   })
 
   it('la finestra mostra domanda e testo, il focus va sul testo, e una correzione prosegue', async () => {

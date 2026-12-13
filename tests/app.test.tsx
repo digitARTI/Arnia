@@ -136,13 +136,13 @@ describe('costruire un agente da zero con la tastiera', () => {
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(status()).toBe('Modulo Modello aggiunto e collegato a Domanda.')
-    expect(focused()).toBe('Modello. qui finisce. 2 problemi')
+    expect(focused()).toBe('Modello. qui finisce. I dati escono dal computer. 2 problemi')
 
     await user.keyboard(`${ADD}risp{ArrowDown}{Enter}`)
     expect(status()).toBe('Modulo Risposta aggiunto e collegato a Modello.')
     expect(labels()).toEqual([
       'Domanda. consegna a: Modello. 1 problema',
-      'Modello. consegna a: Risposta. 2 problemi',
+      'Modello. consegna a: Risposta. I dati escono dal computer. 2 problemi',
       'Risposta. qui finisce',
     ])
 
