@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { extract, kindOf } from '../src/documents/extract'
+import { extract, kindOf, PDF_OPTIONS } from '../src/documents/extract'
 import { cartellaTemporanea } from './fixtures/cartelle'
 import { decodeText, pageText } from '../src/shared/text-decode'
 
@@ -12,6 +12,12 @@ const SENTENCE = 'Il contratto di locazione scade a marzo 2027.'
 let dir: string
 beforeAll(() => {
   dir = cartellaTemporanea('arnia-extract-')
+})
+
+describe('pdfjs con i PDF di chiunque', () => {
+  it('non compila codice dai PDF e non usa i caratteri del sistema', () => {
+    expect(PDF_OPTIONS).toMatchObject({ isEvalSupported: false, useSystemFonts: false, disableFontFace: true })
+  })
 })
 
 describe('estrazione del testo', () => {

@@ -40,19 +40,25 @@ async function loadPdfjs() {
   return import('pdfjs-dist/legacy/build/pdf.mjs')
 }
 
+/**
+ * Le opzioni di pdfjs: i PDF vengono da chiunque, quindi niente codice compilato dal file (`isEvalSupported`, difesa in
+ * più oltre alla correzione della CVE dei FontMatrix) e niente caratteri del sistema.
+ */
+export const PDF_OPTIONS = {
+  isEvalSupported: false,
+  useSystemFonts: false,
+  disableFontFace: true,
+  fontExtraProperties: false,
+  verbosity: 0,
+} as const
+
 async function readPdf(path: string): Promise<Extracted> {
   const pdfjs = await loadPdfjs()
   let task: ReturnType<typeof pdfjs.getDocument> | undefined
   try {
     const buf = await readFile(path)
     const data = new Uint8Array(buf.buffer, buf.byteOffset, buf.length)
-    task = pdfjs.getDocument({
-      data,
-      useSystemFonts: false,
-      disableFontFace: true,
-      fontExtraProperties: false,
-      verbosity: 0,
-    })
+    task = pdfjs.getDocument({ data, ...PDF_OPTIONS })
     const doc = await task.promise
     const pages: PageText[] = []
     const ocrPages: number[] = []
