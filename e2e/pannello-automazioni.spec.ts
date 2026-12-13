@@ -256,3 +256,14 @@ test('a 1440px le azioni di una riga stanno su una riga sola, a 1024px non si so
     }
   }
 })
+
+test('chiusa una finestra con Esc, il fuoco torna al pulsante che l’aveva aperta', async () => {
+  const page = await apriPannello(arnia)
+  const impostazioni = page.getByRole('button', { name: 'Impostazioni', exact: true })
+  await impostazioni.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(impostazioni).toBeFocused()
+})

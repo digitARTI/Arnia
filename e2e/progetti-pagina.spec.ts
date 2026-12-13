@@ -176,3 +176,31 @@ test('un nome di 200 caratteri a 1024 pixel: niente scorrimento di lato, i coman
   await page.mouse.move(0, 0)
   await page.screenshot({ path: join(SCHERMATE, 'editor-nome-lungo-1024.png') })
 })
+
+test('chiusa una finestra con Esc, il fuoco torna al pulsante che l’aveva aperta', async () => {
+  const { page } = arnia
+  const nuovo = page.getByRole('button', { name: 'Nuovo progetto', exact: true }).first()
+  await nuovo.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Nuovo progetto' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(nuovo).toBeFocused()
+  // Due finestre in catena: il nome, poi "Come vuoi partire?". Chiusa la seconda, si torna al pulsante di partenza.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Nuovo progetto' })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Come vuoi partire?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(nuovo).toBeFocused()
+  // Lo stesso per Rinomina, dalle azioni della riga scelta.
+  await page.getByRole('table', { name: 'Progetti' }).getByRole('button').first().focus()
+  const rinomina = page.getByRole('button', { name: /^Rinomina/ })
+  await rinomina.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(rinomina).toBeFocused()
+})

@@ -14,6 +14,17 @@ const FORMER: Record<string, Partial<Record<Lang, string>>> = {
   output: { it: 'Uscita', en: 'Output' },
 }
 
+/**
+ * Quanto bene un modulo risponde a una ricerca (già in minuscolo): 0 se il nome comincia così, 1 se il nome lo
+ * contiene, 2 se lo cita altrove. Il nome di prima (Ingresso, Uscita) vale come il nome: chi lo cerca trova quel
+ * modulo per primo, anche se un altro lo nomina nella descrizione.
+ */
+export function matchRank(d: ModuleDefinition, wanted: string, lang: Lang): number {
+  const names = [d.label[lang], FORMER[d.type]?.[lang] ?? ''].filter(Boolean).map((n) => n.toLowerCase())
+  if (!wanted || names.some((n) => n.startsWith(wanted))) return 0
+  return names.some((n) => n.includes(wanted)) ? 1 : 2
+}
+
 export function ModuleChooser(props: {
   lang: Lang
   t: Translate
@@ -35,11 +46,7 @@ export function ModuleChooser(props: {
   const searchId = useId()
   const wanted = query.trim().toLowerCase()
   const short = (d: ModuleDefinition) => cardOf(d.type).short[lang]
-  // Prima i moduli il cui nome comincia così, poi quelli che lo contengono nel nome, poi quelli che lo citano altrove.
-  const rank = (d: ModuleDefinition): number => {
-    const name = d.label[lang].toLowerCase()
-    return !wanted || name.startsWith(wanted) ? 0 : name.includes(wanted) ? 1 : 2
-  }
+  const rank = (d: ModuleDefinition): number => matchRank(d, wanted, lang)
   const found = all.filter((d) => `${d.label[lang]} ${FORMER[d.type]?.[lang] ?? ''} ${short(d)} ${d.description[lang]}`.toLowerCase().includes(wanted))
   // I gruppi seguono l'ordine delle famiglie; cercando, prima il gruppo con il risultato migliore.
   const groups = FAMILIES.map((family, order) => {

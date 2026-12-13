@@ -71,7 +71,10 @@ export function createProjectStore(opts: {
               () => null,
             )
             if (modified === null) return null
-            return projectEntry(file, await readProject(path), modified)
+            const project = await readProject(path)
+            // Illeggibile perché è sparito proprio adesso: si salta anche questo, non è un file rovinato.
+            if (!project && !(await exists(path))) return null
+            return projectEntry(file, project, modified)
           }),
         )
         const entries = found.filter((entry): entry is ProjectEntry => entry !== null)

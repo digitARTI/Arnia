@@ -39,26 +39,41 @@ export function useEditorAutomations(ctx: {
   })
 
   // Un'approvazione nuova di un'automazione si dice una volta, con il tasto per raggiungerla; un conteggio che scende
-  // tace. Le domande delle esecuzioni a mano contano nel numero ma non si annunciano: sono già aperte nella finestra
-  // (prima si sentiva "Un'approvazione aspetta" a ogni modulo Domanda).
+  // tace. Le domande delle esecuzioni a mano contano nel numero ma non si annunciano: sono già aperte nella finestra.
+  // Ciò che aspettava già quando si apre il progetto non è nuovo: lo si legge in silenzio all'inizio. Una conferma
+  // la tiene anche il motore fra le sue domande (kind "confirm"): si conta una volta sola, come nella coda del pannello.
+  // Una lettura che non riesce lascia le cose come stavano, invece di far riannunciare tutto alla prossima.
   useEffect(() => {
     if (!automations) return
-    let seen = new Set<string>()
+    let seen: Set<string> | null = null
     let latest = 0
-    return automations.onPendingCount(() => {
+    let alive = true
+    const read = async (): Promise<string[] | null> => {
+      try {
+        const [pending, confirms] = await Promise.all([automations.listPending(), automations.listConfirms()])
+        return [...pending.filter((item) => item.kind !== 'confirm'), ...confirms].filter((item) => item.automationId).map((item) => item.id)
+      } catch {
+        return null
+      }
+    }
+    const check = async (quiet: boolean) => {
       const asked = ++latest
-      void Promise.all([automations.listPending().catch(() => []), automations.listConfirms().catch(() => [])]).then(([pending, confirms]) => {
-        // Solo l'ultima lettura conta: due conteggi vicini non si annunciano due volte.
-        if (asked !== latest) return
-        const away = [...pending, ...confirms].filter((item) => item.automationId).map((item) => item.id)
-        const fresh = away.some((id) => !seen.has(id))
-        seen = new Set(away)
-        if (!fresh) return
-        const { t: tr, announce: say, approvalsKeys } = live.current
-        const n = away.length
-        say(n === 1 ? tr('auto.app.approvalWaiting', { keys: approvalsKeys }) : tr('auto.app.approvalsWaiting', { n: String(n), keys: approvalsKeys }), true)
-      })
-    })
+      const away = await read()
+      // Solo l'ultima lettura conta: due conteggi vicini non si annunciano due volte.
+      if (!alive || asked !== latest || away === null) return
+      const fresh = seen !== null && away.some((id) => !seen!.has(id))
+      seen = new Set(away)
+      if (quiet || !fresh) return
+      const { t: tr, announce: say, approvalsKeys } = live.current
+      const n = away.length
+      say(n === 1 ? tr('auto.app.approvalWaiting', { keys: approvalsKeys }) : tr('auto.app.approvalsWaiting', { n: String(n), keys: approvalsKeys }), true)
+    }
+    void check(true)
+    const stop = automations.onPendingCount(() => void check(false))
+    return () => {
+      alive = false
+      stop()
+    }
   }, [automations])
 
   const unavailable = () => announce(t('auto.panel.unavailable'), false)

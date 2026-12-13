@@ -7,7 +7,7 @@ import { createProjectStore } from '../src/main/project-store'
 import { emptyProject } from '../src/renderer/src/util'
 
 // Una copia che non riesce, uguale su ogni sistema: togliere i permessi a una cartella non basta su Windows.
-const copies = vi.hoisted(() => ({ fail: false }))
+const copies = vi.hoisted(() => ({ fail: false, vanish: '' }))
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>()
   return {
@@ -16,6 +16,14 @@ vi.mock('node:fs/promises', async (original) => {
       if (copies.fail) throw Object.assign(new Error('copia non riuscita'), { code: 'EACCES' })
       return actual.copyFile(...args)
     }) as typeof actual.copyFile,
+    // Un file che sparisce proprio mentre si legge: tolto, poi la lettura non lo trova.
+    readFile: (async (...args: Parameters<typeof actual.readFile>) => {
+      if (copies.vanish && String(args[0]).endsWith(copies.vanish)) {
+        await actual.rm(String(args[0]), { force: true })
+        throw Object.assign(new Error('non c’è più'), { code: 'ENOENT' })
+      }
+      return actual.readFile(...args)
+    }) as typeof actual.readFile,
   }
 })
 
@@ -81,6 +89,19 @@ describe('la cartella dei progetti', () => {
     symlinkSync(join(root, 'non-esiste.arnia.json'), join(dir, 'sparito.arnia.json'))
     const list = await s.list()
     expect(list.ok && list.entries.map((e) => e.name)).toEqual(['Resta'])
+  })
+
+  it('un file che sparisce mentre lo si legge si salta, invece di sembrare illeggibile', async () => {
+    const s = store()
+    await s.create(emptyProject('Resta'))
+    await s.create(emptyProject('Sparisce'))
+    copies.vanish = 'sparisce.arnia.json'
+    try {
+      const list = await s.list()
+      expect(list.ok && list.entries.map((e) => e.name)).toEqual(['Resta'])
+    } finally {
+      copies.vanish = ''
+    }
   })
 
   it('apre solo nomi di file della cartella', async () => {

@@ -8,7 +8,6 @@ import type { Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import type { Translate } from '../i18n'
 import type { ProfileInfo } from '../services'
-import { usesModel } from '../util'
 import { FamilyIcon } from '../experience/Icons'
 
 export interface FlatNode {
@@ -246,7 +245,8 @@ export function describeNode(
   const module = project.modules.find((m) => m.id === node.moduleId)
   // La stessa regola della scheda del modulo: conta anche il servizio di riserva.
   const localProfile = (id: string) => profiles.some((p) => p.id === id && p.local)
-  const remote = module && usesModel(module) && signsOf(module, { localProfile }).includes('network') ? t('structure.dataLeaves') : ''
+  // La stessa regola della scheda del modulo, per ogni modulo: anche Sotto-agente, Per ogni elemento e la bozza email.
+  const remote = module && signsOf(module, { localProfile }).includes('network') ? t('structure.dataLeaves') : ''
   if (verbosity === 'brief') return [name, trouble].filter(Boolean).join('. ')
   const content =
     verbosity === 'detailed' && module ? (defOf(node.moduleId)?.summarize(module.config, lang) ?? '') : ''

@@ -27,6 +27,10 @@ function FieldError(props: { id: string; text?: string }) {
 }
 
 
+
+/** Dove riportare il fuoco quando la pagina sotto non lo poteva ancora ricevere (vedi Dialog). */
+const handoff: { to: HTMLElement | null } = { to: null }
+
 export function Dialog(props: {
   title: string
   onClose: () => void
@@ -42,13 +46,28 @@ export function Dialog(props: {
 
   // Il fuoco entra nella finestra nello stesso momento in cui compare (effetto di layout, prima che si veda):
   // un tasto premuto subito va già nel campo giusto, e non resta un istante sull'editor dietro.
+  // Alla chiusura torna subito a chi l'aveva aperta: così una finestra che ne sostituisce un'altra sa dove tornare.
+  // Se la pagina sotto è ancora inert in quel momento (pagina Progetti, pannello), il fuoco non ci arriva: allora
+  // il posto passa alla finestra che si apre subito dopo, oppure si riprova appena la pagina è di nuovo attiva.
   useLayoutEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
+    const lost = document.activeElement === null || document.activeElement === document.body
+    const opener = lost && handoff.to?.isConnected ? handoff.to : (document.activeElement as HTMLElement | null)
+    handoff.to = null
     const box = ref.current
     const first = box?.querySelector<HTMLElement>('[data-autofocus]') ?? (box ? reachable(box)[0] : undefined)
     first?.focus()
     return () => {
-      if (previous?.isConnected) previous.focus()
+      if (!opener?.isConnected) return
+      opener.focus()
+      if (document.activeElement === opener) return
+      handoff.to = opener
+      setTimeout(() => {
+        // Nessuna finestra l'ha preso nel frattempo, e il fuoco non è altrove: torna a chi aveva aperto.
+        if (handoff.to !== opener) return
+        handoff.to = null
+        const where = document.activeElement
+        if (opener.isConnected && (where === null || where === document.body)) opener.focus()
+      }, 0)
     }
   }, [])
 

@@ -34,7 +34,7 @@ function setup(init: Partial<FakeState> = {}) {
   }) as Services
   render(<App lang="it" services={services} />)
   const command = (id: string) => act(() => menu.forEach((h) => h(id)))
-  return { state, command, user: userEvent.setup() }
+  return { state, services: automations, command, user: userEvent.setup() }
 }
 
 const urgent = urgente
@@ -96,6 +96,51 @@ describe('automazioni dalla finestra del progetto', () => {
     // Poi arriva quella di un'automazione: questa sì.
     state.pending = [...state.pending, item({ id: 'q2' })]
     act(() => state.emit.count?.(2))
+    await waitFor(() => expect(polite()).toBe('Un’approvazione aspetta. Ctrl+Maiusc+J apre la coda.'))
+  })
+
+  it('un’approvazione che aspettava già quando si apre il progetto non si annuncia come nuova', async () => {
+    const { state } = setup({ pending: [item({ id: 'vecchia' })] })
+    await waitFor(() => expect(state.emit.count).toBeTruthy())
+    await waitFor(() => expect(state.calls.some((c) => c.name === 'listPending')).toBe(true))
+    // Un'esecuzione a mano fa una domanda: il conteggio cambia, ma niente di nuovo arriva dalle automazioni.
+    state.pending = [...state.pending, item({ id: 'domanda', automationId: null, kind: 'input' })]
+    act(() => state.emit.count?.(2))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(polite()).not.toMatch(/approvazion/)
+  })
+
+  it('una lettura della coda che non riesce non fa riannunciare le approvazioni già dette', async () => {
+    const { state, services } = setup()
+    await waitFor(() => expect(state.emit.count).toBeTruthy())
+    const region = screen.getAllByRole('status').at(-1)!
+    let times = 0
+    const observer = new MutationObserver(() => {
+      if (/approvazione aspetta/.test(region.textContent ?? '')) times++
+    })
+    observer.observe(region, { childList: true, subtree: true, characterData: true })
+    state.pending = [item({})]
+    act(() => state.emit.count?.(1))
+    await waitFor(() => expect(times).toBe(1))
+    const original = services.listPending
+    services.listPending = async () => {
+      throw new Error('motore occupato')
+    }
+    act(() => state.emit.count?.(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    services.listPending = original
+    act(() => state.emit.count?.(1))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    observer.disconnect()
+    expect(times).toBe(1)
+  })
+
+  it('una conferma in coda si conta una volta, anche se il motore la tiene anche fra le sue domande', async () => {
+    const { state } = setup()
+    await waitFor(() => expect(state.emit.count).toBeTruthy())
+    state.pending = [item({ id: 'c1', kind: 'confirm' })]
+    state.confirms = [{ id: 'c1', runId: 'r1', automationId: 'a1', kind: 'write', module: 'm', target: '/x', at: 0 }]
+    act(() => state.emit.count?.(1))
     await waitFor(() => expect(polite()).toBe('Un’approvazione aspetta. Ctrl+Maiusc+J apre la coda.'))
   })
 

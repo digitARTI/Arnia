@@ -1,9 +1,9 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
-import { ModuleChooser } from '../src/renderer/src/zones/ModuleChooser'
+import { matchRank, ModuleChooser } from '../src/renderer/src/zones/ModuleChooser'
 import { translator } from '../src/renderer/src/i18n'
-import type { ModuleDefinition } from '../src/shared/modules'
+import { builtinModules, type ModuleDefinition } from '../src/shared/modules'
 
 const t = translator('it')
 const setup = () => {
@@ -67,6 +67,17 @@ describe('i moduli divisi per famiglia', () => {
     await user.clear(search)
     await user.type(search, 'uscita')
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Risposta/)])
+  })
+
+  it('un nome di prima vale come un nome nell’ordine dei risultati, sopra chi lo cita soltanto', () => {
+    const risposta = builtinModules.get('output')!
+    const domanda = builtinModules.get('input')!
+    expect(matchRank(risposta, 'uscita', 'it')).toBe(0)
+    expect(matchRank(domanda, 'ingr', 'it')).toBe(0)
+    expect(matchRank(risposta, 'output', 'en')).toBe(0)
+    // Un modulo che nomina la parola solo nella descrizione viene dopo.
+    const altro = { ...builtinModules.get('saveFile')!, description: { it: 'scrive l’uscita in un file', en: 'writes the output' } }
+    expect(matchRank(altro, 'uscita', 'it')).toBe(2)
   })
 
   it('i tasti sono spiegati allo screen reader, non a vista', () => {
