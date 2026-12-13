@@ -2,6 +2,7 @@
 // Le forme seguono le risposte del motore (resoconto del pacchetto R) e dei gestori del principale (pacchetto S);
 // l'interfaccia le legge come dati non fidati: ogni campo ha un ripiego.
 import type { AskAnswer } from '../../../shared/protocol'
+import type { ProjectNeeds } from '../../../shared/powers'
 import type { TriggerKind } from './types'
 
 export type Concurrency = 'queue' | 'skip' | 'parallel'
@@ -43,6 +44,8 @@ export interface AutomationItem {
    * quella osservata. Vuoto o assente: nessun rischio di ciclo.
    */
   cycleRisk?: string[]
+  /** Che cosa può fare la copia congelata del progetto, se il motore lo sa. */
+  needs?: ProjectNeeds
 }
 
 /** Una riga di sistema della cronologia (`history:system`): non è un'esecuzione. */

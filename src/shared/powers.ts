@@ -66,6 +66,26 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
   return found
 }
 
+/** Che cosa il progetto di un'automazione può fare: decide quali scelte del suo modulo servono. */
+export interface ProjectNeeds {
+  /** Ha azioni con effetti fuori da Arnia: scrivere o spostare file, salvare bozze, usare server MCP. */
+  effects: boolean
+  /** Si ferma a chiedere un'approvazione. */
+  review: boolean
+  /** Usa un modello che non è sicuramente sul computer: può spendere. */
+  spends: boolean
+}
+
+export function projectNeeds(project: Project, localProfile: (id: string) => boolean | undefined): ProjectNeeds {
+  const powers = powersOf(project)
+  return {
+    effects: powers.some((p) => p.kind === 'write' || p.kind === 'move' || p.kind === 'draft' || p.kind === 'server'),
+    review: powers.some((p) => p.kind === 'review'),
+    // Un servizio che non si conosce, o non scelto, conta come uno in rete: nel dubbio, i limiti si vedono.
+    spends: powers.some((p) => p.kind === 'model' && localProfile(p.profile) !== true),
+  }
+}
+
 const LINES = {
   it: {
     model: '{module}: usa il servizio {profile}, modello {model}.',

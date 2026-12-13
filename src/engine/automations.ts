@@ -7,6 +7,7 @@ import { realpathSync } from 'node:fs'
 import { z } from 'zod'
 import { automationOptions } from '../shared/protocol'
 import { cycleRiskOf } from '../shared/cycle'
+import { projectNeeds, type ProjectNeeds } from '../shared/powers'
 import { loadProject } from '../shared/project'
 import { describe, describeInstant, parseRule } from '../shared/schedule'
 import { canStart, globalLimit, onArrival } from './concurrency'
@@ -83,6 +84,8 @@ export interface AutomationItem {
    * osservata (src/shared/cycle.ts). Il pannello lo mostra tra i Problemi. Vuoto: nessun rischio.
    */
   cycleRisk?: string[]
+  /** Che cosa può fare la copia congelata del progetto, se il motore lo sa. */
+  needs?: ProjectNeeds
 }
 
 export type DispatchResult = { ok: true; runId: string } | { ok: false; code: string; runId?: string }
@@ -110,6 +113,8 @@ export interface AutomationsDeps {
   mailSource?: MailSource
   /** Il webhook (W): il server del motore e l'impronta della chiave di un'automazione, chiesta al principale. */
   webhook?: WebhookOptions
+  /** Vero se il servizio è su questo computer; `undefined` se non si conosce. */
+  local?(profile: string): boolean | undefined
 }
 
 /** Quanto indietro guardare nel diario degli effetti per riconoscere un file scritto da Arnia (C, `ownWrite`). */
@@ -248,6 +253,9 @@ export class Automations {
     return this.store.automations().map((row) => {
       const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
       const cycleRisk = row.trigger_kind === 'file' ? this.cycleRiskOf(row.trigger_json, project) : null
+      // Che cosa può fare la copia congelata: il modulo dell'automazione nasconde le scelte che non servono.
+      const loaded = project ? loadProject(project) : null
+      const needs = loaded?.ok ? projectNeeds(loaded.project, (id) => this.deps.local?.(id)) : null
       return {
         id: row.id,
         name: row.name,
@@ -272,6 +280,7 @@ export class Automations {
         running: [...this.running.values()].filter((owner) => owner === row.id).length,
         queued: this.store.runsWith(row.id, ['queued']).length,
         ...(cycleRisk ? { cycleRisk } : {}),
+        ...(needs ? { needs } : {}),
       }
     })
   }

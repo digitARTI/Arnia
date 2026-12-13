@@ -492,6 +492,7 @@ export class Engine {
       notify: (kind, title, body, ids) => this.notify(kind, title, body, ids),
       changed: () => this.send({ type: 'automations.changed' }),
       log: (level, text) => this.log(level, text),
+      local: (id) => this.profiles.get(id)?.local,
       mailLogin: (accountId) => this.mailLogin(accountId),
       ...(this.deps.mailSource ? { mailSource: this.deps.mailSource } : {}),
       webhook: { hub, secretDigest: (automationId) => this.webhookDigest(automationId) },
