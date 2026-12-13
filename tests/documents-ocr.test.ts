@@ -99,14 +99,29 @@ describe('OCR del sistema: il cliente', () => {
 
   it('su Windows avvia PowerShell con lo script', async () => {
     const { spawn, children, calls } = fakeSpawn()
-    const ocr = createOcr({ platform: 'win32', resources: 'C:\\Arnia\\resources', spawn })
+    const ocr = createOcr({ platform: 'win32', resources: 'C:\\Arnia\\resources', spawn, env: { SystemRoot: 'D:\\WIN' } })
     const result = ocr.read('C:\\doc\\foto.png', null)
     await nextRequest(children[0])
-    expect(calls[0].command).toBe('powershell.exe')
-    expect(calls[0].args).toEqual(['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\Arnia\\resources\\ocr\\win\\arnia-ocr.ps1'])
+    // Il percorso intero: non si cerca powershell.exe nel PATH.
+    expect(calls[0].command).toBe('D:\\WIN\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+    expect(calls[0].args).toEqual([
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      'C:\\Arnia\\resources\\ocr\\win\\arnia-ocr.ps1',
+    ])
     children[0].reply({ id: children[0].requests[0].id, pages: [{ page: null, text: 'x' }] })
     await result
     ocr.close()
+    // Senza SystemRoot si usa C:\\Windows.
+    const other = fakeSpawn()
+    const fallback = createOcr({ platform: 'win32', resources: 'C:\\R', spawn: other.spawn, env: {} })
+    void fallback.read('C:\\doc\\foto.png', null).catch(() => {})
+    await nextRequest(other.children[0])
+    expect(other.calls[0].command).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+    fallback.close()
   })
 
   it('due richieste in fila non si mescolano', async () => {
@@ -148,44 +163,108 @@ describe('OCR del sistema: il cliente', () => {
     ocr.close()
   })
 
-  it('se l\'aiutante muore si riavvia una volta', async () => {
+  it('se l\'aiutante cade leggendo un file, quel file è failed e il seguente parte su un aiutante nuovo', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const first = ocr.read('/rotto.pdf', [1])
+    const second = ocr.read('/b.png', null)
+    await nextRequest(children[0])
+    children[0].die(1)
+    const error = await first.catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(OcrError)
+    expect((error as OcrError).code).toBe('failed')
+    expect((error as OcrError).message).toMatch(/fermato/)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(children).toHaveLength(2)
+    await nextRequest(children[1])
+    // Il file che l'ha fatto cadere non si riprova.
+    expect(children[1].requests.map((r) => r.file)).toEqual(['/b.png'])
+    children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'B' }] })
+    await expect(second).resolves.toEqual([{ page: null, text: 'B' }])
+    ocr.close()
+  })
+
+  it('due cadute di fila senza una risposta in mezzo: unavailable', async () => {
     const { spawn, children } = fakeSpawn()
     const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
     const first = ocr.read('/a.png', null)
+    const second = ocr.read('/b.png', null)
+    const third = ocr.read('/c.png', null)
     await nextRequest(children[0])
     children[0].die(1)
-    // La richiesta in corso si riprova sul nuovo aiutante.
-    await new Promise((r) => setTimeout(r, 10))
-    expect(children).toHaveLength(2)
+    await expect(first).rejects.toMatchObject({ code: 'failed' })
+    await new Promise((r) => setTimeout(r, 5))
     await nextRequest(children[1])
-    expect(children[1].requests[0].file).toBe('/a.png')
-    children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'ok' }] })
-    await expect(first).resolves.toEqual([{ page: null, text: 'ok' }])
-
-    // Muore di nuovo: niente secondo riavvio, la richiesta e le seguenti sono unavailable.
-    const second = ocr.read('/b.png', null)
-    await nextRequest(children[1], 2)
     children[1].die(1)
-    await expect(second).rejects.toMatchObject({ code: 'unavailable' })
-    await expect(ocr.read('/c.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(second).rejects.toMatchObject({ code: 'failed' })
+    await expect(third).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(ocr.read('/d.png', null)).rejects.toMatchObject({ code: 'unavailable' })
     expect(children).toHaveLength(2)
     ocr.close()
   })
 
-  it('se l\'aiutante non parte la richiesta è unavailable', async () => {
+  it('una caduta, una risposta, una caduta: l\'OCR resta disponibile', async () => {
     const { spawn, children } = fakeSpawn()
     const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
-    const result = ocr.read('/a.png', null)
+    const a = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    children[0].die(1)
+    await expect(a).rejects.toMatchObject({ code: 'failed' })
+    const b = ocr.read('/b.png', null)
+    await nextRequest(children[1])
+    children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'B' }] })
+    await expect(b).resolves.toEqual([{ page: null, text: 'B' }])
+    const c = ocr.read('/c.png', null)
+    await nextRequest(children[1], 2)
+    children[1].die(1)
+    await expect(c).rejects.toMatchObject({ code: 'failed' })
+    const d = ocr.read('/d.png', null)
+    await nextRequest(children[2])
+    children[2].reply({ id: children[2].requests[0].id, pages: [{ page: null, text: 'D' }] })
+    await expect(d).resolves.toEqual([{ page: null, text: 'D' }])
+    ocr.close()
+  })
+
+  it('se l\'aiutante non parte due volte l\'OCR è unavailable', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const first = ocr.read('/a.png', null)
+    const second = ocr.read('/b.png', null)
     await nextRequest(children[0])
     children[0].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
     children[0].die(-2)
-    await new Promise((r) => setTimeout(r, 10))
-    if (children[1]) {
-      await nextRequest(children[1])
-      children[1].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
-      children[1].die(-2)
-    }
-    await expect(result).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(first).rejects.toMatchObject({ code: 'failed' })
+    await new Promise((r) => setTimeout(r, 5))
+    await nextRequest(children[1])
+    children[1].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
+    await expect(second).rejects.toMatchObject({ code: 'failed' })
+    await expect(ocr.read('/c.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+    ocr.close()
+  })
+
+  it('se spawn lancia subito, la richiesta è unavailable e niente scappa', async () => {
+    const spawn = (() => {
+      throw new Error('EPERM')
+    }) as unknown as typeof import('node:child_process').spawn
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    await expect(ocr.read('/a.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(ocr.read('/b.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+    ocr.close()
+  })
+
+  it('una riga oltre 8 MB senza a capo ferma l\'aiutante: quel file è failed', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const first = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    children[0].stdout.write('x'.repeat(4 * 1024 * 1024))
+    children[0].stdout.write('x'.repeat(4 * 1024 * 1024 + 10))
+    await expect(first).rejects.toMatchObject({ code: 'failed' })
+    expect(children[0].killed).toBe(true)
+    const second = ocr.read('/b.png', null)
+    await nextRequest(children[1])
+    children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'B' }] })
+    await expect(second).resolves.toEqual([{ page: null, text: 'B' }])
     ocr.close()
   })
 
@@ -253,15 +332,15 @@ describe('OCR del sistema: il cliente', () => {
     expect(children[1].requests[0].file).toBe('/b.png')
     children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'B' }] })
     await expect(next).resolves.toEqual([{ page: null, text: 'B' }])
-    // Lo scadere non conta come caduta: un crollo vero si riavvia ancora una volta.
+    // Lo scadere non conta come caduta: dopo una caduta vera l'OCR resta disponibile.
     const third = ocr.read('/c.png', null)
     await nextRequest(children[1], 2)
     children[1].die(1)
-    await new Promise((r) => setTimeout(r, 5))
-    expect(children).toHaveLength(3)
+    await expect(third).rejects.toMatchObject({ code: 'failed' })
+    const fourth = ocr.read('/d.png', null)
     await nextRequest(children[2])
-    children[2].reply({ id: children[2].requests[0].id, pages: [{ page: null, text: 'C' }] })
-    await expect(third).resolves.toEqual([{ page: null, text: 'C' }])
+    children[2].reply({ id: children[2].requests[0].id, pages: [{ page: null, text: 'D' }] })
+    await expect(fourth).resolves.toEqual([{ page: null, text: 'D' }])
     ocr.close()
   })
 

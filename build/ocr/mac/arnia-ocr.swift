@@ -17,6 +17,10 @@ struct Failure: Error {
 
 let defaultLangs = ["it-IT", "en-US"]
 let dpi: CGFloat = 300
+// Limiti della pagina disegnata: oltre si legge a meno di 300 dpi invece di rinunciare (una pagina enorme a 300 dpi
+// chiederebbe gigabyte di memoria).
+let maxSide: CGFloat = 10_000
+let maxPixels: CGFloat = 100_000_000
 
 func log(_ message: String) {
     FileHandle.standardError.write(("arnia-ocr: " + message + "\n").data(using: .utf8)!)
@@ -55,14 +59,20 @@ func recognize(_ image: CGImage, _ langs: [String]) throws -> String {
     return lines.joined(separator: "\n")
 }
 
-/// Disegna una pagina PDF a 300 dpi su fondo bianco, tenendo conto della rotazione.
+/// Disegna una pagina PDF a 300 dpi su fondo bianco, tenendo conto della rotazione; una pagina molto grande si
+/// rimpicciolisce finché il lato lungo sta in 10000 pixel e il totale in 100 milioni.
 func render(_ page: PDFPage) throws -> CGImage {
     let box = page.bounds(for: .mediaBox)
     let rotated = page.rotation % 180 != 0
-    let scale = dpi / 72
-    let width = Int(((rotated ? box.height : box.width) * scale).rounded())
-    let height = Int(((rotated ? box.width : box.height) * scale).rounded())
-    guard width > 0, height > 0, width * height <= 400_000_000,
+    let points = CGSize(width: rotated ? box.height : box.width, height: rotated ? box.width : box.height)
+    var scale = dpi / 72
+    if points.width > 0, points.height > 0 {
+        scale = min(scale, maxSide / max(points.width, points.height))
+        scale = min(scale, (maxPixels / (points.width * points.height)).squareRoot())
+    }
+    let width = min(Int(maxSide), Int((points.width * scale).rounded(.down)))
+    let height = min(Int(maxSide), Int((points.height * scale).rounded(.down)))
+    guard width > 0, height > 0,
           let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)

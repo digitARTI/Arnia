@@ -101,5 +101,9 @@ Senza en-US un testo inglese passa dal motore italiano (non provato quanto bene 
 protetto rispondono `unreadable`; un percorso con lettere accentate torna intatto (UTF-8 in entrambe le direzioni).
 L'annullamento dal cliente scarta la risposta tardiva e la richiesta seguente risponde normalmente.
 
-Non ancora provato: l'aiutante dentro l'app impacchettata (firma ad-hoc del binario dentro Resources sul Mac, percorso
-di `powershell.exe` su Windows) e un Windows senza la lingua italiana per l'OCR.
+Su Windows il cliente avvia `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` con il percorso intero
+(non dal PATH), con `-NonInteractive`. Sul Mac una pagina molto grande si legge a meno di 300 dpi (lato lungo fino a
+10000 pixel, 100 milioni di pixel in tutto) invece di rinunciare.
+
+Non ancora provato: l'aiutante dentro l'app impacchettata (firma ad-hoc del binario dentro Resources sul Mac) e un
+Windows senza la lingua italiana per l'OCR.

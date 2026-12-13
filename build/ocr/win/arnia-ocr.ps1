@@ -6,6 +6,8 @@
 # i messaggi per chi legge i log vanno su stderr.
 # Si avvia con: powershell.exe -NoProfile -ExecutionPolicy Bypass -File arnia-ocr.ps1
 $ErrorActionPreference = 'Stop'
+# Niente barre di avanzamento: su stdout va solo il protocollo.
+$ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version 2
 
 $utf8 = New-Object System.Text.UTF8Encoding $false

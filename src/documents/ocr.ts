@@ -10,8 +10,9 @@
 // gli aiutanti in Resources/ocr/mac e Resources/ocr/win), la cartella build/ del progetto in sviluppo, come per i
 // modelli in src/documents/index.ts.
 //
-// Una richiesta alla volta per aiutante: le altre aspettano in fila. Se l'aiutante muore si riavvia una volta e la
-// richiesta in corso si riprova; se muore di nuovo l'OCR resta `unavailable`. Ogni richiesta ha un tempo massimo,
+// Una richiesta alla volta per aiutante: le altre aspettano in fila. Se l'aiutante cade, il file che stava leggendo
+// è `failed` (non si riprova: un file che lo fa cadere lo rifarebbe) e la richiesta seguente avvia un aiutante nuovo.
+// Dopo due cadute di fila, senza nessuna risposta in mezzo, l'OCR resta `unavailable`. Ogni richiesta ha un tempo massimo,
 // 60 s per pagina (o per l'immagine) da quando parte: se scade l'aiutante si ferma, la richiesta è `failed` e la
 // seguente avvia un aiutante nuovo (questo non conta come caduta).
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
@@ -59,11 +60,22 @@ function abortError(): DOMException {
   return new DOMException('Lettura annullata', 'AbortError')
 }
 
-function command(platform: NodeJS.Platform, resources: string): { file: string; args: string[] } | null {
+/** Cadute di fila, senza risposte in mezzo, dopo le quali l'OCR resta spento. */
+const MAX_CRASHES = 2
+/** Una riga dell'aiutante più lunga di così (senza a capo) vuol dire che qualcosa non va. */
+const MAX_LINE = 8 * 1024 * 1024
+
+function command(
+  platform: NodeJS.Platform,
+  resources: string,
+  env: NodeJS.ProcessEnv,
+): { file: string; args: string[] } | null {
   if (platform === 'darwin') return { file: join(resources, 'ocr', 'mac', 'arnia-ocr'), args: [] }
   if (platform === 'win32') {
     const script = win32.join(resources, 'ocr', 'win', 'arnia-ocr.ps1')
-    return { file: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script] }
+    // Il percorso intero di PowerShell 5.1: non si cerca nel PATH, dove potrebbe esserci un altro powershell.exe.
+    const file = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    return { file, args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script] }
   }
   return null
 }
@@ -74,14 +86,16 @@ export function createOcr(opts: {
   spawn?: typeof import('node:child_process').spawn
   /** Tempo massimo per pagina richiesta (o per un'immagine); per le prove. */
   timeoutPerPageMs?: number
+  /** Le variabili d'ambiente per trovare Windows (SystemRoot); per le prove. */
+  env?: NodeJS.ProcessEnv
 }): Ocr {
   const spawn = opts.spawn ?? nodeSpawn
   const perPage = opts.timeoutPerPageMs ?? OCR_TIMEOUT_PER_PAGE_MS
-  const cmd = command(opts.platform, opts.resources)
+  const cmd = command(opts.platform, opts.resources, opts.env ?? process.env)
   const queue: Job[] = []
   let current: Job | null = null
   let child: ChildProcess | null = null
-  let restarts = 0
+  let crashes = 0
   let unavailable = cmd === null
   let closed = false
   let nextId = 1
@@ -138,6 +152,8 @@ export function createOcr(opts: {
     const job = current
     if (!job || message.id !== job.id) return
     stopTimer()
+    // L'aiutante ha risposto (anche con un errore suo): sta bene, le cadute si contano da capo.
+    crashes = 0
     current = null
     settle(job)
     if (!job.aborted) {
@@ -162,12 +178,18 @@ export function createOcr(opts: {
     let gone = false
     proc.stdout!.setEncoding('utf8')
     proc.stdout!.on('data', (chunk: string) => {
+      if (gone) return
       buffer += chunk
       let nl: number
       while ((nl = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, nl)
         buffer = buffer.slice(nl + 1)
         if (child === proc) onLine(line)
+      }
+      if (buffer.length > MAX_LINE) {
+        buffer = ''
+        died('riga oltre 8 MB')
+        proc.kill()
       }
     })
     proc.stderr?.setEncoding('utf8')
@@ -181,12 +203,11 @@ export function createOcr(opts: {
       stopTimer()
       if (closed) return
       console.error(`[arnia] ocr: l'aiutante si è fermato (${reason})`)
-      if (restarts >= 1) return giveUp()
-      restarts++
-      // La richiesta in corso si riprova sul nuovo aiutante; una annullata si lascia cadere.
+      crashes++
       const job = current
       current = null
-      if (job && !job.aborted) queue.unshift(job)
+      if (job) fail(job, new OcrError('failed', `l'aiutante si è fermato leggendo questo file (${reason})`))
+      if (crashes >= MAX_CRASHES) return giveUp()
       pump()
     }
     proc.on('error', (error) => died(String((error as Error).message ?? error)))
@@ -198,7 +219,16 @@ export function createOcr(opts: {
     if (current || closed || unavailable) return
     const job = queue.shift()
     if (!job) return
-    if (!child) child = start()
+    if (!child) {
+      try {
+        child = start()
+      } catch (error) {
+        // spawn ha lanciato subito (per esempio un percorso impossibile): non c'è OCR.
+        console.error('[arnia] ocr: l\'aiutante non parte', error)
+        queue.unshift(job)
+        return giveUp()
+      }
+    }
     job.id = nextId++
     current = job
     const request: Record<string, unknown> = { id: job.id, file: job.file }
