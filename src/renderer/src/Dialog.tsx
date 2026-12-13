@@ -1,6 +1,6 @@
 // Finestre di dialogo modali: il focus entra all'apertura, non esce con Tab,
 // Esc chiude e il focus torna dov'era.
-import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 const FOCUSABLE = 'button, input, textarea, select, [tabindex="0"]'
 
@@ -41,6 +41,8 @@ export function Dialog(props: {
   header?: ReactNode
   /** Una frase che lo screen reader sente dopo il titolo, come descrizione della finestra. */
   description?: string
+  /** Come description, ma la frase è già scritta nella finestra: l'identificativo del suo elemento. */
+  describedBy?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -97,7 +99,7 @@ export function Dialog(props: {
     <div className="backdrop">
       {/* Niente aria-modal: lo sfondo è già inert, e così gli annunci restano udibili anche a finestra aperta. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc chiude e Tab resta dentro la finestra, come vuole lo schema ARIA del dialogo. */}
-      <div role="dialog" aria-labelledby={titleId} aria-describedby={props.description ? descriptionId : undefined} ref={ref} onKeyDown={onKeyDown}>
+      <div role="dialog" aria-labelledby={titleId} aria-describedby={props.description ? descriptionId : props.describedBy} ref={ref} onKeyDown={onKeyDown}>
         {props.header}
         <h2 id={titleId}>{props.title}</h2>
         {props.description && (
@@ -133,6 +135,7 @@ export function ChoiceDialog(props: {
   const items = useRef<(HTMLDivElement | null)[]>([])
   const input = useRef<HTMLInputElement>(null)
   const hintId = useId()
+  const emptyId = useId()
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return props.choices
@@ -141,6 +144,15 @@ export function ChoiceDialog(props: {
     const starts = (c: Choice) => c.label.toLowerCase().startsWith(q)
     return [...matches.filter(starts), ...matches.filter((c) => !starts(c))]
   }, [props.choices, query])
+
+  // Il numero dei risultati si dice quando si smette di scrivere, non a ogni lettera: uno screen reader che
+  // legge ogni cambiamento della regione di stato direbbe altrimenti «33 risultati, 6 risultati, 2 risultati».
+  const counted = props.filterLabel && query.trim() ? props.countText(filtered.length) : ''
+  const [spokenCount, setSpokenCount] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setSpokenCount(counted), counted ? 450 : 0)
+    return () => clearTimeout(timer)
+  }, [counted])
 
   const move = (to: number) => {
     if (to < 0 && input.current) {
@@ -176,7 +188,13 @@ export function ChoiceDialog(props: {
   }
 
   return (
-    <Dialog title={props.title} onClose={props.onClose}>
+    // Senza scelte e senza ricerca il fuoco va su Annulla: la frase che spiega perché è la descrizione della finestra,
+    // così lo screen reader la dice entrando, e non solo «Annulla, pulsante».
+    <Dialog
+      title={props.title}
+      onClose={props.onClose}
+      describedBy={!props.filterLabel && props.choices.length === 0 ? emptyId : undefined}
+    >
       {props.hint && (
         <p className="hint" id={hintId}>
           {props.hint}
@@ -199,7 +217,7 @@ export function ChoiceDialog(props: {
         </label>
       )}
       {filtered.length === 0 ? (
-        <p>{props.emptyText}</p>
+        <p id={emptyId}>{props.emptyText}</p>
       ) : (
         <div role="listbox" aria-label={props.title} aria-describedby={props.hint ? hintId : undefined}>
           {filtered.map((choice, i) => (
@@ -223,7 +241,7 @@ export function ChoiceDialog(props: {
       )}
       {props.filterLabel && (
         <p className="visually-hidden" role="status">
-          {props.countText(filtered.length)}
+          {spokenCount}
         </p>
       )}
       <div className="dialog-actions">

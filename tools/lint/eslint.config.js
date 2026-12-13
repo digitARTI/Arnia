@@ -75,6 +75,14 @@ export default tseslint.config(
     ...testingLibrary.configs['flat/react'],
   },
   {
+    files: ['tests/**/*.{ts,tsx}'],
+    rules: {
+      // Le prove di accessibilità guardano proprio il DOM: aria-describedby, le regioni che parlano, i testi
+      // nascosti alla vista, dov'è il fuoco. Le query di Testing Library non arrivano lì, ed è voluto.
+      'testing-library/no-node-access': 'off',
+    },
+  },
+  {
     // I file .mjs (script e server di prova) non fanno parte del progetto TypeScript.
     files: ['**/*.{js,mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,

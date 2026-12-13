@@ -240,7 +240,7 @@ export function App(props: {
   const [activeKey, setActiveKey] = useState('0')
   /** La scheda delle Proprietà: una sola per tutti i moduli. */
   const [propertiesTab, setPropertiesTab] = useState<FieldTab>('main')
-  const [focusRequest, setFocusRequest] = useState<{ moduleId: string; fieldId?: string } | null>(null)
+  const [focusRequest, setFocusRequest] = useState<{ moduleId: string; fieldId?: string; say?: string } | null>(null)
   // I campi in più aperti o chiusi a mano, modulo per modulo, finché il programma resta aperto.
   const [moreOpen, setMoreOpen] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [dialog, setDialog] = useState<DialogKind | null>(null)
@@ -293,18 +293,19 @@ export function App(props: {
   useEffect(() => {
     if (!focusRequest) return
     const key = flat.find((f) => f.node.moduleId === focusRequest.moduleId && !f.node.reference)?.key
-    if (key === undefined) {
-      setFocusRequest(null)
-      return
-    }
-    if (key !== activeKey) {
+    if (key !== undefined && key !== activeKey) {
       setActiveKey(key)
       return
     }
-    const selector = focusRequest.fieldId ? `[data-field="${focusRequest.fieldId}"]` : `[data-key="${key}"]`
-    document.querySelector<HTMLElement>(selector)?.focus()
+    if (key !== undefined) {
+      const selector = focusRequest.fieldId ? `[data-field="${focusRequest.fieldId}"]` : `[data-key="${key}"]`
+      document.querySelector<HTMLElement>(selector)?.focus()
+    }
+    // L'annuncio arriva dopo che il fuoco è al suo posto: uno screen reader che sente il fuoco spostarsi
+    // interrompe quello che stava dicendo, e l'annuncio fatto prima andrebbe perso.
+    if (focusRequest.say) announce(focusRequest.say)
     setFocusRequest(null)
-  }, [focusRequest, activeKey, flat])
+  }, [focusRequest, activeKey, flat, announce])
 
   // All'avvio il focus va sul primo modulo della Struttura: si può lavorare subito con la tastiera.
   useEffect(() => {
@@ -346,33 +347,30 @@ export function App(props: {
       ? connectionOptions(added.project, builtinModules, added.id).find((o) => o.from.module === selected.id)
       : undefined
     commit(link ? connect(added.project, link) : added.project, t('action.add', { name }))
-    announce(
-      link && selected
-        ? t('announce.addedConnected', { name, other: selected.name })
-        : t('announce.added', { name }),
-    )
-    setFocusRequest({ moduleId: added.id })
+    setFocusRequest({
+      moduleId: added.id,
+      say: link && selected ? t('announce.addedConnected', { name, other: selected.name }) : t('announce.added', { name }),
+    })
   }
 
   const doConnect = (option: ConnectionOption) => {
     const names = { from: nameOf(option.from.module), to: nameOf(option.to.module) }
     commit(connect(project, option), t('action.connect', names))
-    announce(t('announce.connected', names))
-    if (selected) setFocusRequest({ moduleId: selected.id })
+    if (selected) setFocusRequest({ moduleId: selected.id, say: t('announce.connected', names) })
+    else announce(t('announce.connected', names))
   }
 
   const doDisconnect = (option: ConnectionOption) => {
     const names = { from: nameOf(option.from.module), to: nameOf(option.to.module) }
     commit(disconnect(project, option), t('action.disconnect', names))
-    announce(t('announce.disconnected', names))
-    if (selected) setFocusRequest({ moduleId: selected.id })
+    if (selected) setFocusRequest({ moduleId: selected.id, say: t('announce.disconnected', names) })
+    else announce(t('announce.disconnected', names))
   }
 
   const doRename = (name: string) => {
     if (!selected) return
     commit(renameModule(project, selected.id, name), t('action.rename', { name: selected.name }))
-    announce(t('announce.renamed', { name }))
-    setFocusRequest({ moduleId: selected.id })
+    setFocusRequest({ moduleId: selected.id, say: t('announce.renamed', { name }) })
   }
 
   const doDelete = () => {
@@ -383,9 +381,12 @@ export function App(props: {
       flat.slice(0, position).reverse().find((f) => others.includes(f)) ??
       flat.slice(position + 1).find((f) => others.includes(f))
     commit(removeModule(project, selected.id), t('action.delete', { name: selected.name }))
-    announce(t('announce.deleted', { name: selected.name }))
-    if (neighbour) setFocusRequest({ moduleId: neighbour.node.moduleId })
-    else zoneRefs.current.library?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+    const said = t('announce.deleted', { name: selected.name })
+    if (neighbour) setFocusRequest({ moduleId: neighbour.node.moduleId, say: said })
+    else {
+      zoneRefs.current.library?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+      announce(said)
+    }
   }
 
   const doDuplicate = () => {
@@ -395,8 +396,7 @@ export function App(props: {
     const result = duplicateModule(project, selected.id, copy)
     if (!result) return
     commit(result.project, t('action.duplicate', { name: selected.name }))
-    announce(t('announce.duplicated', { name: selected.name, copy }))
-    setFocusRequest({ moduleId: result.id })
+    setFocusRequest({ moduleId: result.id, say: t('announce.duplicated', { name: selected.name, copy }) })
   }
 
   // Sposta il modulo prima o dopo il vicino dello stesso livello della struttura.
@@ -407,40 +407,36 @@ export function App(props: {
     if (!other) return announce(t(step < 0 ? 'announce.first' : 'announce.last', { name: selected.name }), false)
     const parent = flat.find((f) => f.key === active.parentKey)?.node.moduleId ?? null
     commit(swapSiblings(project, parent, selected.id, other.node.moduleId), t('action.move', { name: selected.name }))
-    announce(
-      t(step < 0 ? 'announce.movedBefore' : 'announce.movedAfter', {
-        name: selected.name,
-        other: nameOf(other.node.moduleId),
-      }),
-    )
-    setFocusRequest({ moduleId: selected.id })
+    setFocusRequest({
+      moduleId: selected.id,
+      say: t(step < 0 ? 'announce.movedBefore' : 'announce.movedAfter', { name: selected.name, other: nameOf(other.node.moduleId) }),
+    })
   }
 
   // Dopo Annulla o Ripeti il modulo con il focus può non esistere più:
   // il focus resta nella struttura, sullo stesso modulo o sul primo.
-  const keepStructureFocus = (next: Project) => {
-    if (!zoneRefs.current.structure?.contains(document.activeElement)) return
+  const keepStructureFocus = (next: Project, say: string) => {
+    if (!zoneRefs.current.structure?.contains(document.activeElement)) return announce(say)
     // Se il modulo con il focus sparisce, il focus va su un modulo a cui era collegato.
     const near = selected ? [...receivesFrom(project, selected.id), ...sendsTo(project, selected.id)] : []
     const target =
       next.modules.find((m) => m.id === selected?.id) ?? next.modules.find((m) => near.includes(m.id)) ?? next.modules[0]
-    if (target) setFocusRequest({ moduleId: target.id })
+    if (target) setFocusRequest({ moduleId: target.id, say })
+    else announce(say)
   }
 
   const doUndo = () => {
     const result = undo(history)
     if (!result) return announce(t('announce.nothingToUndo'), false)
     setHistory(result.history)
-    announce(t('announce.undone', { action: result.label }))
-    keepStructureFocus(result.history.present)
+    keepStructureFocus(result.history.present, t('announce.undone', { action: result.label }))
   }
 
   const doRedo = () => {
     const result = redo(history)
     if (!result) return announce(t('announce.nothingToRedo'), false)
     setHistory(result.history)
-    announce(t('announce.redone', { action: result.label }))
-    keepStructureFocus(result.history.present)
+    keepStructureFocus(result.history.present, t('announce.redone', { action: result.label }))
   }
 
   useEffect(() => {
@@ -1059,10 +1055,8 @@ export function App(props: {
       zone.querySelector<HTMLElement>('[tabindex="0"]') ??
       zone.querySelector<HTMLElement>('button, input, textarea, select') ??
       zone
+    // Il nome della zona lo dice lo screen reader entrando nella regione; non è una notizia, e non va nella cronologia.
     target.focus()
-    // Il nome della zona lo dice già lo screen reader entrando nella regione: qui resta
-    // solo nella cronologia degli annunci, per non sentirlo due volte.
-    setLog((entries) => [...entries, t('announce.zone', { name: t(`zone.${zones[next]}`) })])
   }
 
   const needsSelection = (kind: DialogKind) => () => {

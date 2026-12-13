@@ -118,6 +118,7 @@ export function Panel(props: {
   }, [])
   const errorsSaid = useRef(new Set<string>())
   const headingId = useId()
+  const keysListId = useId()
 
   const ctx: PanelContext | null = useMemo(
     () => (automations ? { t, lang, now, timeZone, announce, automations } : null),
@@ -378,8 +379,9 @@ export function Panel(props: {
     const close = () => setDialog(null)
     if (dialog.kind === 'keys') {
       return (
-        <Dialog title={t('auto.panel.keysTitle')} onClose={close}>
-          <ul className="keys-list">
+        // Il fuoco va su «Ho capito»: l'elenco è la descrizione della finestra, così lo screen reader lo dice entrando.
+        <Dialog title={t('auto.panel.keysTitle')} onClose={close} describedBy={keysListId}>
+          <ul className="keys-list" id={keysListId}>
             <li>{t('auto.panel.hint')}</li>
             <li>{keysText}</li>
           </ul>

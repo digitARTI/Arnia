@@ -107,6 +107,9 @@ describe('pannello Automazioni', () => {
     expect(within(dialog).getByText(/^Ferma tutto/)).toBeTruthy()
     const ok = within(dialog).getByRole('button', { name: 'Ho capito' })
     expect(ok.className).toContain('is-primary')
+    // Il fuoco va su «Ho capito»: le scorciatoie sono la descrizione della finestra, così lo screen reader le dice entrando.
+    const described = (dialog.getAttribute('aria-describedby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+    expect(described).toMatch(/^Frecce per cambiare sezione\. F6 passa tra sezioni, comandi e contenuto\..*Ferma tutto/)
     await user.click(ok)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
