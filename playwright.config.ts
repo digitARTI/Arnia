@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test'
 // Prove end-to-end: avviano l'app compilata (npm run build) con Playwright _electron.
 export default defineConfig({
   testDir: 'e2e',
+  // Le cartelle temporanee delle prove si cancellano alla fine del giro, anche se una prova fallisce.
+  globalSetup: './e2e/support/pulizia.ts',
   // Una sola app per volta: ogni prova apre una finestra vera e la tastiera è condivisa.
   workers: 1,
   fullyParallel: false,

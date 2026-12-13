@@ -2,9 +2,10 @@
 // processo principale (gate.begin, tool.run, secret.get) e un finto modello con un copione. Un "arresto"
 // si simula abbandonando il motore a metà (nessuna scrittura in più) e aprendone un altro sullo stesso archivio.
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cartellaTemporanea } from './cartelle'
 import { Engine, type EngineDeps } from '../../src/engine/engine'
 import type { Clock } from '../../src/engine/triggers/types'
 import type { ModelCall } from '../../src/shared/engine'
@@ -155,11 +156,11 @@ export class Rig {
 
 /** Una cartella di lavoro vera: il finto principale ci scrive davvero, così la verifica dopo un arresto la legge. */
 export function workFolder(): string {
-  return mkdtempSync(join(tmpdir(), 'arnia-r-lavoro-'))
+  return cartellaTemporanea('arnia-r-lavoro-')
 }
 
 export function archiveFile(): string {
-  return join(mkdtempSync(join(tmpdir(), 'arnia-r-archivio-')), 'archivio.db')
+  return join(cartellaTemporanea('arnia-r-archivio-'), 'archivio.db')
 }
 
 /** Il finto principale che scrive davvero i file e conta gli effetti, per percorso. */
