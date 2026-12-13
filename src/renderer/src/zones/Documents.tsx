@@ -125,7 +125,6 @@ export function Documents(props: {
   const readingRef = useRef(false)
   const latest = useRef<DocumentsIndexStatus | null>(null)
   const listId = useId()
-  const summaryId = useId()
   const confirmTextId = useId()
 
   // I gestori dell'editor cambiano a ogni disegno: si leggono gli ultimi.
@@ -239,6 +238,25 @@ export function Documents(props: {
       alive = false
     }
   }, [skippedOpen, reading, api, projectFile, say, t])
+
+  /**
+   * Il fuoco entra nella sezione da un altro punto dell'editor (F6, Tab): si dice il riepilogo. Con aria-describedby
+   * sul gruppo dei comandi NVDA lo diceva solo la prima volta e Grillo mai. Non quando il fuoco torna dalla finestra
+   * di sistema (nessun elemento di partenza) o da una conferma: lì si sente già l'esito del comando.
+   */
+  const hasStatus = status !== null
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root || !hasStatus) return
+    const entered = (e: FocusEvent) => {
+      const from = e.relatedTarget
+      const s = latest.current
+      if (!s || !(from instanceof Element) || root.contains(from) || from.closest('[role=dialog]')) return
+      say(summaryText(t, s))
+    }
+    root.addEventListener('focusin', entered)
+    return () => root.removeEventListener('focusin', entered)
+  }, [hasStatus, say, t])
 
   // Il fuoco va dove il comando ha deciso, dopo che l'elenco si è ridisegnato. Un tentativo solo.
   useEffect(() => {
@@ -398,7 +416,7 @@ export function Documents(props: {
   return (
     <div className="documents" ref={rootRef}>
       {status && (
-        <p className="documents-summary" id={summaryId}>
+        <p className="documents-summary">
           {summaryText(t, status)}
         </p>
       )}
@@ -408,8 +426,8 @@ export function Documents(props: {
         </p>
       ))}
       {status && folders.length === 0 && uploads.length === 0 && <p className="documents-note">{t('documents.empty')}</p>}
-      {/* F6 porta il fuoco sul primo comando: entrando nel gruppo lo screen reader dice anche il riepilogo. */}
-      <div className="documents-actions" role="group" aria-label={t('documents.actions')} aria-describedby={status ? summaryId : undefined}>
+      {/* F6 porta il fuoco sul primo comando; il riepilogo lo dice l'annuncio di entrata (entered). */}
+      <div className="documents-actions" role="group" aria-label={t('documents.actions')}>
         <button type="button" aria-disabled={busy('add-folder')} data-focus="add-folder" onClick={() => guard('add-folder', addFolder)}>
           {t('documents.addFolder')}
         </button>

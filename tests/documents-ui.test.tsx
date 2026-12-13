@@ -356,6 +356,23 @@ describe('la sezione Documenti', () => {
     await waitFor(() => expect(other.getAttribute('aria-disabled')).not.toBe('true'))
   })
 
+  it('il riepilogo non si ripete quando il fuoco torna da una finestra di sistema o da una conferma', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    await show(docs)
+    const said = spoken()
+    const button = screen.getByRole('button', { name: 'Carica file' })
+    // La finestra di Arnia torna in primo piano: il fuoco arriva senza un elemento di partenza.
+    act(() => button.focus())
+    await settle()
+    expect(said).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Rileggi tutto' }))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Rileggi tutto' })))
+    await settle()
+    expect(said).toEqual([])
+  })
+
   it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {
     // Trovato con NVDA e Grillo: dopo ogni Invio si sentiva «non disponibile», prima dell'annuncio del comando.
     const user = userEvent.setup()
@@ -636,12 +653,26 @@ describe('la sezione Documenti nell’editor', () => {
     expect(document.querySelector('main')?.hasAttribute('inert')).toBe(false)
   })
 
-  it('i comandi dicono il riepilogo quando il fuoco ci entra', async () => {
+  it('entrando nella sezione con F6 si sente il riepilogo', async () => {
+    // Con aria-describedby sul gruppo NVDA lo diceva solo la prima volta, Grillo mai: ora è un annuncio.
+    const user = userEvent.setup()
     editor()
     const zone = await screen.findByRole('region', { name: 'Documenti' })
     await within(zone).findByText('0 documenti pronti')
-    const group = within(zone).getByRole('group', { name: 'Comandi dei Documenti' })
-    expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent).toBe('0 documenti pronti')
+    await waitFor(() => expect(zoneOf(document.activeElement)).toBe('Struttura'))
+    const said = spoken()
+    await user.keyboard('{F6}')
+    await settle()
+    expect(said).toEqual(['0 documenti pronti'])
+    // Dentro la sezione, da un comando all'altro, non si ripete.
+    await user.tab()
+    await settle()
+    expect(said).toEqual(['0 documenti pronti'])
+    // Fuori e di nuovo dentro: si sente di nuovo.
+    await user.keyboard('{Shift>}{F6}{/Shift}')
+    await user.keyboard('{F6}')
+    await settle()
+    expect(said).toEqual(['0 documenti pronti', '0 documenti pronti'])
   })
 
   it('se nel frattempo il file è di un altro progetto, le sue cartelle non entrano in questo', async () => {
