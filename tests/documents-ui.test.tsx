@@ -345,14 +345,38 @@ describe('la sezione Documenti', () => {
     await show(docs)
     const button = screen.getByRole('button', { name: 'Collega cartella' })
     await user.click(button)
-    expect(button.getAttribute('aria-disabled')).toBe('true')
-    expect(button.hasAttribute('disabled')).toBe(false)
+    const other = screen.getByRole('button', { name: 'Carica file' })
+    expect(other.getAttribute('aria-disabled')).toBe('true')
+    expect(other.hasAttribute('disabled')).toBe(false)
     await user.click(button)
-    await user.click(screen.getByRole('button', { name: 'Carica file' }))
+    await user.click(other)
     expect(asked).toBe(1)
     expect(docs.calls).not.toContain('upload')
     await act(async () => finish({ ok: true, added: null }))
-    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'))
+    await waitFor(() => expect(other.getAttribute('aria-disabled')).not.toBe('true'))
+  })
+
+  it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {
+    // Trovato con NVDA e Grillo: dopo ogni Invio si sentiva «non disponibile», prima dell'annuncio del comando.
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    let finish: (value: { ok: true; added: string | null }) => void = () => {}
+    let asked = 0
+    docs.api.addFolder = () => {
+      asked++
+      return new Promise((resolve) => (finish = resolve))
+    }
+    await show(docs)
+    const button = screen.getByRole('button', { name: 'Collega cartella' })
+    await user.click(button)
+    expect(button.hasAttribute('aria-disabled')).toBe(false)
+    // Gli altri sì: chi ci arriva con Tab sa che adesso non fanno nulla.
+    expect(screen.getByRole('button', { name: 'Carica file' }).getAttribute('aria-disabled')).toBe('true')
+    // E premuto di nuovo non riparte.
+    await user.click(button)
+    expect(asked).toBe(1)
+    await act(async () => finish({ ok: true, added: null }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Carica file' }).hasAttribute('aria-disabled')).toBe(false))
   })
 
   it('una cartella non scelta (finestra annullata) non fa rileggere il progetto', async () => {

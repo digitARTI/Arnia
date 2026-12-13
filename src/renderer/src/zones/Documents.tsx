@@ -106,8 +106,12 @@ export function Documents(props: {
   const [skipped, setSkipped] = useState<SkippedDocument[] | null>(null)
   /** L'errore dell'ultimo comando: si annuncia e resta scritto finché un comando seguente riesce. */
   const [actionError, setActionError] = useState<string | null>(null)
-  /** Una richiesta in corso: i comandi non ripartono (aria-disabled, così il fuoco non si perde). */
-  const [pending, setPending] = useState(false)
+  /**
+   * Il comando con una richiesta in corso: i comandi non ripartono. Gli altri si segnano aria-disabled (non disabled,
+   * così il fuoco non si perde); quello premuto no, perché ha il fuoco e lo screen reader direbbe «non disponibile»
+   * subito dopo Invio (sentito con NVDA e Grillo). Premuto di nuovo non fa nulla lo stesso.
+   */
+  const [pending, setPending] = useState<string | null>(null)
   const pendingRef = useRef(false)
   /** Dove portare il fuoco dopo che il comando ha tolto il controllo su cui stava (data-focus). */
   const [focusKey, setFocusKey] = useState<string | null>(null)
@@ -275,16 +279,16 @@ export function Documents(props: {
   }
 
   /** Un comando alla volta: mentre uno aspetta il principale, gli altri si ignorano. */
-  const guard = (action: () => Promise<void> | void) => {
+  const guard = (key: string, action: () => Promise<void> | void) => {
     if (pendingRef.current) return
     pendingRef.current = true
-    setPending(true)
+    setPending(key)
     void (async () => {
       try {
         await action()
       } finally {
         pendingRef.current = false
-        setPending(false)
+        setPending(null)
       }
     })()
   }
@@ -388,8 +392,8 @@ export function Documents(props: {
     status?.ocrUnavailable ? t('documents.ocrUnavailable') : null,
     status?.truncated ? t('documents.truncated') : null,
   ].filter((n, i, all): n is string => !!n && all.indexOf(n) === i)
-  /** I comandi mentre una richiesta è in corso: si possono ancora raggiungere, ma non fanno nulla. */
-  const busy = pending || undefined
+  /** I comandi mentre una richiesta è in corso: si possono ancora raggiungere, ma non fanno nulla (tranne quello premuto). */
+  const busy = (key: string) => (pending !== null && pending !== key) || undefined
 
   return (
     <div className="documents" ref={rootRef}>
@@ -406,18 +410,18 @@ export function Documents(props: {
       {status && folders.length === 0 && uploads.length === 0 && <p className="documents-note">{t('documents.empty')}</p>}
       {/* F6 porta il fuoco sul primo comando: entrando nel gruppo lo screen reader dice anche il riepilogo. */}
       <div className="documents-actions" role="group" aria-label={t('documents.actions')} aria-describedby={status ? summaryId : undefined}>
-        <button type="button" aria-disabled={busy} data-focus="add-folder" onClick={() => guard(addFolder)}>
+        <button type="button" aria-disabled={busy('add-folder')} data-focus="add-folder" onClick={() => guard('add-folder', addFolder)}>
           {t('documents.addFolder')}
         </button>
-        <button type="button" aria-disabled={busy} onClick={() => guard(upload)}>
+        <button type="button" aria-disabled={busy('upload')} onClick={() => guard('upload', upload)}>
           {t('documents.upload')}
         </button>
         {status && (
-          <button type="button" aria-disabled={busy} onClick={() => guard(togglePause)}>
+          <button type="button" aria-disabled={busy('pause')} onClick={() => guard('pause', togglePause)}>
             {t(status.paused ? 'documents.resume' : 'documents.pause')}
           </button>
         )}
-        <button type="button" aria-disabled={busy} onClick={() => guard(() => openConfirm({ kind: 'rebuild' }))}>
+        <button type="button" aria-disabled={busy('rebuild')} onClick={() => guard('rebuild', () => openConfirm({ kind: 'rebuild' }))}>
           {t('documents.rebuild')}
         </button>
       </div>
@@ -453,8 +457,8 @@ export function Documents(props: {
                   <button
                     type="button"
                     aria-label={t('documents.authorize.label', { path: f.path })}
-                    aria-disabled={busy}
-                    onClick={() => guard(() => authorize(f.path))}
+                    aria-disabled={busy(`authorize:${f.path}`)}
+                    onClick={() => guard(`authorize:${f.path}`, () => authorize(f.path))}
                   >
                     {t('documents.authorize')}
                   </button>
@@ -462,9 +466,9 @@ export function Documents(props: {
                 <button
                   type="button"
                   aria-label={t('documents.removeFolder.label', { path: f.path })}
-                  aria-disabled={busy}
+                  aria-disabled={busy(`folder:${f.path}`)}
                   data-focus={`folder:${f.path}`}
-                  onClick={() => guard(() => removeFolder(f.path))}
+                  onClick={() => guard(`folder:${f.path}`, () => removeFolder(f.path))}
                 >
                   {t('documents.remove')}
                 </button>
@@ -486,9 +490,9 @@ export function Documents(props: {
                 <button
                   type="button"
                   aria-label={t('documents.removeUpload.label', { name })}
-                  aria-disabled={busy}
+                  aria-disabled={busy(`upload:${name}`)}
                   data-focus={`upload:${name}`}
-                  onClick={() => guard(() => openConfirm({ kind: 'upload', name }))}
+                  onClick={() => guard(`upload:${name}`, () => openConfirm({ kind: 'upload', name }))}
                 >
                   {t('documents.remove')}
                 </button>
@@ -517,7 +521,7 @@ export function Documents(props: {
               <button type="button" data-autofocus onClick={closeConfirm}>
                 {t('documents.cancel')}
               </button>
-              <button type="button" className="primary" onClick={() => guard(confirmed)}>
+              <button type="button" className="primary" onClick={() => guard('confirm', confirmed)}>
                 {confirm.kind === 'rebuild' ? t('documents.rebuild') : t('documents.remove')}
               </button>
             </div>
