@@ -705,6 +705,12 @@ describe('la sezione Documenti nell’editor', () => {
     button.addEventListener('focus', seen)
     await user.keyboard('{Escape}')
     await waitFor(() => expect(document.activeElement).toBe(button))
+    expect(inertOnReturn).toBe(false)
+    // Lo stesso confermando.
+    inertOnReturn = null
+    await user.click(button)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rileggi tutto' }))
+    await waitFor(() => expect(document.activeElement).toBe(button))
     button.removeEventListener('focus', seen)
     expect(inertOnReturn).toBe(false)
   })
