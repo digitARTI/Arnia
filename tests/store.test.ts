@@ -1,13 +1,13 @@
 // @vitest-environment node
 // L'archivio del motore (docs/tappa-3.md, sezione 3): schema, migrazioni, controllo, esecuzioni ed eventi.
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS, SCHEMA_VERSION } from '../src/engine/migrations'
 import { openStore, type Store } from '../src/engine/store'
+import { cartellaTemporanea } from './fixtures/cartelle'
 
-const folder = () => mkdtempSync(join(tmpdir(), 'arnia-archivio-'))
+const folder = () => cartellaTemporanea('arnia-archivio-')
 const project = (id = 'p1', name = 'Riepilogo') => ({ format: 'arnia.project', id, name, modules: [] })
 
 const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen', 'trigger_entries', 'system_events', 'conversation_memory']

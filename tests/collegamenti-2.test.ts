@@ -2,11 +2,11 @@
 // Il terzo giro dei collegamenti della tappa 3 nel motore (docs/tappa-3-collegamenti-2.md): webhook (W), cartella (C)
 // ed email (E) dentro il distributore di R, più i messaggi nuovi del pannello (U): scelte, "Esegui di nuovo",
 // "Chiedi prima" mostrato, dettaglio con la copia del progetto, filtro delle esecuzioni a mano.
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MailError, type MailSession, type MailSource } from '../src/engine/mail/source'
 import type { MailFolder, MailLogin } from '../src/shared/mail'
+import { cartellaTemporanea } from './fixtures/cartelle'
 import { agentProject, archiveFile, FakeClock, Rig, saveAutomation, settle, sha, WEBHOOK_KEY, webhookPath, workFolder, writer, writeThenAnswer, type Message } from './fixtures/motore-r'
 
 type HistoryRow = { id: string; status: string; detail: string | null; trigger_json: string; automation_id: string | null }
@@ -161,7 +161,7 @@ describe('cartella nel motore (C → R)', () => {
   it('"Salta": i file arrivati con Arnia spenta diventano una riga "saltata" della cronologia, con il testo pronto', async () => {
     const archive = archiveFile()
     const clock = new FakeClock()
-    const watched = mkdtempSync(join(tmpdir(), 'arnia-cartella-'))
+    const watched = cartellaTemporanea('arnia-cartella-')
     const first = await rig({ archive, clock })
     await first.r.hello()
     const id = await saveAutomation(first.r, agentProject(first.folder), {
@@ -356,7 +356,7 @@ describe('cartella: il rischio di ciclo con l’elenco delle automazioni (rifini
   it('automations.list dice le cartelle in cui il progetto scrive dentro quella osservata; vuoto se non ci sono, assente per gli altri inneschi', async () => {
     const { r, folder } = await rig()
     await r.hello()
-    const watched = mkdtempSync(join(tmpdir(), 'arnia-osservata-'))
+    const watched = cartellaTemporanea('arnia-osservata-')
     const trigger = (dir: string) => ({ kind: 'file', config: { folder: dir, recursive: false, when: 'new', types: 'all', extensions: [], existing: 'ignore' } })
     const risky = await saveAutomation(r, agentProject(folder), { name: 'Ciclo', trigger: trigger(folder) })
     const safe = await saveAutomation(r, agentProject(folder), { name: 'Sicura', trigger: trigger(watched) })
@@ -373,7 +373,7 @@ describe('cartella: il testo di un file lungo si taglia prima del modello (rifin
   it('oltre 30.000 caratteri l’Ingresso riceve il testo tagliato, ancora nell’involucro, e il Registro lo dice', async () => {
     const { r, folder } = await rig()
     await r.hello()
-    const watched = mkdtempSync(join(tmpdir(), 'arnia-osservata-'))
+    const watched = cartellaTemporanea('arnia-osservata-')
     const id = await saveAutomation(r, agentProject(folder), {
       name: 'Lettura',
       trigger: { kind: 'file', config: { folder: watched, recursive: false, when: 'new', types: 'all', extensions: [], existing: 'ignore' } },

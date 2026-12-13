@@ -2,12 +2,12 @@
 // Il processo del motore, vero, avviato con child_process.fork in Node (docs/tappa-3.md, 9.2):
 // un finto processo principale risponde a secret.get, tool.run e mcp.tools; il modello è il finto di e2e.
 import { fork, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { build } from 'vite'
 import { avviaFintoModello, FILE_SCRITTO, RISPOSTA, type FintoModello } from '../e2e/support/finto-modello'
 import { PROTOCOL_VERSION } from '../src/shared/protocol'
+import { cartellaTemporanea } from './fixtures/cartelle'
 import { agentProject } from './fixtures/motore-r'
 
 const v = PROTOCOL_VERSION
@@ -17,7 +17,7 @@ let bundle = ''
 let model: FintoModello
 
 beforeAll(async () => {
-  const outDir = mkdtempSync(join(tmpdir(), 'arnia-motore-build-'))
+  const outDir = cartellaTemporanea('arnia-motore-build-')
   await build({
     configFile: false,
     logLevel: 'silent',
@@ -111,7 +111,7 @@ const start = (main: FakeMain, runId: string, mode = { step: false, resume: fals
 
 describe('il processo del motore', () => {
   it('si avvia, apre l’archivio ed esegue un progetto chiedendo alla persona', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
+    const userData = cartellaTemporanea('arnia-motore-')
     const main = new FakeMain(userData)
     try {
       expect(await main.hello(userData)).toEqual({ schema: 2, recovering: false })
@@ -142,7 +142,7 @@ describe('il processo del motore', () => {
   }, 30_000)
 
   it('dopo un arresto l’esecuzione a mano è interrotta, e la ripresa non rifà i moduli riusciti', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
+    const userData = cartellaTemporanea('arnia-motore-')
     let main = new FakeMain(userData)
     try {
       await main.hello(userData)
@@ -168,7 +168,7 @@ describe('il processo del motore', () => {
   }, 30_000)
 
   it('la ripresa vale anche dopo aver chiuso Arnia: i moduli riusciti non si rifanno', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
+    const userData = cartellaTemporanea('arnia-motore-')
     let main = new FakeMain(userData)
     try {
       await main.hello(userData)
@@ -196,7 +196,7 @@ describe('il processo del motore', () => {
   }, 30_000)
 
   it('Ferma chiude la domanda aperta e l’esecuzione finisce fermata', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
+    const userData = cartellaTemporanea('arnia-motore-')
     const main = new FakeMain(userData)
     try {
       await main.hello(userData)
@@ -235,8 +235,8 @@ describe('il processo del motore, ripresa delle automazioni', () => {
   }
 
   it('SIGKILL subito dopo l’intento di una scrittura: alla ripresa si chiede, e la scrittura avviene una volta', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
-    const folder = mkdtempSync(join(tmpdir(), 'arnia-lavoro-'))
+    const userData = cartellaTemporanea('arnia-motore-')
+    const folder = cartellaTemporanea('arnia-lavoro-')
     const written: string[] = []
     let main = new FakeMain(userData)
     try {
@@ -264,8 +264,8 @@ describe('il processo del motore, ripresa delle automazioni', () => {
   }, 30_000)
 
   it('SIGKILL con una domanda aperta dopo la risposta del modello: alla ripresa nessuna richiesta nuova al modello', async () => {
-    const userData = mkdtempSync(join(tmpdir(), 'arnia-motore-'))
-    const folder = mkdtempSync(join(tmpdir(), 'arnia-lavoro-'))
+    const userData = cartellaTemporanea('arnia-motore-')
+    const folder = cartellaTemporanea('arnia-lavoro-')
     const written: string[] = []
     let main = new FakeMain(userData)
     try {

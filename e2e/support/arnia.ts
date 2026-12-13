@@ -9,6 +9,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { accelerator, COMMANDS, keysOf, menuOwnsKeys, type CommandId } from '../../src/shared/commands'
+import { VARIABILE as CARTELLE_DEL_GIRO } from './pulizia'
 
 export const ROOT = resolve(__dirname, '../..')
 
@@ -56,8 +57,12 @@ export async function scorciatoia(arnia: Pick<Arnia, 'app' | 'page'>, tasti: str
 
 export type Arnia = { app: ElectronApplication; page: Page; dati: string }
 
+/**
+ * Una cartella nuova dentro la cartella del giro (support/pulizia.ts), che si cancella alla fine del giro
+ * anche quando le prove falliscono. Fuori da Playwright (senza la variabile) sta in os.tmpdir().
+ */
 export function cartellaTemporanea(prefix = 'arnia-e2e-'): string {
-  return mkdtempSync(join(tmpdir(), prefix))
+  return mkdtempSync(join(process.env[CARTELLE_DEL_GIRO] ?? tmpdir(), prefix))
 }
 
 /**

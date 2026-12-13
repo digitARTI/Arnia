@@ -3,12 +3,12 @@
 // dell'orario e la cronologia, tra i file depositati e le esecuzioni, la memoria, il verdetto, e la lettura in sola
 // lettura di un archivio di esempio creato con lo schema vero del motore.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS } from '../src/engine/migrations'
+import { cartellaTemporanea } from './fixtures/cartelle'
 import { leggiArchivio } from '../tools/prova-settimana/archivio'
 import { deposita, leggiDepositi, scegliTipo, testiDepositati } from '../tools/prova-settimana/deposito'
 import { avviaFintoModello, risposta } from '../tools/prova-settimana/finto-modello'
@@ -411,7 +411,7 @@ describe('le righe di sistema del motore (voce 15)', () => {
 
 describe('un archivio di esempio, con lo schema vero del motore', () => {
   function archivio(): { file: string; db: DatabaseSync } {
-    const file = join(mkdtempSync(join(tmpdir(), 'arnia-prova-settimana-')), 'archivio.db')
+    const file = join(cartellaTemporanea('arnia-prova-settimana-'), 'archivio.db')
     const db = new DatabaseSync(file)
     db.exec('PRAGMA journal_mode = WAL')
     for (const m of MIGRATIONS) m(db)
@@ -469,7 +469,7 @@ describe('un archivio di esempio, con lo schema vero del motore', () => {
   })
 
   it('un archivio della versione 1 non ha le righe di sistema: nessuna', async () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'arnia-prova-settimana-')), 'archivio.db')
+    const file = join(cartellaTemporanea('arnia-prova-settimana-'), 'archivio.db')
     const db = new DatabaseSync(file)
     MIGRATIONS[0](db)
     db.close()
@@ -485,8 +485,8 @@ describe('i depositi nella cartella', () => {
   })
 
   it('scrive i file, rinomina gli scaricati, cambia e copia, e annota tutto', async () => {
-    const cartellaVera = mkdtempSync(join(tmpdir(), 'arnia-depositi-'))
-    const registro = join(cartellaVera, '..', `${Date.now()}-depositi.jsonl`)
+    const cartellaVera = cartellaTemporanea('arnia-depositi-')
+    const registro = join(cartellaTemporanea('arnia-depositi-registro-'), 'depositi.jsonl')
     const d = { cartella: cartellaVera, registro, numero: () => leggiDepositi(registro).length + 1, testi: () => testiDepositati(leggiDepositi(registro), cartellaVera) }
     await deposita(d, 'piccolo')
     await deposita(d, 'scaricato')
@@ -522,7 +522,7 @@ describe('il modello finto', () => {
 
   it('risponde come un servizio compatibile OpenAI, anche in streaming, e si spegne con il file', async () => {
     expect(risposta([{ role: 'system', content: 'x' }, { role: 'user', content: '  Ciao\n mondo ' }])).toBe('Ricevuto: Ciao mondo')
-    const spento = join(mkdtempSync(join(tmpdir(), 'arnia-finto-')), 'modello-spento')
+    const spento = join(cartellaTemporanea('arnia-finto-'), 'modello-spento')
     const porta = await portaLibera()
     const finto = await avviaFintoModello(spento, porta)
     expect(finto).not.toBeNull()
