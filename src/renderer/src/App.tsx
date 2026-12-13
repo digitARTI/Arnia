@@ -1284,6 +1284,11 @@ export function App(props: {
         announce,
         automations: automationServices ? { services: automationServices } : undefined,
         projects: typeof services?.projects?.dir === 'function' ? services.projects : undefined,
+        // Come il comando del menu: le Impostazioni si chiudono e si aprono i servizi.
+        onServices: () => {
+          close()
+          setServiceStep({ step: 'list' })
+        },
       })
     }
     if (dialog === 'recent') return recentDialog({ t, common, recentList, close, openRecent })

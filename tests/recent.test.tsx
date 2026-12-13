@@ -148,6 +148,7 @@ describe('dettaglio degli annunci', () => {
     const user = userEvent.setup()
     render(<App lang="it" />)
     await user.keyboard('{Control>},{/Control}')
+    await user.click(screen.getByRole('tab', { name: 'Lettura e annunci' }))
     await user.selectOptions(screen.getByLabelText('Dettaglio degli annunci'), 'brief')
     expect(status()).toBe('Annunci brevi.')
     await user.keyboard('{Escape}')

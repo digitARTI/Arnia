@@ -41,7 +41,8 @@ describe('impostazioni', () => {
 
     await user.keyboard(SETTINGS)
     const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })
-    expect(document.activeElement).toBe(within(dialog).getByLabelText('Lingua'))
+    // Il fuoco parte dal primo gruppo, Generale, che contiene Lingua e Modalità.
+    expect(document.activeElement).toBe(within(dialog).getByRole('tab', { name: 'Generale' }))
     await user.selectOptions(within(dialog).getByLabelText('Modalità'), 'advanced')
     expect(status()).toBe('Modalità avanzata.')
     await user.keyboard('{Escape}')
@@ -59,7 +60,7 @@ describe('impostazioni', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy()
     const results = await axe.run(container.ownerDocument.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })
     expect(results.violations.map((v) => v.id)).toEqual([])
-    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.getByRole('region', { name: 'Structure' })).toBeTruthy()
     await user.keyboard(SETTINGS)
     await user.selectOptions(screen.getByLabelText('Language'), 'system')
@@ -86,6 +87,7 @@ describe('impostazioni', () => {
     expect(screen.getByRole('region', { name: 'Structure' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Diagram' })).toBeNull()
     await user.keyboard(SETTINGS)
+    await user.click(screen.getByRole('tab', { name: 'Appearance' }))
     await user.click(screen.getByLabelText('Show the diagram'))
     expect(status()).toBe('Diagram shown.')
     expect(saved).toEqual([{ diagram: true }])

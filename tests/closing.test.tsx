@@ -258,6 +258,7 @@ describe('tema, dimensione del testo e guida', () => {
     const user = userEvent.setup()
     render(<App lang="it" />)
     await user.keyboard('{Control>},{/Control}')
+    await user.click(screen.getByRole('tab', { name: 'Aspetto' }))
     await user.selectOptions(screen.getByLabelText('Tema'), 'dark')
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(status()).toBe('Impostazione cambiata.')

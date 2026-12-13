@@ -66,6 +66,9 @@ describe('le tre pagine', () => {
     const status = screen.getByRole('group', { name: 'Barra di stato' })
     await user.click(within(status).getByRole('button', { name: 'Impostazioni' }))
     const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })
+    // Nella pagina Progetti non ci sono i servizi AI: il gruppo c'è per la cartella.
+    await user.click(within(dialog).getByRole('tab', { name: 'Progetti e servizi' }))
+    expect(within(dialog).queryByRole('button', { name: 'Servizi AI…' })).toBeNull()
     await waitFor(() => expect(dialog.textContent).toContain('Cartella dei progetti: /Arnia'))
     expect(within(dialog).getByRole('button', { name: 'Cambia cartella…' })).toBeTruthy()
   })
@@ -122,6 +125,7 @@ describe('le tre pagine', () => {
     const table = await screen.findByRole('table', { name: 'Progetti' })
     expect(within(table).getByRole('button', { name: 'Vecchio' })).toBeTruthy()
     await user.click(within(screen.getByRole('group', { name: 'Barra di stato' })).getByRole('button', { name: 'Impostazioni' }))
+    await user.click(await screen.findByRole('tab', { name: 'Progetti e servizi' }))
     await user.click(await screen.findByRole('button', { name: 'Cambia cartella…' }))
     await user.keyboard('{Escape}')
     expect(await within(await screen.findByRole('table', { name: 'Progetti' })).findByRole('button', { name: 'Nuovo' })).toBeTruthy()

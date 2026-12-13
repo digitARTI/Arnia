@@ -4,7 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { useState } from 'react'
-import { SettingsDialog } from '../src/renderer/src/dialogs/SettingsDialog'
+import { resetSettingsGroup, SettingsDialog } from '../src/renderer/src/dialogs/SettingsDialog'
 import { translator } from '../src/renderer/src/i18n'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../src/shared/settings'
 import { fakeAutomations, type FakeState } from './fixtures/automazioni-finte'
@@ -28,6 +28,8 @@ function setup(init: Partial<FakeState> = {}) {
       />
     )
   }
+  // Le scelte delle automazioni stanno nel loro gruppo delle Impostazioni.
+  resetSettingsGroup('automations')
   render(<Harness />)
   return { state, announced, patches, user: userEvent.setup() }
 }

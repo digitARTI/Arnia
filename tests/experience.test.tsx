@@ -146,6 +146,7 @@ describe('esperienza essenziale', () => {
     await waitFor(() => expect(document.documentElement.dataset.ui).toBe('essential'))
     await user.keyboard('{Control>},{/Control}')
     const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })
+    await user.click(within(dialog).getByRole('tab', { name: 'Aspetto' }))
     const select = within(dialog).getByLabelText('Esperienza')
     expect((select as HTMLSelectElement).value).toBe('essential')
     await user.selectOptions(select, 'visual')
