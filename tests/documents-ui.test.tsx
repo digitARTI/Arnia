@@ -143,7 +143,8 @@ function spoken() {
 }
 
 /** Lascia arrivare gli osservatori della pagina, che lavorano dopo il codice in corso. */
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/** Si aspetta che gli annunci raccolti siano detti (con l'orologio vero: SAME_MOMENT_MS). */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, SAME_MOMENT_MS + 50))
 
 const show = async (docs: ReturnType<typeof fakeDocs>, clock?: Clock) => {
   const view = render(<Documents t={t} api={docs.api} projectFile={FILE} clock={clock} />)
@@ -184,6 +185,7 @@ describe('la sezione Documenti', () => {
       const left = i === 49 ? 0 : Math.max(1, 40 - i)
       docs.emit(idle({ ready: i === 49 ? 37 : 40 - left, reading: left, skipped: i === 49 ? 3 : 0, total: 40 }))
     }
+    clock.advance(SAME_MOMENT_MS)
     await waitFor(() => expect(said).toHaveLength(2))
     expect(said).toEqual(['Lettura dei documenti iniziata: 40 da leggere', 'Documenti pronti: 37, non letti: 3'])
   })
@@ -199,7 +201,7 @@ describe('la sezione Documenti', () => {
     clock.advance(29_000)
     await settle()
     expect(said).toEqual(['Lettura dei documenti iniziata: 300 da leggere'])
-    clock.advance(1_000)
+    clock.advance(1_000 + SAME_MOMENT_MS)
     await waitFor(() => expect(said).toHaveLength(2))
     expect(said[1]).toBe('Documenti: 120 di 300')
     docs.emit(idle({ ready: 200, reading: 100, total: 300 }))
@@ -283,6 +285,8 @@ describe('la sezione Documenti', () => {
     const clock = fakeClock()
     const docs = fakeDocs({ status: idle({ ready: 5, reading: 35, total: 40 }) })
     render(<Documents t={t} api={docs.api} projectFile={FILE} clock={clock} />)
+    await screen.findByText(/document[oi] pront/)
+    clock.advance(SAME_MOMENT_MS)
     await waitFor(() => expect(document.querySelector('[data-documents-live]')?.textContent).toBe('Documenti: 5 di 40'))
   })
 
@@ -401,12 +405,17 @@ describe('la sezione Documenti', () => {
     await show(docs, clock)
     const said = spoken()
     await user.click(screen.getByRole('button', { name: 'Collega cartella' }))
-    await waitFor(() => expect(said.join(' | ')).toContain('Cartella /Documenti/Nuovi collegata'))
+    await waitFor(() => expect(docs.calls).toContain('addFolder'))
     await settle()
-    expect(said.join(' | ')).toContain('Lettura dei documenti iniziata: 5 da leggere')
+    clock.advance(SAME_MOMENT_MS)
+    await waitFor(() => expect(said).toHaveLength(1))
+    // Insieme, in un elemento solo: nessuno dei due si perde e nessuno si ripete.
+    expect(said[0]).toContain('Cartella /Documenti/Nuovi collegata')
+    expect(said[0]).toContain('Lettura dei documenti iniziata: 5 da leggere')
     // Un annuncio più tardi, da solo: nella regione non restano quelli di prima.
     clock.advance(2000)
     docs.emit(idle({ ready: 5, total: 5 }))
+    clock.advance(SAME_MOMENT_MS)
     await settle()
     expect(document.querySelector('[data-documents-live]')?.textContent).toBe('Documenti pronti: 5, non letti: 0')
   })
@@ -426,45 +435,38 @@ describe('la sezione Documenti', () => {
     await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove/Archivio' }))
     await waitFor(() => expect(region.textContent).toContain('autorizzata su questo computer'))
     expect(region.textContent).toContain('Lettura dei documenti iniziata: 21 da leggere')
-    // Ogni annuncio è un elemento suo: lo screen reader legge solo quello aggiunto, non ripete il primo.
-    expect(region.getAttribute('aria-atomic')).toBe('false')
+    // Insieme, in un elemento solo: ogni lettore li dice una volta.
+    expect(region.querySelectorAll('p')).toHaveLength(1)
   })
 
-  it('due annunci a 999 ms restano insieme, a 1000 ms il secondo sostituisce il primo', async () => {
-    const live = () => [...document.querySelectorAll('[data-documents-live] p')].map((p) => p.textContent)
-    for (const [gap, expected] of [
-      [SAME_MOMENT_MS - 1, ['Lettura dei documenti iniziata: 5 da leggere', 'Documenti pronti: 5, non letti: 0']],
-      [SAME_MOMENT_MS, ['Documenti pronti: 5, non letti: 0']],
-    ] as const) {
-      const docs = fakeDocs()
-      const clock = fakeClock()
-      const { unmount } = await show(docs, clock)
-      docs.emit(idle({ reading: 5, total: 5 }))
-      await settle()
-      clock.advance(gap)
-      docs.emit(idle({ ready: 5, total: 5 }))
-      await settle()
-      expect(live()).toEqual(expected)
-      unmount()
-    }
-  })
-
-  it('una serie di annunci ravvicinati non si accoda per sempre: il gruppo dura al più un secondo dal primo', async () => {
-    const live = () => [...document.querySelectorAll('[data-documents-live] p')].map((p) => p.textContent)
+  it('gli annunci di uno stesso momento si dicono insieme, in un solo elemento nuovo della regione', async () => {
+    // Con la regione non atomica e un elemento per annuncio Grillo diceva «A», poi «A B»: rileggeva tutta la regione.
+    // Ora gli annunci si raccolgono per un attimo e si dicono una volta sola, insieme, in un elemento nuovo.
     const docs = fakeDocs()
-    const clock = fakeClock()
-    await show(docs, clock)
+    await show(docs)
+    const region = document.querySelector('[data-documents-live]')!
+    const said = spoken()
     docs.emit(idle({ reading: 5, total: 5 }))
-    await settle()
-    clock.advance(600)
     docs.emit(idle({ ready: 5, total: 5 }))
-    await settle()
-    expect(live()).toHaveLength(2)
-    // Ogni annuncio è a 600 ms dal precedente, ma a 1200 ms dal primo del gruppo: ne comincia uno nuovo.
-    clock.advance(600)
+    await waitFor(() => expect(said).toHaveLength(1))
+    expect(said[0]).toBe('Lettura dei documenti iniziata: 5 da leggere Documenti pronti: 5, non letti: 0')
+    expect(region.querySelectorAll('p')).toHaveLength(1)
+    expect(region.getAttribute('aria-atomic')).toBe('true')
+    // Uno che arriva dopo si dice da solo: al posto del gruppo di prima, non in coda.
     docs.emit(idle({ ready: 5, reading: 3, total: 8 }))
-    await settle()
-    expect(live()).toEqual(['Lettura dei documenti iniziata: 3 da leggere'])
+    await waitFor(() => expect(said).toHaveLength(2))
+    expect(said[1]).toBe('Lettura dei documenti iniziata: 3 da leggere')
+    expect(region.textContent).toBe('Lettura dei documenti iniziata: 3 da leggere')
+  })
+
+  it('un annuncio non aspetta più di un attimo', async () => {
+    const docs = fakeDocs()
+    await show(docs)
+    const said = spoken()
+    const start = performance.now()
+    docs.emit(idle({ reading: 5, total: 5 }))
+    await waitFor(() => expect(said).toHaveLength(1))
+    expect(performance.now() - start).toBeLessThan(SAME_MOMENT_MS + 200)
   })
 
   it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {

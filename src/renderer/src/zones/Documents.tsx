@@ -30,8 +30,8 @@ export const SYSTEM_CLOCK: Clock = {
   },
 }
 
-/** Annunci entro questo tempo dal primo del gruppo restano insieme nella regione (say). */
-export const SAME_MOMENT_MS = 1000
+/** Quanto si aspettano gli annunci di uno stesso momento prima di dirli tutti insieme (say). */
+export const SAME_MOMENT_MS = 300
 
 /** Ogni quanto si dice a che punto è una lettura lunga. */
 export const PROGRESS_MS = 60_000
@@ -125,9 +125,10 @@ export function Documents(props: {
   /** Il primo stato di un progetto: se legge già, si dice a che punto è, non che è iniziata. */
   const firstRef = useRef(true)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
-  const [live, setLive] = useState<{ n: number; items: { id: number; text: string }[] }>({ n: 0, items: [] })
-  /** Quando è partito il primo annuncio del gruppo: uno che arriva entro un secondo si aggiunge invece di sostituirlo. */
-  const groupStart = useRef(-Infinity)
+  const [live, setLive] = useState({ n: 0, text: '' })
+  /** Gli annunci in attesa di essere detti insieme, e il timer che li dirà. */
+  const gathered = useRef<string[]>([])
+  const stopGather = useRef<(() => void) | null>(null)
   /** Se una lettura è in corso: decide gli annunci di inizio e fine e il promemoria di ogni minuto. */
   const [reading, setReading] = useState(false)
   const readingRef = useRef(false)
@@ -142,23 +143,21 @@ export function Documents(props: {
   })
 
   /** Un annuncio nuovo: un elemento nuovo nella regione, così si sente anche se il testo è uguale al precedente. */
-  const say = useCallback(
-    (text: string) => {
-      // Due annunci a pochi istanti (per esempio «collegata» e «lettura iniziata») non si sostituiscono: VoiceOver
-      // sentiva solo l'ultimo. Restano tutti e due, ognuno un elemento suo (la regione non è atomica: si legge solo
-      // quello aggiunto); un annuncio che arriva più tardi li sostituisce. Il secondo si conta dal primo annuncio del
-      // gruppo, non dall'ultimo: una serie di annunci ravvicinati non si accoda per sempre. I <p> di prima restano
-      // nella regione fino all'annuncio seguente: chi la legge con il cursore virtuale li trova ancora.
-      const now = clock.now()
-      const append = now - groupStart.current < SAME_MOMENT_MS
-      if (!append) groupStart.current = now
-      setLive((prev) => {
-        const item = { id: prev.n + 1, text }
-        return { n: item.id, items: append ? [...prev.items, item] : [item] }
-      })
-    },
-    [clock],
-  )
+  const say = useCallback((text: string) => {
+    // Due annunci a pochi istanti (per esempio «lettura iniziata» e «collegata») si dicono insieme, in un elemento
+    // nuovo della regione. Uno dopo l'altro, VoiceOver sentiva solo l'ultimo; un elemento per annuncio in una regione
+    // non atomica, Grillo diceva il primo due volte. Il primo annuncio aspetta al più SAME_MOMENT_MS.
+    gathered.current.push(text)
+    if (stopGather.current) return
+    stopGather.current = clock.every(SAME_MOMENT_MS, () => {
+      stopGather.current?.()
+      stopGather.current = null
+      const all = gathered.current.join(' ')
+      gathered.current = []
+      setLive((prev) => ({ n: prev.n + 1, text: all }))
+    })
+  }, [clock])
+  useEffect(() => () => stopGather.current?.(), [])
 
   /** Ogni stato nuovo: si annunciano solo l'inizio e la fine di una lettura. */
   const observe = useCallback(
@@ -550,10 +549,8 @@ export function Documents(props: {
         </ul>
       )}
       {createPortal(
-        <div className="visually-hidden" aria-live="polite" aria-atomic="false" data-documents-live="">
-          {live.items.map((item) => (
-            <p key={item.id}>{item.text}</p>
-          ))}
+        <div className="visually-hidden" aria-live="polite" aria-atomic="true" data-documents-live="">
+          {live.text && <p key={live.n}>{live.text}</p>}
         </div>,
         document.body,
       )}
