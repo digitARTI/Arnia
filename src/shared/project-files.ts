@@ -107,3 +107,9 @@ export interface ProjectsApi {
   /** Sceglie un'altra cartella; null se la persona rinuncia. */
   chooseDir(): Promise<string | null>
 }
+
+/** L'ultimo progetto aperto dopo una rinomina (si segue il file nuovo) o il cestino (non c'è più niente da riaprire). */
+export function lastAfter(last: string | null, change: { renamed: string; to: string } | { trashed: string }): string | null {
+  if ('trashed' in change) return last === change.trashed ? null : last
+  return last === change.renamed ? change.to : last
+}

@@ -51,16 +51,17 @@ describe('la configurazione guidata', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeTruthy()
   })
 
-  it('Avanti e Indietro portano il focus sul titolo e annunciano il passo', async () => {
+  it('Avanti e Indietro portano il focus sul titolo, che lo screen reader legge una volta sola', async () => {
     const user = userEvent.setup()
     const { announced } = setup()
     await next(user)
     await waitFor(() => expect(document.activeElement).toBe(title()))
     expect(title().textContent).toBe('Come vuoi usare Arnia?, passo 2 di 6')
-    expect(announced.at(-1)).toBe('Come vuoi usare Arnia?, passo 2 di 6')
+    // Il titolo a fuoco si legge già: un annuncio uguale lo farebbe ripetere.
+    expect(announced).not.toContain('Come vuoi usare Arnia?, passo 2 di 6')
     await user.click(screen.getByRole('button', { name: 'Indietro' }))
     await waitFor(() => expect(document.activeElement).toBe(title()))
-    expect(announced.at(-1)).toBe('Benvenuto in Arnia, passo 1 di 6')
+    expect(announced).not.toContain('Benvenuto in Arnia, passo 1 di 6')
     expect(screen.queryByRole('button', { name: 'Indietro' })).toBeNull()
   })
 
@@ -151,6 +152,18 @@ describe('la configurazione guidata', () => {
     expect(JSON.parse(done[0]?.text ?? '{}').id).toMatch(/^p-/)
     expect(Object.keys(files)).toEqual(['assistente.arnia.json'])
     expect(changed).toContainEqual({ onboarded: true })
+  })
+
+  it('passo 6: un doppio clic su Inizia crea un progetto solo', async () => {
+    const user = userEvent.setup()
+    const { done, files } = setup({}, {})
+    for (let i = 0; i < 5; i++) await next(user)
+    await user.click(screen.getByRole('radio', { name: /^Comincia da un progetto vuoto/ }))
+    await user.dblClick(screen.getByRole('button', { name: 'Inizia' }))
+    await waitFor(() => expect(done).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(Object.keys(files)).toHaveLength(1)
+    expect(done).toHaveLength(1)
   })
 
   it('passo 6: se l’esempio c’è già nella cartella riapre quello, senza un’altra copia', async () => {

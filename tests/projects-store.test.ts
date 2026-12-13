@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Origins } from '../src/main/origins'
@@ -59,6 +59,15 @@ describe('la cartella dei progetti', () => {
     expect(byName.Bozza.types).toEqual(['input', 'model', 'output'])
     expect('description' in byName.Vuoto).toBe(false)
     expect(byName.Vuoto.types).toEqual([])
+  })
+
+  it('un file che sparisce mentre si legge la cartella non fa fallire l’elenco', async () => {
+    const s = store()
+    await s.create(emptyProject('Resta'))
+    // Un collegamento che punta a niente: readdir lo vede, stat no, come un file appena tolto.
+    symlinkSync(join(root, 'non-esiste.arnia.json'), join(dir, 'sparito.arnia.json'))
+    const list = await s.list()
+    expect(list.ok && list.entries.map((e) => e.name)).toEqual(['Resta'])
   })
 
   it('apre solo nomi di file della cartella', async () => {

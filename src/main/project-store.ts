@@ -62,14 +62,19 @@ export function createProjectStore(opts: {
     async list(): Promise<ProjectList> {
       try {
         if (!(await ensureDir())) return { ok: false, code: 'missing' }
-        const entries = await Promise.all(
-          (await files()).map(async (file): Promise<ProjectEntry> => {
+        const found = await Promise.all(
+          (await files()).map(async (file): Promise<ProjectEntry | null> => {
             const path = pathOf(file)
-            const project = await readProject(path)
-            const modified = (await stat(path)).mtimeMs
-            return projectEntry(file, project, modified)
+            // Un file tolto tra la lettura della cartella e questa riga non c'è più: si salta, senza far fallire l'elenco.
+            const modified = await stat(path).then(
+              (info) => info.mtimeMs,
+              () => null,
+            )
+            if (modified === null) return null
+            return projectEntry(file, await readProject(path), modified)
           }),
         )
+        const entries = found.filter((entry): entry is ProjectEntry => entry !== null)
         return { ok: true, entries: entries.sort((a, b) => b.modified - a.modified) }
       } catch {
         return { ok: false, code: 'unreadable' }

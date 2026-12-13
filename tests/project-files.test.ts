@@ -58,3 +58,26 @@ describe('impostazioni dei progetti', () => {
     expect(DEFAULT_SETTINGS).toMatchObject({ onboarded: false, projectsDir: null, lastProject: null, migrated: false })
   })
 })
+
+describe('dove eliminare un file a mano', () => {
+  it('nomina lo strumento del sistema: Finder, Esplora file, oppure il gestore dei file', async () => {
+    const { fileManagerKey } = await import('../src/renderer/src/util')
+    expect(fileManagerKey('MacIntel')).toBe('files.manager.mac')
+    expect(fileManagerKey('Win32')).toBe('files.manager.win')
+    expect(fileManagerKey('Linux x86_64')).toBe('files.manager.other')
+  })
+})
+
+describe('l’ultimo progetto aperto dopo una rinomina o il cestino', () => {
+  it('rinominato, si segue il file nuovo; un altro file non cambia niente', async () => {
+    const { lastAfter } = await import('../src/shared/project-files')
+    expect(lastAfter('a.arnia.json', { renamed: 'a.arnia.json', to: 'b.arnia.json' })).toBe('b.arnia.json')
+    expect(lastAfter('c.arnia.json', { renamed: 'a.arnia.json', to: 'b.arnia.json' })).toBe('c.arnia.json')
+  })
+  it('nel cestino, non c’è più un ultimo progetto da riaprire', async () => {
+    const { lastAfter } = await import('../src/shared/project-files')
+    expect(lastAfter('a.arnia.json', { trashed: 'a.arnia.json' })).toBeNull()
+    expect(lastAfter('c.arnia.json', { trashed: 'a.arnia.json' })).toBe('c.arnia.json')
+    expect(lastAfter(null, { trashed: 'a.arnia.json' })).toBeNull()
+  })
+})

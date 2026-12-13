@@ -4,6 +4,7 @@ import { mkdir, rename } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Project } from '../shared/project'
 import { loadProject } from '../shared/project'
+import { lastAfter } from '../shared/project-files'
 import type { Settings } from '../shared/settings'
 import { devEnv } from './dev'
 import type { Origins } from './origins'
@@ -70,11 +71,25 @@ export function registerProjects(ctx: {
     if (opened) ctx.setSettings({ lastProject: opened.file })
     return opened
   })
-  ipcMain.handle('projects:rename', (_event, args: { file?: unknown; name?: unknown }) =>
-    isString(args?.file) && isString(args?.name) ? store.rename(args.file, args.name) : null,
-  )
+  // L'ultimo progetto segue le rinomine e il cestino: all'avvio si riapre quello giusto, oppure la pagina Progetti.
+  const followLast = (change: Parameters<typeof lastAfter>[1]) => {
+    const last = ctx.settings().lastProject
+    const next = lastAfter(last, change)
+    if (next !== last) ctx.setSettings({ lastProject: next })
+  }
+  ipcMain.handle('projects:rename', async (_event, args: { file?: unknown; name?: unknown }) => {
+    if (!isString(args?.file) || !isString(args?.name)) return null
+    const renamed = await store.rename(args.file, args.name)
+    if (renamed) followLast({ renamed: args.file, to: renamed.file })
+    return renamed
+  })
   ipcMain.handle('projects:duplicate', (_event, file: unknown) => (isString(file) ? store.duplicate(file) : null))
-  ipcMain.handle('projects:trash', (_event, file: unknown) => (isString(file) ? store.trash(file) : { ok: false }))
+  ipcMain.handle('projects:trash', async (_event, file: unknown) => {
+    if (!isString(file)) return { ok: false }
+    const trashed = await store.trash(file)
+    if (trashed.ok) followLast({ trashed: file })
+    return trashed
+  })
   ipcMain.handle('projects:import', async (event) => {
     const fixed = devEnv('ARNIA_FILE')
     let source = fixed

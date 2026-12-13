@@ -7,6 +7,13 @@ import type { Lang } from '../../shared/modules'
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 export const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
+
+/** Con che cosa si elimina un file a mano su questo sistema: la chiave del testo da usare. */
+export function fileManagerKey(platform: string): 'files.manager.mac' | 'files.manager.win' | 'files.manager.other' {
+  if (/mac/i.test(platform)) return 'files.manager.mac'
+  if (/win/i.test(platform)) return 'files.manager.win'
+  return 'files.manager.other'
+}
 export const COMMAND_IDS = Object.keys(COMMANDS) as CommandId[]
 
 export function emptyProject(name: string): Project {

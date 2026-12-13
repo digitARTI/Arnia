@@ -78,13 +78,15 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A ogni pagina nuova (non l'editor, che ha il suo focus) il focus va sul titolo e il titolo si annuncia.
+  // A ogni pagina nuova (non l'editor, che ha il suo focus) il focus va sul titolo.
   useEffect(() => {
     if (page === 'loading' || page === 'editor') return
     const title = document.querySelector<HTMLElement>('[data-page-title]')
     title?.focus()
+    // Il titolo a fuoco lo legge già lo screen reader: lo si annuncia solo se il fuoco non ci è arrivato,
+    // altrimenti si sentirebbe due volte.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- l'annuncio del titolo segue il cambio di pagina, come il focus.
-    if (title?.textContent) announce(title.textContent)
+    if (title?.textContent && document.activeElement !== title) announce(title.textContent)
   }, [page, announce])
 
   const goProjects = useCallback(

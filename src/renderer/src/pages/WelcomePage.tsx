@@ -127,12 +127,14 @@ export function WelcomePage(props: {
 
   const heading = (s: Step) => `${t(`welcome.${s}.title` as MessageKey)}, ${t('welcome.stepOf', { n: String(s) })}`
 
-  // Dopo Avanti o Indietro il focus va sul titolo del passo nuovo, che si annuncia.
+  // Dopo Avanti o Indietro il focus va sul titolo del passo nuovo.
   useEffect(() => {
     if (!moved.current) return
     moved.current = false
-    titleRef.current?.focus()
-    props.announce(heading(step))
+    const title = titleRef.current
+    title?.focus()
+    // Il titolo a fuoco lo legge già lo screen reader; l'annuncio serve solo se il fuoco non ci è arrivato.
+    if (!title || document.activeElement !== title) props.announce(heading(step))
     // Solo al cambio di passo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step])
@@ -142,7 +144,15 @@ export function WelcomePage(props: {
     setStep(to)
   }
 
+  // Una pressione sola conta: dopo Inizia la configurazione è finita in ogni caso (anche quando la creazione
+  // non riesce si torna indietro con onDone), quindi un doppio clic non crea un secondo progetto.
+  const finished = useRef(false)
   const finish = async () => {
+    if (finished.current) return
+    finished.current = true
+    await finishOnce()
+  }
+  const finishOnce = async () => {
     onChange({ onboarded: true })
     if (props.again) return props.onDone(null)
     const api = services?.projects

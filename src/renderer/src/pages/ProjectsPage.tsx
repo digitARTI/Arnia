@@ -13,7 +13,7 @@ import { FamilyIcon, IconAdd, IconProjects } from '../experience/Icons'
 import type { Translate } from '../i18n'
 import { onTableKeyDown } from '../panel/tableKeys'
 import type { OpenedFile, Services } from '../services'
-import { emptyProject, initialProject } from '../util'
+import { emptyProject, fileManagerKey, initialProject } from '../util'
 import { PageTitle } from './PageTitle'
 import { relativeDate } from './relative-date'
 
@@ -113,16 +113,33 @@ export function ProjectsPage(props: {
     return value === null
   }
 
-  const open = async (entry: ProjectEntry, startWith?: StartWith) => {
-    const opened = await attempt(() => api?.open(entry.file))
-    if (refused(opened)) return
-    props.onOpen({ path: opened.path, text: opened.text, origin: opened.origin ?? undefined }, startWith)
+  // Una cosa alla volta: mentre un progetto si apre o si crea, un secondo clic non fa niente (un doppio clic su
+  // Apri l'esempio creava due copie). Riuscita, l'apertura porta all'editor: il blocco si toglie solo se non riesce.
+  const busy = useRef(false)
+  const once = async (work: () => Promise<boolean>) => {
+    if (busy.current) return
+    busy.current = true
+    let left = false
+    try {
+      left = await work()
+    } finally {
+      if (!left) busy.current = false
+    }
   }
-  const createAndOpen = async (project: Project, startWith?: StartWith) => {
-    const created = await attempt(() => api?.create(project))
-    if (refused(created)) return
-    props.onOpen({ path: created.path, text: serializeProject(project), origin: 'this-computer' }, startWith)
-  }
+  const open = (entry: ProjectEntry, startWith?: StartWith) =>
+    once(async () => {
+      const opened = await attempt(() => api?.open(entry.file))
+      if (refused(opened)) return false
+      props.onOpen({ path: opened.path, text: opened.text, origin: opened.origin ?? undefined }, startWith)
+      return true
+    })
+  const createAndOpen = (project: Project, startWith?: StartWith) =>
+    once(async () => {
+      const created = await attempt(() => api?.create(project))
+      if (refused(created)) return false
+      props.onOpen({ path: created.path, text: serializeProject(project), origin: 'this-computer' }, startWith)
+      return true
+    })
   const openExample = async () => {
     const existing = entries.find((e) => e.template === 'assistente')
     if (existing) return open(existing)
@@ -158,7 +175,7 @@ export function ProjectsPage(props: {
     const done = await attempt(() => api?.trash(entry.file))
     if (done === FAILED) return
     if (!done?.ok) {
-      announce(t('projects.trashFailed', { name: entry.name }))
+      announce(t('projects.trashFailed', { name: entry.name, where: t(fileManagerKey(typeof navigator === 'undefined' ? '' : navigator.platform)) }))
       pendingFocus.current = entry.file
       return
     }

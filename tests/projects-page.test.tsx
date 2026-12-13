@@ -158,7 +158,7 @@ describe('la pagina Progetti', () => {
     within(table).getByRole('button', { name: 'Prova' }).focus()
     await user.keyboard('{Delete}')
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Sposta nel cestino' }))
-    await waitFor(() => expect(announced).toContain('Non sono riuscito a spostare «Prova» nel cestino: il progetto è ancora qui. Puoi eliminarlo dal Finder o da Esplora file.'))
+    await waitFor(() => expect(announced).toContain('Non sono riuscito a spostare «Prova» nel cestino: il progetto è ancora qui. Puoi eliminarlo dal gestore dei file del sistema.'))
     expect(within(table).getByRole('button', { name: 'Prova' })).toBeTruthy()
   })
 
@@ -195,6 +195,16 @@ describe('la pagina Progetti', () => {
     expect(Object.keys(files)).toEqual(['assistente.arnia.json'])
     expect(JSON.parse(files['assistente.arnia.json']).template).toBe('assistente')
     expect(JSON.parse(files['assistente.arnia.json']).id).toMatch(/^p-/)
+  })
+
+  it('un doppio clic su Apri l’esempio crea una copia sola', async () => {
+    const user = userEvent.setup()
+    const { files, opened } = setup({})
+    await user.dblClick(await screen.findByRole('button', { name: 'Apri l’esempio' }))
+    await waitFor(() => expect(opened.length).toBeGreaterThan(0))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(Object.keys(files)).toEqual(['assistente.arnia.json'])
+    expect(opened).toHaveLength(1)
   })
 
   it('i progetti copiati dai recenti si annunciano una volta', async () => {
