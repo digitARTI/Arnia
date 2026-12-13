@@ -232,6 +232,51 @@ describe('eseguire un agente', () => {
     expect(heard.join(' | ')).not.toMatch(/Esecuzione terminata\. Risposta: Ciao a te/)
   })
 
+  it('con la lettura frase per frase, una frase detta subito prima della fine arriva comunque allo screen reader', async () => {
+    const user = userEvent.setup()
+    const { services } = fake({
+      chat: async (_call, onDelta) => {
+        // Come un servizio vero: i pezzi arrivano a distanza di qualche istante.
+        const pause = () => new Promise((resolve) => setTimeout(resolve, 60))
+        onDelta('Ciao a ')
+        await pause()
+        onDelta('te. Come ')
+        await pause()
+        onDelta('stai? Bene')
+        // Come su una macchina carica: la frase pronta si annuncia, e la risposta finisce subito dopo,
+        // prima che la pagina sia ridisegnata.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        return { text: 'Ciao a te. Come stai? Bene' }
+      },
+    })
+    render(<App lang="it" services={services} settings={{ ...DEFAULT_SETTINGS, speakStream: true }} />)
+    const region = screen.getAllByRole('status').at(-1)!
+    const heard: string[] = []
+    const observer = new MutationObserver(() => {
+      const text = region.textContent?.trim()
+      if (text && text !== heard.at(-1)) heard.push(text)
+    })
+    observer.observe(region, { childList: true, subtree: true, characterData: true })
+    focusItem(0)
+    await user.keyboard('{F5}')
+    await screen.findByRole('dialog', { description: /^Da Domanda,/ })
+    await user.keyboard('Ciao{Enter}')
+    await waitFor(() => expect(status()).toMatch(/Bene Fine della risposta di Risposta\.$/))
+    observer.disconnect()
+    // Ogni frase si dice una volta sola e nell'ordine; "Bene", che non è una frase finita, solo alla fine.
+    // Frasi complete arrivate insieme si dicono in un annuncio solo, e una frase non ancora detta quando la risposta
+    // finisce si dice con la fine (sotto carico i pezzi possono arrivare così): è voluto, nessuna si perde.
+    const said = heard.filter((text) => text !== 'Esecuzione avviata.').join(' ')
+    expect(said.match(/Ciao a te\./g)).toHaveLength(1)
+    expect(said.match(/Come stai\?/g)).toHaveLength(1)
+    expect(said.match(/Bene/g)).toHaveLength(1)
+    expect(said.indexOf('Ciao a te.')).toBeLessThan(said.indexOf('Come stai?'))
+    expect(said.indexOf('Come stai?')).toBeLessThan(said.indexOf('Bene'))
+    expect(heard.at(-1)).toMatch(/Bene Fine della risposta di Risposta\.$/)
+    expect(status()).toMatch(/^(Come stai\? )?Bene Fine della risposta di Risposta\.$/)
+    expect(heard.join(' | ')).not.toMatch(/Esecuzione terminata\. Risposta: Ciao a te/)
+  })
+
   it('chiede il testo, avvisa dell’attesa e annuncia la risposta intera alla fine', async () => {
     const user = userEvent.setup()
     const { services, state } = fake()

@@ -261,7 +261,10 @@ export function App(props: {
     if (keep) setLog((entries) => [...entries, text])
   }, [])
 
-  const dialogTexts = useMemo(() => ({ required: (field: string) => t('form.required', { field }) }), [t])
+  const dialogTexts = useMemo(
+    () => ({ required: (field: string) => t('form.required', { field }), current: (value: string) => t('form.current', { value }) }),
+    [t],
+  )
 
   const active = flat.find((f) => f.key === activeKey) ?? flat[0]
   const selected = project.modules.find((m) => m.id === active?.node.moduleId)
@@ -1214,8 +1217,8 @@ export function App(props: {
     const module = project.modules.find((m) => m.id === request.moduleId)
     const field = module && defOf(module.id)?.fields.find((f) => f.id === request.fieldId)
     if (field?.advanced) setMoreOpen((now) => new Map(now).set(request.moduleId, true))
-    // Il campo sta in un'altra scheda: si apre quella.
-    if (field) setPropertiesTab(field.tab ?? 'main')
+    // Il campo sta in un'altra scheda: si apre quella. Un modulo senza schede non tocca la scheda scelta per gli altri.
+    if (field && module && defOf(module.id)?.mainTab) setPropertiesTab(field.tab ?? 'main')
     setFocusRequest(request)
   }
 

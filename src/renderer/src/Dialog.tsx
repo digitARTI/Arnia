@@ -14,6 +14,8 @@ const reachable = (box: HTMLElement) =>
 export const DialogTexts = createContext({
   /** Il messaggio di un campo obbligatorio rimasto vuoto. */
   required: (field: string) => `${field}: ?`,
+  /** Il valore in uso di un campo che di solito non si mostra. */
+  current: (value: string) => value,
 })
 
 /** Il messaggio d'errore di un campo, legato al campo con aria-describedby. */
@@ -335,16 +337,20 @@ export function FormDialog(props: {
       >
         {props.fields.map((f, i) => {
           const id = `${baseId}-${f.id}`
-          if (f.askFirst && !asked.includes(f.id)) {
+          const error = errors[f.id]
+          // Un campo con un errore si mostra sempre: l'errore si deve poter vedere e correggere.
+          if (f.askFirst && !asked.includes(f.id) && !error) {
             return (
               <p key={f.id}>
-                <button type="button" onClick={() => reveal(f.id)}>
+                <button type="button" aria-describedby={`${id}-now`} onClick={() => reveal(f.id)}>
                   {f.askFirst}
-                </button>
+                </button>{' '}
+                <span className="help" id={`${id}-now`}>
+                  {texts.current(values[f.id] ?? '')}
+                </span>
               </p>
             )
           }
-          const error = errors[f.id]
           const described = [error ? `${id}-error` : '', f.help ? `${id}-help` : ''].filter(Boolean).join(' ') || undefined
           return (
             <div key={f.id}>

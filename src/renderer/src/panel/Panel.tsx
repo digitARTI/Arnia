@@ -523,7 +523,7 @@ export function Panel(props: {
     id === 'pending' ? (count > 0 ? t('auto.panel.tab.pendingCount', { n: String(count) }) : t('auto.panel.tab.pending')) : t(`auto.panel.tab.${id}`)
 
   return (
-    <DialogTexts.Provider value={{ required: (field: string) => t('form.required', { field }) }}>
+    <DialogTexts.Provider value={{ required: (field: string) => t('form.required', { field }), current: (value: string) => t('form.current', { value }) }}>
       <main className="panel" ref={mainRef} inert={dialog !== null}>
         <header className="panel-head">
           <h1>{t('auto.panel.title')}</h1>

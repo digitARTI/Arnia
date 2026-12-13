@@ -262,7 +262,11 @@ describe('il modulo dell’automazione a schede', () => {
     const { user } = setup({ kind: 'new', project: quiet(), sourcePath: null }, {}, false, { localProfile })
     await tab(user, 'Come gira')
     expect(screen.queryByRole('textbox', { name: 'Al giorno' })).toBeNull()
-    expect(screen.getByText('Questo progetto usa solo modelli sul computer: non spende.')).toBeTruthy()
+    expect(screen.getByText('Questo progetto non usa modelli in rete: non spende.')).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'Salva e attiva' })
+    const summary = perSelettore(`#${CSS.escape(save.getAttribute('aria-describedby')!)}`)?.textContent ?? ''
+    expect(summary).toContain('Non spende.')
+    expect(summary).not.toContain('limite di spesa')
   })
 
   it('senza effetti né approvazioni: niente domanda sugli effetti, né ore di attesa, né avviso di approvazione', async () => {
@@ -275,8 +279,19 @@ describe('il modulo dell’automazione a schede', () => {
     expect(screen.getByRole('checkbox', { name: 'Quando riesce' })).toBeTruthy()
   })
 
+  it('un progetto che chiede per i siti web: ore di attesa e avviso restano, anche senza effetti', async () => {
+    const web = (): Project => ({
+      ...quiet(),
+      modules: [{ id: 'agente', type: 'agent', name: 'Agente', config: { profile: 'ollama', model: 'm', web: true } }],
+    })
+    const { user } = setup({ kind: 'new', project: web(), sourcePath: null }, {}, false, { localProfile })
+    await tab(user, 'Avvisi')
+    expect(screen.getByRole('textbox', { name: /Se nessuno risponde/ })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Quando chiede un’approvazione' })).toBeTruthy()
+  })
+
   it('in modifica decide la copia congelata; con "Aggiorna" si vede tutto', async () => {
-    const item = automation({ id: 'a1', needs: { effects: false, review: false, spends: false } })
+    const item = automation({ id: 'a1', needs: { effects: false, review: false, spends: false, asks: false } })
     const { user } = setup({ kind: 'edit', item })
     await tab(user, 'Come gira')
     expect(screen.queryByRole('textbox', { name: 'Al giorno' })).toBeNull()
@@ -284,8 +299,25 @@ describe('il modulo dell’automazione a schede', () => {
     expect(screen.getByRole('textbox', { name: 'Al giorno' })).toBeTruthy()
   })
 
+  it('le scelte che compaiono o spariscono in altre schede si dicono; un errore su un campo nascosto non resta sulla scheda', async () => {
+    const item = automation({ id: 'a1', needs: { effects: false, review: false, spends: false, asks: false } })
+    const { user, announced } = setup({ kind: 'edit', item })
+    await user.click(screen.getByRole('checkbox', { name: 'Aggiorna alla versione attuale del progetto' }))
+    await waitFor(() => expect(announced.at(-1)).toMatch(/^Compaiono: .*Al giorno/))
+    await tab(user, 'Avvisi')
+    const hours = screen.getByRole('textbox', { name: /Se nessuno risponde/ })
+    await user.clear(hours)
+    await user.type(hours, '0')
+    await user.click(screen.getByRole('button', { name: 'Salva' }))
+    expect(screen.getByRole('tab', { name: 'Avvisi, 1 problema' })).toBeTruthy()
+    await tab(user, 'Quando parte')
+    await user.click(screen.getByRole('checkbox', { name: 'Aggiorna alla versione attuale del progetto' }))
+    await waitFor(() => expect(announced.at(-1)).toMatch(/^Non servono più: .*Al giorno/))
+    expect(screen.getByRole('tab', { name: 'Avvisi' })).toBeTruthy()
+  })
+
   it('un limite nascosto si salva com’era', async () => {
-    const item = automation({ id: 'a1', dayCapUsd: 2, needs: { effects: false, review: false, spends: false } })
+    const item = automation({ id: 'a1', dayCapUsd: 2, needs: { effects: false, review: false, spends: false, asks: false } })
     const { user, state, done } = setup({ kind: 'edit', item })
     await tab(user, 'Avvisi')
     await user.click(screen.getByRole('checkbox', { name: 'Quando riesce' }))

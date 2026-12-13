@@ -104,6 +104,28 @@ describe('le Proprietà a schede', () => {
     await waitFor(() => expect(tabNames()).toContain('Costi e riserva, 1 problema'))
   })
 
+  it('in modalità semplice, scrivere il prezzo che mancava non chiude le impostazioni avanzate né perde il fuoco', async () => {
+    const user = await open(DEFAULT_SETTINGS, 1)
+    select('Agente')
+    await user.click(within(props()).getByRole('tab', { name: 'Costi e riserva, 1 problema' }))
+    const price = within(props()).getByLabelText(/^Prezzo del testo inviato/)
+    await user.click(price)
+    await user.type(price, '3')
+    expect(within(props()).getByLabelText(/^Prezzo del testo ricevuto/)).toBeTruthy()
+    expect(document.activeElement).toBe(within(props()).getByLabelText(/^Prezzo del testo inviato/))
+    // Ora che non c'è più il problema, il pulsante chiude davvero.
+    await user.click(within(props()).getByRole('button', { name: 'Nascondi le impostazioni avanzate' }))
+    expect(within(props()).queryByLabelText(/^Prezzo del testo ricevuto/)).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it('finché c’è un problema su un campo avanzato, non c’è un pulsante che finge di nasconderle', async () => {
+    await open(DEFAULT_SETTINGS, 1)
+    select('Agente')
+    await waitFor(() => expect(tabNames()).toContain('Costi e riserva, 1 problema'))
+    expect(within(props()).queryByRole('button', { name: 'Nascondi le impostazioni avanzate' })).toBeNull()
+  })
+
   it('scegliere un servizio di riserva fa comparire i suoi campi, lo dice, e il fuoco resta sulla scelta', async () => {
     const user = await open()
     select('Classifica')
@@ -123,6 +145,17 @@ describe('le Proprietà a schede', () => {
     await user.selectOptions(within(props()).getByLabelText(/^Il testo/), 'empty')
     expect(within(props()).queryByLabelText(/^Parole/)).toBeNull()
     await waitFor(() => expect(said()).toContain('Non servono più: Parole.'))
+  })
+
+  it('andare a un problema di un modulo senza schede non cambia la scheda scelta per gli altri', async () => {
+    const user = await open()
+    select('Agente')
+    await user.click(within(props()).getByRole('tab', { name: 'Cosa può usare' }))
+    select('Condizione')
+    await user.clear(within(props()).getByLabelText(/^Parole/))
+    await user.click(await within(props()).findByRole('button', { name: /Parole/ }))
+    select('Agente')
+    expect(chosen()).toBe('Cosa può usare')
   })
 
   it('senza server MCP c’è il pulsante per aggiungerne uno', async () => {

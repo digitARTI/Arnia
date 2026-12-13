@@ -74,6 +74,9 @@ export interface ProjectNeeds {
   review: boolean
   /** Usa un modello che non è sicuramente sul computer: può spendere. */
   spends: boolean
+  /** Può fermarsi ad aspettare una risposta: un'Approvazione, un'azione con effetti (anche senza le domande
+   *  sugli effetti l'Agente e i server chiedono da sé) o un sito web nuovo. */
+  asks: boolean
 }
 
 export function projectNeeds(project: Project, localProfile: (id: string) => boolean | undefined): ProjectNeeds {
@@ -83,6 +86,7 @@ export function projectNeeds(project: Project, localProfile: (id: string) => boo
     review: powers.some((p) => p.kind === 'review'),
     // Un servizio che non si conosce, o non scelto, conta come uno in rete: nel dubbio, i limiti si vedono.
     spends: powers.some((p) => p.kind === 'model' && localProfile(p.profile) !== true),
+    asks: powers.some((p) => ['review', 'write', 'move', 'draft', 'server', 'web'].includes(p.kind)),
   }
 }
 

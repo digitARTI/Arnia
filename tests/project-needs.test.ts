@@ -20,7 +20,7 @@ const model = (profile: string, extra: Record<string, unknown> = {}) => ({ id: '
 
 describe('che cosa il progetto può fare', () => {
   it('un progetto solo sul computer, senza effetti né approvazioni, non ha bisogno di nulla', () => {
-    expect(projectNeeds(make([model('ollama')]), local)).toEqual({ effects: false, review: false, spends: false })
+    expect(projectNeeds(make([model('ollama')]), local)).toEqual({ effects: false, review: false, spends: false, asks: false })
   })
 
   it('un file salvato è un effetto, un’Approvazione si ferma a chiedere', () => {
@@ -38,6 +38,14 @@ describe('che cosa il progetto può fare', () => {
     expect(projectNeeds(outer, local).spends).toBe(true)
   })
 
+  it('si ferma a chiedere anche per un sito nuovo o per un’azione, non solo per un’Approvazione', () => {
+    const web = make([{ id: 'a', type: 'agent', name: 'Agente', config: { profile: 'ollama', model: 'x', web: true } }])
+    expect(projectNeeds(web, local)).toMatchObject({ effects: false, review: false, asks: true })
+    const writes = make([{ id: 'a', type: 'agent', name: 'Agente', config: { profile: 'ollama', model: 'x', writeFiles: true, folder: '/x' } }])
+    expect(projectNeeds(writes, local).asks).toBe(true)
+    expect(projectNeeds(make([model('ollama')]), local).asks).toBe(false)
+  })
+
   it('un servizio che non si conosce conta come uno che spende: nel dubbio, i limiti si vedono', () => {
     expect(projectNeeds(make([model('sparito')]), local).spends).toBe(true)
   })
@@ -50,6 +58,17 @@ describe('il motore dice che cosa può fare il progetto di ogni automazione', ()
     await r.hello(undefined, { webhookPort: 0 })
     await saveAutomation(r, agentProject(folder))
     const list = (await r.request({ type: 'automations.list' })) as { items: { needs?: unknown }[] }
-    expect(list.items[0].needs).toEqual({ effects: true, review: false, spends: false })
+    expect(list.items[0].needs).toEqual({ effects: true, review: false, spends: false, asks: true })
+  })
+
+  it('quando cambiano i servizi del computer, il pannello rilegge l’elenco', async () => {
+    const folder = workFolder()
+    const r = new Rig(archiveFile(), new FakeClock(), writeThenAnswer(), writer(folder, new Map()))
+    await r.hello(undefined, { webhookPort: 0 })
+    await saveAutomation(r, agentProject(folder))
+    const before = r.received.filter((m) => m.type === 'automations.changed').length
+    r.send({ type: 'config.update', profiles: [{ id: 'ollama', baseUrl: 'http://127.0.0.1:1', local: false }] })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(r.received.filter((m) => m.type === 'automations.changed').length).toBe(before + 1)
   })
 })

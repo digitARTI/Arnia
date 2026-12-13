@@ -181,12 +181,18 @@ describe('confronto della chiave a tempo costante', () => {
     }
     const almost = `${SECRET.slice(0, 42)}${SECRET[42] === 'A' ? 'B' : 'A'}`
     const far = newWebhookSecret()
-    // Riscaldamento, poi giri alternati: per ogni giro il rapporto tra chiave quasi giusta e chiave lontana.
-    // La mediana dei rapporti regge al rumore di una macchina carica; deve restare vicina a 1 (entro un fattore 3).
+    // Riscaldamento, poi giri alternati. Si confrontano i tempi più brevi di ciascuna chiave: il carico della
+    // macchina può solo allungare un giro, mai accorciarlo, quindi il minimo è la misura che il rumore non sposta.
+    // Il rapporto deve restare vicino a 1 (entro un fattore 3).
     time(almost)
     time(far)
-    const ratios = Array.from({ length: 9 }, () => time(almost) / time(far)).sort((x, y) => x - y)
-    const ratio = ratios[4]
+    let bestAlmost = Infinity
+    let bestFar = Infinity
+    for (let i = 0; i < 25; i++) {
+      bestAlmost = Math.min(bestAlmost, time(almost))
+      bestFar = Math.min(bestFar, time(far))
+    }
+    const ratio = bestAlmost / bestFar
     expect(ratio).toBeGreaterThan(1 / 3)
     expect(ratio).toBeLessThan(3)
   })

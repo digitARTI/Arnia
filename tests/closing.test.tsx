@@ -274,14 +274,16 @@ describe('tema, dimensione del testo e guida', () => {
     render(<App lang="it" />)
     await user.keyboard('{F1}')
     const guide = screen.getByRole('dialog', { name: 'Guida rapida' })
-    expect(within(guide).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+    // Una scheda per parte; il fuoco parte dalla prima.
+    expect(within(guide).getAllByRole('tab').map((h) => h.textContent)).toEqual([
       'Come è fatta la finestra',
       'Costruire un agente',
       'Eseguire',
       'Modelli e servizi',
       'File e impostazioni',
     ])
-    expect(document.activeElement?.className).toBe('guide')
+    expect(document.activeElement).toBe(within(guide).getByRole('tab', { name: 'Come è fatta la finestra' }))
+    expect(within(guide).getByRole('heading', { level: 3 }).textContent).toBe('Come è fatta la finestra')
     const results = await axe.run(guide, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations.map((v) => v.id)).toEqual([])
     fireEvent.click(within(guide).getByRole('button', { name: 'Chiudi' }))

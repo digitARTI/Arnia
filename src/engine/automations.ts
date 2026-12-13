@@ -249,12 +249,23 @@ export class Automations {
     return { ok }
   }
 
+  /** La copia congelata letta, una volta per impronta: la stessa impronta è sempre lo stesso progetto. */
+  private loaded = new Map<string, ReturnType<typeof loadProject>>()
+  private loadedOf(hash: string, project: unknown): ReturnType<typeof loadProject> {
+    let found = this.loaded.get(hash)
+    if (!found) {
+      found = loadProject(project)
+      this.loaded.set(hash, found)
+    }
+    return found
+  }
+
   list(): AutomationItem[] {
     return this.store.automations().map((row) => {
       const project = this.store.snapshotOf(row.snapshot_hash) as { name?: unknown } | null
       const cycleRisk = row.trigger_kind === 'file' ? this.cycleRiskOf(row.trigger_json, project) : null
       // Che cosa può fare la copia congelata: il modulo dell'automazione nasconde le scelte che non servono.
-      const loaded = project ? loadProject(project) : null
+      const loaded = project ? this.loadedOf(row.snapshot_hash, project) : null
       const needs = loaded?.ok ? projectNeeds(loaded.project, (id) => this.deps.local?.(id)) : null
       return {
         id: row.id,

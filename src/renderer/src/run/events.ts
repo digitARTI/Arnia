@@ -1,5 +1,6 @@
 // Gli eventi di un'esecuzione, come li manda il motore, diventano ciò che la persona vede e sente:
 // il disegno, i passi del Registro, gli annunci, il risultato. Qui non si esegue niente.
+import { flushSync } from 'react-dom'
 import type { Dispatch, SetStateAction } from 'react'
 import type { RunEvent } from '../../../shared/engine'
 import { builtinModules, ERROR_PORT, type Lang } from '../../../shared/modules'
@@ -205,7 +206,9 @@ export function followRun(view: EventView) {
           stream.ready = `${stream.ready} ${whole[0].trim()}`.trim()
           stream.pending = stream.pending.slice(whole[0].length)
           stream.spoke = true
-          stream.timer ||= setTimeout(() => announce(stream.cancel(), false), 0)
+          // La frase va sulla pagina subito: se la fine della risposta arrivasse prima del prossimo disegno,
+          // il suo annuncio prenderebbe il posto di questo e lo screen reader non sentirebbe mai la frase.
+          stream.timer ||= setTimeout(() => flushSync(() => announce(stream.cancel(), false)), 0)
         }
       }
     } else if (event.type === 'output') {

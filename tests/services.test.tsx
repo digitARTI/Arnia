@@ -230,7 +230,7 @@ describe('gestire i servizi AI dalla tastiera', () => {
     await user.keyboard('{Home}{Enter}')
     const form = screen.getByRole('dialog', { name: 'Aggiungi OpenAI' })
     expect(within(form).queryByLabelText('Indirizzo')).toBeNull()
-    const other = within(form).getByRole('button', { name: 'Usa un indirizzo diverso…' })
+    const other = within(form).getByRole('button', { name: 'Usa un indirizzo diverso…', description: 'Ora: https://api.openai.com/v1' })
     await user.click(other)
     const url = within(form).getByLabelText<HTMLInputElement>('Indirizzo')
     expect(url.value).toBe('https://api.openai.com/v1')

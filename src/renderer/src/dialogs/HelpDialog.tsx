@@ -18,14 +18,16 @@ function Guide(props: { t: Translate; close: () => void }): ReactNode {
         listClassName="tabs-row"
         panelClassName="tabs-panel guide"
         autofocus
-        focusablePanel
         tabs={PARTS.map((n) => ({ id: n, label: t(`help.${n}.h`) }))}
         selected={part}
         onSelect={setPart}
       >
-        {/* Il titolo resta anche dentro la scheda: con lo screen reader si salta da un titolo all'altro. */}
-        <h3>{t(`help.${part}.h`)}</h3>
-        <p>{t(`help.${part}.p`)}</p>
+        {/* Un documento che prende il fuoco: lo screen reader passa da solo in modalità lettura, e il testo
+            si scorre con le frecce. Il titolo resta dentro: si salta da un titolo all'altro. */}
+        <div role="document" tabIndex={0} aria-label={t(`help.${part}.h`)} className="guide-part">
+          <h3>{t(`help.${part}.h`)}</h3>
+          <p>{t(`help.${part}.p`)}</p>
+        </div>
       </Tabs>
       <div className="dialog-actions">
         <button type="button" onClick={close}>

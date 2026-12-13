@@ -1,5 +1,5 @@
 // Le Proprietà del modulo selezionato: un campo per ogni impostazione.
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { Sign } from '../../../shared/module-card'
 import {
   FIELD_TABS,
@@ -51,7 +51,12 @@ export function Properties(props: {
   const baseId = useId()
   const fieldOf = (id?: string) => def.fields.find((f) => f.id === id)
   // Un problema su un campo avanzato mostra da sé le impostazioni avanzate: il campo da correggere si deve vedere.
-  const advancedOpen = props.moreOpen || props.problems.some((p) => fieldOf(p.fieldId)?.advanced)
+  // Restano aperte anche dopo la correzione (le Proprietà ripartono a ogni modulo): chiuderle mentre si scrive
+  // farebbe sparire il campo con il fuoco.
+  const forcing = props.problems.some((p) => fieldOf(p.fieldId)?.advanced)
+  const [latched, setLatched] = useState(forcing)
+  if (forcing && !latched) setLatched(true)
+  const advancedOpen = props.moreOpen || latched
   const fields = visibleFields(def, config, props.fieldCtx, { advanced: advancedOpen })
   const hasAdvanced = visibleFields(def, config, props.fieldCtx, { advanced: true }).some((f) => f.advanced)
   const tabs = tabsOf(def, fields)
@@ -73,7 +78,14 @@ export function Properties(props: {
   useEffect(() => {
     const was = before.current
     before.current = { ids: shownIds, advanced: advancedOpen }
-    if (was.ids === shownIds || was.advanced !== advancedOpen) return
+    if (was.ids === shownIds) return
+    // Il controllo con il fuoco è sparito: il fuoco va alla scheda scelta o, senza schede, al primo controllo.
+    if (document.activeElement === document.body) {
+      const form = formRef.current
+      ;(form?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? form?.querySelector<HTMLElement>('input, select, textarea, button'))?.focus()
+    }
+    // Aprire o chiudere le impostazioni avanzate lo dice già il pulsante.
+    if (was.advanced !== advancedOpen) return
     const old = new Set(was.ids.split(' '))
     const now = new Set(shownIds.split(' '))
     const names = (ids: string[]) => ids.map((id) => fieldOf(id)?.label[lang] ?? id).join(', ')
@@ -84,8 +96,6 @@ export function Properties(props: {
       gone.length > 0 ? t('properties.hidden', { fields: names(gone) }) : '',
     ].filter(Boolean)
     if (parts.length > 0) props.announce(parts.join(' '))
-    // Il controllo con il fuoco è sparito con la sua scheda: il fuoco va alla scheda scelta.
-    if (document.activeElement === document.body) formRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- si guarda solo l'elenco dei campi a vista
   }, [shownIds, advancedOpen])
   /** Una riserva in rete senza prezzo non parte mai sotto un limite: "usa la riserva al limite" non ha effetto. */
@@ -249,8 +259,19 @@ export function Properties(props: {
       ) : (
         fieldsView
       )}
-      {hasAdvanced && (
-        <button type="button" className="more-fields" aria-expanded={advancedOpen} onClick={props.onMore}>
+      {/* Finché un problema le tiene aperte, un pulsante per nasconderle non farebbe niente: non c'è. */}
+      {hasAdvanced && !forcing && (
+        <button
+          type="button"
+          className="more-fields"
+          aria-expanded={advancedOpen}
+          onClick={() => {
+            if (latched) {
+              setLatched(false)
+              if (props.moreOpen) props.onMore()
+            } else props.onMore()
+          }}
+        >
           {advancedOpen ? t('properties.more.hide') : t('properties.more.show')}
         </button>
       )}

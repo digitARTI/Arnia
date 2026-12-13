@@ -96,7 +96,30 @@ export function AutomationForm(props: {
       : (item?.needs ?? null)
   const showCaps = !needs || needs.spends
   const showAsk = !needs || needs.effects
-  const showPending = !needs || needs.review || (askEffects && needs.effects)
+  const showPending = !needs || needs.asks
+  /** Un campo a vista: l'errore di un campo nascosto non conta (al salvataggio si tiene il valore di prima). */
+  const shownField = (field: string) => (field === 'hours' ? showPending : field === 'dayCap' || field === 'monthCap' ? showCaps : true)
+  // Le scelte che compaiono o spariscono in un'altra scheda si dicono una volta, come nelle Proprietà.
+  const shownNow = { caps: showCaps, ask: showAsk, pending: showPending }
+  const shownBefore = useRef(shownNow)
+  useEffect(() => {
+    const was = shownBefore.current
+    shownBefore.current = { caps: showCaps, ask: showAsk, pending: showPending }
+    const names = {
+      caps: [t('auto.form.dayCap'), t('auto.form.monthCap')],
+      ask: [t('auto.form.askEffects')],
+      pending: [t('auto.form.notify.approval'), t('auto.form.pendingHours')],
+    }
+    const keys = ['caps', 'ask', 'pending'] as const
+    const appeared = keys.filter((k) => shownNow[k] && !was[k]).flatMap((k) => names[k])
+    const gone = keys.filter((k) => !shownNow[k] && was[k]).flatMap((k) => names[k])
+    const parts = [
+      appeared.length > 0 ? t('properties.shown', { fields: appeared.join(', ') }) : '',
+      gone.length > 0 ? t('properties.hidden', { fields: gone.join(', ') }) : '',
+    ].filter(Boolean)
+    if (parts.length > 0) props.announce(parts.join(' '))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- si guarda solo che cosa è a vista
+  }, [showCaps, showAsk, showPending])
   const [errors, setErrors] = useState<Partial<Record<'name' | 'trigger' | 'dayCap' | 'monthCap' | 'hours', string>>>({})
   const [saving, setSaving] = useState(false)
   /** Il tipo scelto non ha ancora i suoi campi (lo riempie il suo pacchetto). */
@@ -134,7 +157,11 @@ export function AutomationForm(props: {
     project: project?.name ?? item?.projectName ?? '',
     trigger: triggerPhrase(),
     concurrency: t(`auto.form.summary.${concurrency}`),
-    caps: dayCap.trim() || monthCap.trim() ? t('auto.form.summary.caps', { day: capOf(dayCap), month: capOf(monthCap) }) : t('auto.form.summary.noCaps'),
+    caps: !showCaps
+      ? t('auto.form.summary.noSpend')
+      : dayCap.trim() || monthCap.trim()
+        ? t('auto.form.summary.caps', { day: capOf(dayCap), month: capOf(monthCap) })
+        : t('auto.form.summary.noCaps'),
     ask: t(askEffects ? 'auto.form.summary.ask' : 'auto.form.summary.noAsk'),
   })
     .replace(/\s+/g, ' ')
@@ -252,7 +279,7 @@ export function AutomationForm(props: {
   /** Il nome di una scheda; se ha errori lo dice. Tutte le schede restano nel documento, così i campi non perdono ciò che vi è scritto. */
   const tabLabel = (x: FormTab) => {
     const name = t(`auto.form.tab.${x}`)
-    const n = Object.keys(errors).filter((f) => TAB_OF[f as keyof typeof TAB_OF] === x).length
+    const n = Object.keys(errors).filter((f) => TAB_OF[f as keyof typeof TAB_OF] === x && shownField(f)).length
     if (n === 0) return name
     return n === 1 ? t('auto.form.tab.errors.one', { tab: name }) : t('auto.form.tab.errors.other', { tab: name, n: String(n) })
   }

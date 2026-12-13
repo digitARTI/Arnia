@@ -18,6 +18,11 @@ describe('la guida a schede', () => {
     expect(document.activeElement).toBe(tabs[1])
     expect(screen.getByRole('tabpanel').textContent).toContain(t('help.2.p' as never))
     expect(screen.getByRole('heading', { name: t('help.2.h' as never) })).toBeTruthy()
+    // Il testo è un documento che prende il fuoco con Tab: lo screen reader passa da solo in modalità lettura.
+    await user.keyboard('{Tab}')
+    const text = screen.getByRole('document', { name: t('help.2.h' as never) })
+    expect(document.activeElement).toBe(text)
+    expect(screen.getByRole('tabpanel').getAttribute('tabindex')).toBeNull()
     const result = await axe.run(screen.getByRole('dialog'), { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } })
     expect(result.violations).toEqual([])
   })

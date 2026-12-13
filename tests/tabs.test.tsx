@@ -47,6 +47,17 @@ describe('le schede', () => {
     expect(screen.getByRole('tab', { name: 'Terza' }).getAttribute('aria-selected')).toBe('true')
     await user.keyboard('{Home}')
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Prima' }))
+    // In fila contano solo sinistra e destra: su e giù restano allo screen reader e alla pagina.
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Prima' }))
+  })
+
+  it('in colonna contano su e giù, non sinistra e destra', async () => {
+    const user = userEvent.setup()
+    render(<Prova orientation="vertical" />)
+    await user.click(screen.getByRole('tab', { name: 'Prima' }))
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Prima' }))
     await user.keyboard('{ArrowDown}')
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Seconda, 1 problema' }))
   })

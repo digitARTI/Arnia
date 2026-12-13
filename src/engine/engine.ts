@@ -348,7 +348,11 @@ export class Engine {
 
   private configure(message: Extract<FromMain, { type: 'hello' } | { type: 'config.update' }>): void {
     if (message.lang) this.lang = message.lang
-    if (message.profiles) this.profiles = new Map(message.profiles.map((p) => [p.id, p]))
+    if (message.profiles) {
+      this.profiles = new Map(message.profiles.map((p) => [p.id, p]))
+      // Un servizio passato da sul computer a in rete cambia quali scelte servono alle automazioni: il pannello rilegge.
+      if (message.type === 'config.update' && this.automations) this.send({ type: 'automations.changed' })
+    }
     if (message.settings) {
       const before = webhookPortOf(this.settings)
       this.settings = { ...this.settings, ...message.settings }

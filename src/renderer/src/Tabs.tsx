@@ -22,8 +22,6 @@ export function Tabs<T extends string>(props: {
   autofocus?: boolean
   /** Per chi deve portare il fuoco su una scheda da fuori (il pannello, da una notifica). */
   tabRef?: (id: T, el: HTMLButtonElement | null) => void
-  /** Il pannello prende il fuoco con Tab: serve quando dentro c'è solo testo da scorrere (la guida). */
-  focusablePanel?: boolean
   /** Attributi in più dell'elenco (il pannello lo usa come regione). */
   listProps?: Record<string, string>
   children: ReactNode
@@ -35,14 +33,9 @@ export function Tabs<T extends string>(props: {
   const tabId = (id: T) => `${base}-tab-${id}`
   const onKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const at = tabs.findIndex((tab) => tab.id === shown)
-    const moves: Record<string, number> = {
-      ArrowRight: at + 1,
-      ArrowDown: at + 1,
-      ArrowLeft: at - 1,
-      ArrowUp: at - 1,
-      Home: 0,
-      End: tabs.length - 1,
-    }
+    // Le frecce seguono l'orientamento, come nello schema delle schede: in fila sinistra e destra, in colonna su e giù.
+    const [back, forward] = props.orientation === 'vertical' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight']
+    const moves: Record<string, number> = { [forward]: at + 1, [back]: at - 1, Home: 0, End: tabs.length - 1 }
     if (!(event.key in moves)) return
     event.preventDefault()
     const next = tabs[(moves[event.key] + tabs.length) % tabs.length].id
@@ -86,7 +79,6 @@ export function Tabs<T extends string>(props: {
           role="tabpanel"
           id={`${base}-panel`}
           aria-labelledby={tabId(shown)}
-          tabIndex={props.focusablePanel ? 0 : undefined}
         >
           {props.children}
         </div>
