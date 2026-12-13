@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createOcr, OcrError } from '../src/documents/ocr'
 
@@ -74,7 +75,8 @@ describe('OCR del sistema: il cliente', () => {
     const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
     const result = ocr.read('/doc/scansione.pdf', [3, 4])
     await nextRequest(children[0])
-    expect(calls[0].command).toBe('/risorse/ocr/mac/arnia-ocr')
+    // Il percorso si compone con path.join: con le barre del sistema su cui gira la prova.
+    expect(calls[0].command).toBe(join('/risorse', 'ocr', 'mac', 'arnia-ocr'))
     const req = children[0].requests[0]
     expect(req).toEqual({ id: req.id, file: '/doc/scansione.pdf', pages: [3, 4], langs: ['it-IT', 'en-US'] })
     children[0].reply({ id: req.id, pages: [{ page: 3, text: 'Città' }, { page: 4, text: 'marzo' }] }, true)

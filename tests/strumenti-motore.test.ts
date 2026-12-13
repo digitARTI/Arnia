@@ -230,6 +230,8 @@ describe('nel motore, dopo il cancello', () => {
     const first = await begun(1)
     expect((await rig.ended(first!.runId as string)).outcome).toBe('done')
     expect(existsSync(join(root, 'Fatture', 'nuova.pdf'))).toBe(true)
+    // Di un PDF il testo lo chiede al principale (document.text), che qui risponde che non si legge.
+    expect(rig.received.filter((m) => m.type === 'document.text').map((m) => m.path)).toEqual([join(root, 'nuova.pdf')])
     // Il file è arrivato in Fatture/: è lo spostamento di Arnia, non un file nuovo.
     await flow(8_000)
     expect(rig.received.filter((m) => m.type === 'gate.begin')).toHaveLength(1)

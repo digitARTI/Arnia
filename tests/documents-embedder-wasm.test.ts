@@ -13,8 +13,11 @@ afterEach(() => vi.restoreAllMocks())
 
 // Il motore WASM del Mac Intel con il modello vero, forzato con piattaforma e architettura finte: serve un file a
 // parte, perché transformers.js sceglie il motore una volta sola per processo.
+// Non su Windows: il motore WASM esiste solo per il Mac Intel (chooseBackend), e onnxruntime-web importa la sua colla
+// .mjs da `wasmPaths`, che su Windows (C:\…) non è un URL valido per import(). Lì l'embedder usa onnxruntime-node.
+const suWindows = process.platform === 'win32'
 for (const [name, platform, arch] of [['motore WASM (Mac Intel)', 'darwin', 'x64']] as const) {
-  describe.skipIf(!present)(`embedder con il modello vero, ${name}`, () => {
+  describe.skipIf(!present || suWindows)(`embedder con il modello vero, ${name}`, () => {
     it('«affitto» è più vicino a «locazione» che a «ricetta»; 384 dimensioni; niente rete', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch')
       const embedder = await createEmbedder({ modelDir, platform, arch })

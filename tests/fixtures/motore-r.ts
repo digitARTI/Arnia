@@ -69,6 +69,11 @@ export class Rig {
   gate: (m: Message) => unknown = () => ({ ok: true })
   /** La risposta a gate.authorize, per gli strumenti che il motore esegue da sé (Sposta file, Salva bozza email). */
   authorize: (m: Message) => unknown = () => ({ ok: true })
+  /**
+   * La risposta a document.text (il testo di un PDF o Word arrivato in una cartella osservata), come la dà il
+   * principale. Senza, il motore aspetterebbe DOCUMENT_TEXT_TIMEOUT (7 minuti veri) prima di partire.
+   */
+  documentText: (m: Message) => unknown = () => ({ text: null, more: 0 })
   /** Gli strumenti dei server che il finto principale offre. */
   serverTools: Record<string, unknown>[] = []
   /** L'impronta della chiave di un webhook, come la dà il custode del principale (W). */
@@ -105,6 +110,7 @@ export class Rig {
     else if (m.type === 'secret.get') this.reply(m, this.secret(m))
     else if (m.type === 'gate.begin') this.reply(m, this.gate(m))
     else if (m.type === 'gate.authorize') this.reply(m, this.authorize(m))
+    else if (m.type === 'document.text') this.reply(m, this.documentText(m))
     else if (m.type === 'mcp.tools') this.reply(m, { ok: true, tools: this.serverTools })
     else if (m.type === 'tool.run') this.onTool(m.request as Record<string, unknown>, (body) => this.reply(m, body))
     for (const listener of [...this.listeners]) listener(m)

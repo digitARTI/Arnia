@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [react()],
   test: {
-    environment: 'jsdom',
+    // jsdom senza @napi-rs/canvas (tests/fixtures/ambiente-jsdom.ts).
+    environment: './tests/fixtures/ambiente-jsdom.ts',
     globals: true,
     include: ['tests/**/*.test.{ts,tsx}'],
     coverage: {
