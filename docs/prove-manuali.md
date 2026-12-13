@@ -667,6 +667,21 @@ Passi per la prima tappa del linguaggio comune (design in `docs/superpowers/spec
 | 43.6 | Con un problema nel progetto, F6 passa per la zona Problemi. Correggi l'ultimo problema stando dentro la zona: la zona sparisce, il fuoco va alle Proprietà e non si perde. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
 | 43.7 | Apri un progetto vecchio con moduli chiamati "Ingresso" e "Uscita": i nomi restano, il tipo si legge "Domanda" e "Risposta", ed esegue fino alla fine. | Come descritto nel passo | Tutti |
 
+## 44. Il linguaggio comune, seconda tappa: finestre, Impostazioni e configurazione guidata
+
+Passi per la seconda tappa (design in `docs/superpowers/specs/2026-12-13-linguaggio-comune-tappa-2-design.md`).
+
+| Passo | Che cosa fare e che cosa si sente | Atteso | Vale per |
+| --- | --- | --- | --- |
+| 44.1 | Esegui un progetto con un'Approvazione umana. All'apertura della finestra si sente il messaggio come titolo, poi "Da {nome}, Approvazione umana.", poi l'etichetta "Testo da controllare" e il campo. Il messaggio non si ripete. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.2 | Nella stessa finestra, Tab fino ai pulsanti: Approva, Rifiuta, Ferma l'esecuzione. Approva è il pulsante principale; Ferma l'esecuzione si annuncia come gli altri. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.3 | Esegui un progetto con una Domanda: si sente la domanda come titolo, "Da Domanda, …" e il campo "La tua risposta". | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.4 | Apri un progetto ricevuto: "Che cosa può fare" dice subito i segni del progetto (per esempio "Si ferma per farti approvare.") e poi solo le sezioni che lo riguardano. Il pulsante si chiama "Ho capito". | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.5 | Apri le Impostazioni: il fuoco è sulla scheda Generale e si sente "scheda, 1 di N". Freccia giù fino ad Aspetto: le scelte cambiano; Tab entra nelle scelte. Chiudi e riapri: si riparte da Aspetto. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.6 | Nella configurazione guidata (Aiuto → Configurazione guidata) vai al passo 5: si sente "Come è fatto un progetto, passo 5 di 6", poi il percorso "Domanda, Modello, Risposta" e un elenco di sei famiglie, ognuna con nome e che cosa fa. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.7 | Nella pagina Progetti, su una riga: si sente il nome, la descrizione del progetto e, nella colonna "Fatto di", le famiglie a parole ("parte, pensa, risponde"). | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+| 44.8 | Nel pannello Automazioni premi F1: si apre la finestra con i tasti del pannello; "Ho capito" la chiude e il fuoco torna dov'era. | Come descritto nel passo | Mac e Windows, NVDA e VoiceOver |
+
 ## Cose che nessuna prova della tappa 3 ha coperto
 
 Da provare appena possibile, perché non sono state verificate nemmeno in automatico sull'app vera:

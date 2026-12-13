@@ -112,7 +112,9 @@ test.describe('approvazione umana', () => {
   const prepara = async () => {
     await apriProgetto(arnia, progettoDiProva(join(ROOT, 'e2e/progetti/bozza.arnia.json'), servizio))
     await esegui(arnia.page, 'Scrivi a Marta che arrivo domani.')
-    const richiesta = arnia.page.getByRole('dialog', { name: 'Controllo: serve la tua approvazione' })
+    // Il titolo è la domanda del modulo; da quale modulo arriva lo dice la descrizione.
+    const richiesta = arnia.page.getByRole('dialog', { name: 'Va bene questo testo?' })
+    await expect(richiesta).toHaveAccessibleDescription(/^Da Controllo, Approvazione umana\./)
     const testo = richiesta.getByRole('textbox', { name: /^Testo da controllare/ })
     // Il fuoco va sul testo da controllare.
     await expect(testo).toBeFocused()

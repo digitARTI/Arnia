@@ -211,6 +211,16 @@ for (const ui of ['visual', 'essential'] as const) {
   }
 }
 
+test('con i colori forzati gli inneschi, lo stato e "Ferma tutto" restano distinguibili', async () => {
+  const page = await apriPannello(arnia)
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' })
+  await expect(page.getByRole('table', { name: /automazioni/ })).toBeVisible()
+  await expect(page.locator('.trigger-icon').first()).toBeVisible()
+  await finiteLeAnimazioni(page)
+  mkdirSync(SCHERMATE, { recursive: true })
+  await page.screenshot({ path: join(SCHERMATE, 'automazioni-colori-forzati.png'), fullPage: true })
+})
+
 test('al 200% di zoom il pannello scorre tutto insieme e i comandi restano raggiungibili', async () => {
   const page = await apriPannello(arnia)
   await page.setViewportSize({ width: 640, height: 450 })
