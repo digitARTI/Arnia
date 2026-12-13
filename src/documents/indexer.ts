@@ -90,7 +90,7 @@ export interface IndexerDeps {
   embedder: Embedder | null
   /** La cartella (assoluta) di una fonte. */
   roots: (sourceId: number) => string
-  clock: { now(): number; setTimeout: typeof setTimeout }
+  clock: { now(): number; setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }
   onStatus(s: IndexStatus): void
   /** Nomi di file e motivi, mai il contenuto. */
   onLog?(level: LogLevel, text: string): void
@@ -180,17 +180,24 @@ export function createIndexer(deps: IndexerDeps): Indexer {
   }
   const waitWake = () => new Promise<void>((resolve) => wakers.push(resolve))
 
-  const sleepers = new Set<() => void>()
-  const sleep = (ms: number) =>
-    new Promise<void>((resolve) => {
-      const done = () => {
-        sleepers.delete(done)
-        resolve()
-      }
-      sleepers.add(done)
-      const handle = clock.setTimeout(done, ms) as unknown as { unref?: () => void }
-      handle?.unref?.()
-    })
+  /** Fine di una pagina o di un gruppo: le domande in attesa partono subito, senza aspettare il punto di sosta. */
+  const release = () => {
+    busy = false
+    for (let job = jobs.shift(); job; job = jobs.shift()) void job()
+  }
+
+  // Timer dell'orologio ancora vivi: chiudere li ferma tutti.
+  const timers = new Map<ReturnType<typeof setTimeout>, () => void>()
+  const after = (ms: number, fn: () => void) => {
+    if (closed) return fn()
+    const handle = clock.setTimeout(() => {
+      timers.delete(handle)
+      fn()
+    }, ms)
+    ;(handle as unknown as { unref?: () => void })?.unref?.()
+    timers.set(handle, fn)
+  }
+  const sleep = (ms: number) => new Promise<void>((resolve) => after(ms, resolve))
 
   // --- stato ---
 
@@ -240,6 +247,19 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     deps.onStatus(status())
   }
 
+  /** Uno stato che non deve perdersi (pausa, ripresa): subito se è passato un secondo, se no appena passa. */
+  let trailing = false
+  function emitSoon(): void {
+    if (closed || trailing) return
+    const wait = STATUS_MS - (clock.now() - lastEmit)
+    if (wait <= 0) return emit(true)
+    trailing = true
+    after(wait, () => {
+      trailing = false
+      emit(true)
+    })
+  }
+
   // --- domande e pausa ---
 
   async function runJob<T>(job: () => Promise<T>): Promise<T> {
@@ -254,14 +274,9 @@ export function createIndexer(deps: IndexerDeps): Indexer {
 
   /** Tra due pagine o due gruppi: passano le domande in attesa, si aspetta la ripresa, ci si ferma se si chiude. */
   async function checkpoint(): Promise<void> {
-    busy = false
+    release()
     for (;;) {
       if (closed) throw abortError()
-      const job = jobs.shift()
-      if (job) {
-        await job()
-        continue
-      }
       if (runningJobs > 0 || paused) {
         await waitWake()
         continue
@@ -337,6 +352,8 @@ export function createIndexer(deps: IndexerDeps): Indexer {
   }
 
   async function readOne(item: Item): Promise<void> {
+    // Un elenco vecchio può aver rimesso in coda un documento già finito o tolto: si legge solo ciò che è in attesa.
+    if (store.document(item.id)?.state !== 'pending') return
     const path = pathOf(item)
     current = item
     emit()
@@ -385,6 +402,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       try {
         const got = await deps.ocr.read(path, image ? null : [n], abort.signal)
         const text = got.map((g) => g.text).join('\n').trim()
+        ocrUnavailable = false
         if (target && text) {
           target.text = text
           target.ocr = true
@@ -429,7 +447,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
         vectors = []
       }
     }
-    busy = false
+    release()
     if (!(await unchanged(path, before))) return requeue(item)
     store.setSignature(item.id, before)
     store.saveDocument(item.id, parents, children, vectors, done, reason)
@@ -454,7 +472,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       revectorFailed = true
       return false
     } finally {
-      busy = false
+      release()
     }
     emit()
     return true
@@ -475,7 +493,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
           // un errore inatteso: il documento resta in attesa e si riprova al prossimo sync
           log('error', `«${item.rel}» non letto: ${message(error)}`)
         } finally {
-          busy = false
+          release()
           if (current?.id === item.id) current = null
         }
         emit()
@@ -483,7 +501,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     } catch (error) {
       if (!isAbort(error)) log('error', `lettura interrotta: ${message(error)}`)
     } finally {
-      busy = false
+      release()
       current = null
     }
   }
@@ -581,18 +599,21 @@ export function createIndexer(deps: IndexerDeps): Indexer {
           continue
         }
         const item = { id: doc.id, source: source.id, rel }
-        if (doc.state === 'pending') {
+        // l'elenco è stato preso prima delle attese di questo ciclo: lo stato si ricontrolla adesso
+        const now = store.document(doc.id)
+        if (!now) continue
+        if (now.state === 'pending') {
           enqueue(item, sig)
           continue
         }
-        if (doc.size === sig.size && doc.mtime === sig.mtime) continue
+        if (now.size === sig.size && now.mtime === sig.mtime) continue
         let sha256 = ''
         try {
           sha256 = await sha256Of(join(root, ...rel.split('/')))
         } catch {
           // illeggibile adesso: lo si mette in coda, la lettura dirà perché
         }
-        if (sha256 && sha256 === doc.sha256) {
+        if (sha256 && sha256 === now.sha256) {
           store.setSignature(doc.id, { ...sig, sha256 })
           continue
         }
@@ -639,22 +660,32 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     sync,
     async rebuild() {
       if (closed) return
-      for (const d of store.documents()) {
-        if (current?.id === d.id) continue
-        store.markPending(d.source, d.rel, { size: d.size, mtime: d.mtime, sha256: '' })
+      ocrUnavailable = false
+      // Solo le fonti raggiungibili adesso: quelle su un disco staccato tengono il loro contenuto.
+      for (const source of store.sources()) {
+        try {
+          await readdir(deps.roots(source.id))
+        } catch {
+          log('warn', 'una fonte non si raggiunge: non si rilegge')
+          continue
+        }
+        for (const d of store.documents(source.id)) {
+          if (current?.id === d.id || d.reason === 'unsupported') continue
+          store.markPending(d.source, d.rel, { size: d.size, mtime: d.mtime, sha256: '' })
+        }
       }
       await sync()
     },
     pause() {
       if (paused || closed) return
       paused = true
-      emit(true)
+      emitSoon()
     },
     resume() {
       if (!paused || closed) return
       paused = false
       wake()
-      emit(true)
+      emitSoon()
     },
     yieldTo<T>(job: () => Promise<T>): Promise<T> {
       if (closed) return Promise.reject(new Error('La lettura dei documenti è chiusa'))
@@ -683,7 +714,11 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       closed = true
       abort.abort()
       wake()
-      for (const done of [...sleepers]) done()
+      for (const [handle, fn] of [...timers]) {
+        clock.clearTimeout(handle)
+        timers.delete(handle)
+        fn()
+      }
       closing = (async () => {
         await worker
         await chain

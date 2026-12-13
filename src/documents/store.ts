@@ -20,6 +20,30 @@ export interface DocRow {
   ocrPages: number[]
 }
 
+interface RawDoc {
+  id: number
+  source: number
+  rel: string
+  size: number
+  mtime: number
+  sha256: string
+  state: DocRow['state']
+  reason: DocRow['reason']
+  ocr_pages: string
+}
+
+const toDocRow = (r: RawDoc): DocRow => ({
+  id: r.id,
+  source: r.source,
+  rel: r.rel,
+  size: r.size,
+  mtime: r.mtime,
+  sha256: r.sha256,
+  state: r.state,
+  reason: r.reason,
+  ocrPages: JSON.parse(r.ocr_pages) as number[],
+})
+
 type SourceKind = 'folder' | 'uploads'
 interface SourceRow { id: number; kind: SourceKind; path: string; recursive: boolean }
 
@@ -228,33 +252,19 @@ export class DocumentStore {
     })
   }
 
+  /** Un documento solo, per id (per ricontrollarne lo stato senza rileggere l'elenco intero). */
+  document(id: number): DocRow | undefined {
+    const row = this.db.prepare('SELECT * FROM documents WHERE id = ?').get(id) as RawDoc | undefined
+    return row ? toDocRow(row) : undefined
+  }
+
   documents(source?: number): DocRow[] {
     const rows = (
       source === undefined
         ? this.db.prepare('SELECT * FROM documents ORDER BY id').all()
         : this.db.prepare('SELECT * FROM documents WHERE source = ? ORDER BY id').all(source)
-    ) as {
-      id: number
-      source: number
-      rel: string
-      size: number
-      mtime: number
-      sha256: string
-      state: DocRow['state']
-      reason: DocRow['reason']
-      ocr_pages: string
-    }[]
-    return rows.map((r) => ({
-      id: r.id,
-      source: r.source,
-      rel: r.rel,
-      size: r.size,
-      mtime: r.mtime,
-      sha256: r.sha256,
-      state: r.state,
-      reason: r.reason,
-      ocrPages: JSON.parse(r.ocr_pages) as number[],
-    }))
+    ) as unknown as RawDoc[]
+    return rows.map(toDocRow)
   }
 
   /** Segna il documento come da leggere (nuovo o cambiato). I brani vecchi si tolgono: un documento a metà non si cerca. */

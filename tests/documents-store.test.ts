@@ -170,6 +170,15 @@ for (const [name, loadVec, expectVec] of modes) {
       expect(store.documents()[0]).toMatchObject({ state: 'ready', reason: 'ocr-limit', ocrPages: [1, 2] })
     })
 
+    it('un documento si ritrova per id', () => {
+      const store = open()
+      store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+      const id = store.markPending(store.sources()[0].id, 'a.txt', sig)
+      expect(store.document(id)).toMatchObject({ id, rel: 'a.txt', state: 'pending' })
+      store.remove(id)
+      expect(store.document(id)).toBeUndefined()
+    })
+
     it('aggiornare la firma non tocca brani né stato', () => {
       const store = open()
       store.setSources([{ kind: 'folder', path: '/c', recursive: false }])

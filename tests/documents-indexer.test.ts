@@ -22,6 +22,7 @@ function fakeClock() {
       t += ms
       return setImmediate(fn)
     }) as unknown as typeof setTimeout,
+    clearTimeout: ((handle: ReturnType<typeof setImmediate>) => clearImmediate(handle)) as unknown as typeof clearTimeout,
   }
 }
 
@@ -103,6 +104,7 @@ interface Setup {
   limits?: Partial<IndexLimits>
   recursive?: boolean
   clock?: ReturnType<typeof fakeClock>
+  roots?: (source: number) => string
 }
 
 function setup(opts: Setup) {
@@ -120,7 +122,7 @@ function setup(opts: Setup) {
     extract: opts.extract ?? fakeExtract(extractCalls),
     ocr: opts.ocr ?? fakeOcr(ocrCalls),
     embedder: opts.embedder === undefined ? fakeEmbedder(embedCalls) : opts.embedder,
-    roots: () => opts.root,
+    roots: opts.roots ?? (() => opts.root),
     clock,
     onStatus: (status) => statuses.push({ at: clock.now(), status }),
     onLog: (level, text) => logs.push({ level, text }),
@@ -486,6 +488,152 @@ describe('indicizzatore: lettura delle fonti', () => {
 
     // a lettura ferma la domanda passa subito
     expect(await t.indexer.yieldTo(async () => 'subito')).toBe('subito')
+  })
+
+  for (const withEmbedder of [true, false]) {
+    it(`una domanda durante l'ultima pagina dell'ultimo documento risponde subito (${withEmbedder ? 'con' : 'senza'} embedder)`, async () => {
+      const root = folder({ 'a.pdf': pdf('', '') })
+      const started = deferred()
+      const last = deferred()
+      const t = setup({
+        root,
+        embedder: withEmbedder ? undefined : null,
+        ocr: fakeOcr([], async (pages) => {
+          if (pages![0] === 2) {
+            started.resolve()
+            await last.promise
+          }
+          return [{ page: pages![0], text: `pagina ${pages![0]} letta` }]
+        }),
+      })
+      await t.indexer.sync()
+      await started.promise
+      const answer = t.indexer.yieldTo(async () => 'risposta')
+      last.resolve()
+      expect(await answer).toBe('risposta')
+      await t.indexer.idle()
+      expect(byRel(t.store)['a.pdf'].state).toBe('ready')
+    })
+  }
+
+  it("una domanda durante l'ultimo gruppo di vettori risponde senza aspettare un altro documento", async () => {
+    const root = folder({ 'a.txt': 'alfa beta gamma' })
+    const started = deferred()
+    const last = deferred()
+    const base = fakeEmbedder([])
+    const t = setup({
+      root,
+      embedder: {
+        ...base,
+        async passages(texts, signal) {
+          started.resolve()
+          await last.promise
+          return base.passages(texts, signal)
+        },
+      },
+    })
+    await t.indexer.sync()
+    await started.promise
+    const answer = t.indexer.yieldTo(async () => 'risposta')
+    last.resolve()
+    expect(await answer).toBe('risposta')
+    await t.indexer.idle()
+  })
+
+  it('un sync con un elenco vecchio non rilegge un documento appena finito', async () => {
+    const root = folder({ 'a.txt': 'alfa beta gamma' })
+    const t = setup({ root })
+    await t.indexer.sync()
+    // l'elenco che un sync aveva preso mentre «a.txt» era ancora in attesa
+    const stale = t.store.documents()
+    expect(stale[0].state).toBe('pending')
+    await t.indexer.idle()
+    expect(t.extractCalls).toEqual(['a.txt'])
+    const real = t.store.documents.bind(t.store)
+    t.store.documents = (source?: number) => (source === undefined ? real() : stale)
+    await t.indexer.sync()
+    await t.indexer.idle()
+    t.store.documents = real
+    expect(t.extractCalls).toEqual(['a.txt'])
+    expect(byRel(t.store)['a.txt'].state).toBe('ready')
+  })
+
+  it('«Rileggi tutto» lascia stare le fonti che non si raggiungono', async () => {
+    const vicina = folder({ 'a.txt': 'alfa' })
+    const lontana = folder({ 'b.txt': 'beta' })
+    const paths = new Map<number, string>()
+    const t = setup({ root: vicina, roots: (id) => paths.get(id)! })
+    t.store.setSources([
+      { kind: 'folder', path: vicina, recursive: true },
+      { kind: 'folder', path: lontana, recursive: true },
+    ])
+    for (const s of t.store.sources()) paths.set(s.id, s.path)
+    await t.indexer.sync()
+    await t.indexer.idle()
+    const { rmSync } = await import('node:fs')
+    rmSync(lontana, { recursive: true })
+    await t.indexer.rebuild()
+    await t.indexer.idle()
+    expect(byRel(t.store)['b.txt']).toMatchObject({ state: 'ready' })
+    expect(t.store.keyword('beta', 5)).toHaveLength(1)
+    expect(t.extractCalls.sort()).toEqual(['a.txt', 'a.txt', 'b.txt'])
+    expect(t.indexer.status()).toMatchObject({ reading: 0, ready: 2 })
+  })
+
+  it("l'OCR che torna a rispondere toglie l'avviso", async () => {
+    const root = folder({ 'a.png': 'uno' })
+    let available = false
+    const t = setup({
+      root,
+      ocr: fakeOcr([], (pages) => {
+        if (!available) throw new OcrError('unavailable')
+        return [{ page: pages?.[0] ?? null, text: 'testo letto' }]
+      }),
+    })
+    await t.indexer.sync()
+    await t.indexer.idle()
+    expect(t.indexer.status().ocrUnavailable).toBe(true)
+    available = true
+    await t.indexer.rebuild()
+    await t.indexer.idle()
+    expect(t.indexer.status().ocrUnavailable).toBe(false)
+    expect(byRel(t.store)['a.png']).toMatchObject({ state: 'ready' })
+  })
+
+  it('pausa e ripresa rispettano il ritmo dello stato e chiudere ferma i timer', async () => {
+    const root = folder({ 'a.txt': 'alfa' })
+    const clock = fakeClock()
+    const t = setup({ root, clock })
+    t.indexer.pause()
+    t.indexer.resume()
+    t.indexer.pause()
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r))
+    const times = t.statuses.map((s) => s.at)
+    for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(1000)
+    expect(t.statuses.at(-1)?.status.paused).toBe(true)
+
+    const cleared: unknown[] = []
+    const pending: unknown[] = []
+    const slow = setup({
+      root,
+      clock: {
+        now: () => 0,
+        setTimeout: ((fn: () => void, ms: number) => {
+          const h = setTimeout(fn, ms)
+          pending.push(h)
+          return h
+        }) as unknown as typeof setTimeout,
+        clearTimeout: ((h: ReturnType<typeof setTimeout>) => {
+          cleared.push(h)
+          clearTimeout(h)
+        }) as unknown as typeof clearTimeout,
+      },
+    })
+    await slow.indexer.sync() // il file aspetta i suoi 2 s
+    while (pending.length === 0) await new Promise((r) => setImmediate(r))
+    await slow.close()
+    expect(pending.length).toBeGreaterThan(0)
+    expect(cleared).toEqual(expect.arrayContaining(pending))
   })
 
   it('con needsVectors rifà solo i vettori', async () => {
