@@ -820,6 +820,9 @@ export function App(props: {
     if (opened) loadOpened(opened)
   }
 
+  /** Quante aperture ci sono state: un conto dei problemi arrivato tardi vale solo per l'ultima. */
+  const openings = useRef(0)
+
   const loadOpened = (opened: OpenedFile) => {
     if (opened.missing) return announce(t('recent.missing', { file: fileName(opened.path) }))
     if (opened.text === null) return announce(t('file.error.too-big'))
@@ -834,10 +837,14 @@ export function App(props: {
     // Le impostazioni che il tipo di un modulo non dichiara non devono poter cambiare nulla: si tolgono, e si dice dove.
     const { project: sane, dropped } = sanitizeProject(loaded.project)
     replaceProject(sane, opened.path)
+    const opening = ++openings.current
+    const countWith = (folders: DocumentFolderInfo[] | null) => {
+      const ctx = folders ? { ...fieldCtx, folderAuthorized: (path: string) => folders.find((f) => f.path === path)?.authorized } : fieldCtx
+      return problemsWith(sane, ctx).length
+    }
     /** L'annuncio di apertura, con i problemi contati sapendo (se si sa) quali cartelle sono autorizzate qui. */
     const said = (folders: DocumentFolderInfo[] | null) => {
-      const ctx = folders ? { ...fieldCtx, folderAuthorized: (path: string) => folders.find((f) => f.path === path)?.authorized } : fieldCtx
-      const count = problemsWith(sane, ctx).length
+      const count = countWith(folders)
       announce(
         [
           t(count === 1 ? 'file.opened.one' : 'file.opened.other', {
@@ -861,9 +868,21 @@ export function App(props: {
           const file = projectFileOf(opened.path, await dirOf())
           if (file) {
             let timer: ReturnType<typeof setTimeout> | undefined
+            const asked = documentsApi.status(file)
             const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), FOLDERS_WAIT_MS)))
-            const reply = await Promise.race([documentsApi.status(file), late]).finally(() => clearTimeout(timer))
+            const reply = await Promise.race([asked, late]).finally(() => clearTimeout(timer))
             if (reply?.folders) folders = reply.folders
+            else if (reply === null) {
+              // Il processo dei documenti è lento (appena partito): si apre ora, e se le autorizzazioni cambiano il
+              // conto lo si dice una volta quando arrivano, solo se nel frattempo non si è aperto altro.
+              const before = countWith(null)
+              said(null)
+              const got = await asked.catch(() => null)
+              if (!got?.folders || opening !== openings.current) return
+              const now = countWith(got.folders)
+              if (now !== before) announce(t(now === 1 ? 'file.problemsNow.one' : 'file.problemsNow.other', { problems: String(now) }))
+              return
+            }
           }
         } catch {
           // Il processo dei documenti non risponde: si conta senza, come prima.

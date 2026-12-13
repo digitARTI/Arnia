@@ -803,8 +803,16 @@ const clean: Project = {
 }
 
 /** L'editor con la cartella dei progetti finta: il file su "disco" è `files[FILE]`. */
-function editor(project: Project = clean, folders: DocumentFolderInfo[] = []) {
+/** `slow`: le risposte di status aspettano questa promessa (un processo dei documenti appena partito). */
+function editor(project: Project = clean, folders: DocumentFolderInfo[] = [], slow?: Promise<void>) {
   const docs = fakeDocs({ folders })
+  if (slow) {
+    const status = docs.api.status
+    docs.api.status = async (file) => {
+      await slow
+      return status(file)
+    }
+  }
   const files: Record<string, string> = { [FILE]: serializeProject(project) }
   const order: string[] = []
   // Collegare una cartella scrive nel file del progetto, come fa il principale.
@@ -971,6 +979,30 @@ describe('la sezione Documenti nell’editor', () => {
     await waitFor(() => expect(opened()).toBeTruthy())
     // Il primo annuncio è già quello giusto: non «0 problemi» e poi un numero diverso nella barra.
     expect(opened()).toBe('Progetto Pulito aperto. 2 moduli, 1 problema.')
+  })
+
+  it('se le autorizzazioni arrivano dopo l\'attesa, il numero corretto dei problemi si dice una volta', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let ready!: () => void
+      const slow = new Promise<void>((resolve) => (ready = resolve))
+      editor({ ...clean, documents: { folders: [{ path: '/Altrove/Archivio', recursive: true }] } }, [
+        { path: '/Altrove/Archivio', recursive: true, authorized: false },
+      ], slow)
+      const statuses = () => screen.queryAllByRole('status').map((s) => s.textContent?.trim() ?? '')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      // Passata l'attesa si apre senza sapere delle cartelle.
+      await waitFor(() => expect(statuses()).toContain('Progetto Pulito aperto. 2 moduli, 0 problemi.'))
+      await act(async () => {
+        ready()
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      await waitFor(() => expect(statuses()).toContain('Con le autorizzazioni delle cartelle: 1 problema.'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('una cartella non autorizzata su questo computer è un problema del progetto', async () => {
