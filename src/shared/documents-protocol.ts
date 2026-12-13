@@ -6,6 +6,7 @@
 //     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract · shutdown
 //   documenti → principale: reply · status.changed · log
 import { z } from 'zod'
+import { isAbsolutePath } from './paths'
 
 /** Numero di una richiesta: la risposta lo ripete in `re`. */
 const id = z.number().int().nonnegative()
@@ -14,13 +15,7 @@ const projectId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
 const path = z.string().min(1).max(4000)
 const count = z.number().int().nonnegative()
 
-/**
- * Un percorso assoluto, su Mac o su Windows: `/…`, `C:\…` o `C:/…`, `\\server\…`. Scritto a mano invece di
- * path.isAbsolute perché questo file non importa Node, e perché deve valere per entrambi i sistemi.
- */
-export function isAbsolutePath(value: string): boolean {
-  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || /^[\\/]{2}[^\\/]/.test(value)
-}
+export { isAbsolutePath } from './paths'
 
 export const documentSource = z.union([
   z.strictObject({ kind: z.literal('folder'), path: path.refine(isAbsolutePath, 'Il percorso deve essere assoluto'), recursive: z.boolean() }),

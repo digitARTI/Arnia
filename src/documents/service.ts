@@ -73,6 +73,8 @@ interface Project {
   full: boolean
   sources: string
   idle: ReturnType<typeof setTimeout> | null
+  /** «Rileggi tutto» in corso, fino alla fine della lettura che ha messo in coda. */
+  rebuilding: boolean
 }
 
 class RequestError extends Error {
@@ -148,9 +150,11 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     if (project.idle) clearTimeout(project.idle)
     project.idle = setTimeout(() => {
       project.idle = null
-      // Mentre legge (anche dopo «Rileggi tutto») non si chiude: si riprova più tardi. In pausa non legge, e si chiude.
+      // Mentre una lettura gira davvero (un documento in corso, o «Rileggi tutto» non finito) non si chiude: si
+      // riprova più tardi. Le righe in attesa da sole non bastano: un archivio aperto solo per cercare non le legge
+      // (niente sync), e terrebbero aperto l'archivio per sempre. In pausa non legge, e si chiude.
       const s = project.indexer.status()
-      if (s.current !== null || (s.reading > 0 && !s.paused)) return scheduleIdle(projectId, project)
+      if (!s.paused && (s.current !== null || project.rebuilding)) return scheduleIdle(projectId, project)
       void closeProject(projectId)
     }, idleMs)
     ;(project.idle as unknown as { unref?: () => void })?.unref?.()
@@ -187,7 +191,7 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         watcher = watchSources({ roots: [...new Set(roots.values())], onChange: () => void indexer.sync(), watch: deps.watch })
         void indexer.sync()
       }
-      const project: Project = { store, indexer, watcher, full, sources: JSON.stringify(sources), idle: null }
+      const project: Project = { store, indexer, watcher, full, sources: JSON.stringify(sources), idle: null, rebuilding: false }
       scheduleIdle(projectId, project)
       return project
     } catch (error) {
@@ -321,7 +325,12 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
       case 'rebuild': {
         const project = await ensure(message.projectId, true)
         // Rileggere può durare: si risponde subito, gli stati diranno come va.
-        project.indexer.rebuild().catch((error: unknown) => log('error', `documenti: «Rileggi tutto» non riuscito: ${messageOf(error)}`))
+        project.rebuilding = true
+        project.indexer
+          .rebuild()
+          .then(() => project.indexer.idle())
+          .catch((error: unknown) => log('error', `documenti: «Rileggi tutto» non riuscito: ${messageOf(error)}`))
+          .finally(() => (project.rebuilding = false))
         return {}
       }
       case 'extract':

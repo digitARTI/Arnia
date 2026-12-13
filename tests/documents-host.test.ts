@@ -155,7 +155,7 @@ describe('il processo dei documenti visto dal principale', () => {
   })
 
   it('dopo un arresto riparte e riprende la coda', async () => {
-    const { host, children } = setup()
+    const { host, children, logs } = setup()
     await host.open('p1', [{ kind: 'uploads' }])
     await host.open('p2', [{ kind: 'folder', path: '/altra', recursive: false }])
     await host.pause('p2')
@@ -166,6 +166,8 @@ describe('il processo dei documenti visto dal principale', () => {
     children[0].exit(1)
     await expect(pending).rejects.toMatchObject({ code: 'documents-stopped' })
     expect(children).toHaveLength(1)
+    // L'arresto va nel registro del principale (onLog), non solo sulla console.
+    expect(logs).toContainEqual({ level: 'error', text: 'documenti: il processo dei documenti si è fermato (codice 1)' })
     await vi.advanceTimersByTimeAsync(1_000)
     expect(children).toHaveLength(2)
     // I progetti aperti si riaprono (quello chiuso no), e la pausa resta.
@@ -190,13 +192,14 @@ describe('il processo dei documenti visto dal principale', () => {
   })
 
   it('oltre 5 arresti in 10 minuti smette; dopo 10 minuti una nuova richiesta riprova', async () => {
-    const { host, children } = setup()
+    const { host, children, logs } = setup()
     await host.open('p1', [{ kind: 'uploads' }])
     for (let i = 0; i < 6; i++) {
       children.at(-1)!.exit(1)
       await vi.advanceTimersByTimeAsync(60_000)
     }
     const count = children.length
+    expect(logs.filter((l) => l.text.includes('troppe volte'))).toHaveLength(1)
     await expect(host.search('p1', ask)).rejects.toMatchObject({ code: 'documents-unavailable' })
     // Da solo non riparte mai.
     await vi.advanceTimersByTimeAsync(600_000)

@@ -287,13 +287,13 @@ export class DocumentsHost {
   private exited(code: number): void {
     this.clear({ code: 'documents-stopped', message: `Il processo dei documenti si è fermato (codice ${code}).` })
     if (this.stopping) return
-    console.error(`[arnia] il processo dei documenti si è fermato (codice ${code})`)
+    this.log('error', `documenti: il processo dei documenti si è fermato (codice ${code})`)
     const now = Date.now()
     this.crashes = [...this.crashes.filter((at) => now - at < CRASH_WINDOW), now]
     if (this.crashes.length > MAX_CRASHES) {
       this.gaveUp = true
       this.gaveUpAt = now
-      console.error('[arnia] il processo dei documenti si è fermato troppe volte: non si riavvia più')
+      this.log('error', 'documenti: il processo dei documenti si è fermato troppe volte: non si riavvia più (riprova la prossima richiesta dopo 10 minuti)')
       return
     }
     const delay = Math.min(FIRST_DELAY * 2 ** (this.crashes.length - 1), MAX_DELAY)

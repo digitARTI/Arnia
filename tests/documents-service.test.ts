@@ -170,6 +170,28 @@ describe('il processo dei documenti', () => {
     expect(service.openProjects()).toEqual([])
   })
 
+  it('un archivio aperto su richiesta con documenti rimasti in attesa, ma senza lettura in corso, si chiude', async () => {
+    const { request, hello, uploads, service } = setup({ idleMs: 30 })
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    // In pausa dall'inizio: il confronto con le cartelle segna il documento da leggere, ma nessuno lo legge.
+    await request('pause', { projectId: 'p1' })
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    for (let i = 0; i < 100; i++) {
+      const reply = await request('status', { projectId: 'p1' })
+      if (reply.ok && (reply.body as { reading: number }).reading > 0) break
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    await request('project.close', { projectId: 'p1' })
+    // Riaperto solo per cercare: la riga in attesa resta, ma una lettura non parte (né deve tenerlo aperto).
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    expect(found).toMatchObject({ ok: true, body: { reading: 1 } })
+    expect(service.openProjects()).toEqual(['p1'])
+    for (let i = 0; i < 100 && service.openProjects().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(service.openProjects()).toEqual([])
+  })
+
   it('senza modello lo annota una volta e cerca per parole', async () => {
     const { request, hello, uploads, settled, sent } = setup({
       embedder: async () => {

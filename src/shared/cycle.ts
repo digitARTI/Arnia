@@ -3,6 +3,7 @@
 // nulla: lo dicono la finestra di sistema dell'attivazione (principale) e i Problemi del pannello (dal motore, con
 // automations.list). Restano le difese vere: i file scritti da Arnia ignorati e la valvola delle esecuzioni al giorno.
 // Senza node:path (shared gira anche senza Node): i percorsi si confrontano a pezzi, già assoluti.
+import { isAbsolutePath } from './paths'
 import { powersOf } from './powers'
 import type { Project } from './project'
 
@@ -12,10 +13,7 @@ export function writeFolders(project: Project): string[] {
   return [...new Set(folders)]
 }
 
-/** Un percorso assoluto del Mac (/…) o di Windows (C:\…, \\server\…). */
-export function isAbsolutePath(path: string): boolean {
-  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
-}
+export { isAbsolutePath } from './paths'
 
 /** I pezzi di un percorso assoluto, con `.` e `..` risolti; su Windows in minuscolo, come confronta path.relative. */
 function parts(path: string): string[] {
