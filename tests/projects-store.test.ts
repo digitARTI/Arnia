@@ -1,10 +1,23 @@
 // @vitest-environment node
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Origins } from '../src/main/origins'
 import { createProjectStore } from '../src/main/project-store'
 import { emptyProject } from '../src/renderer/src/util'
+
+// Una copia che non riesce, uguale su ogni sistema: togliere i permessi a una cartella non basta su Windows.
+const copies = vi.hoisted(() => ({ fail: false }))
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    copyFile: (async (...args: Parameters<typeof actual.copyFile>) => {
+      if (copies.fail) throw Object.assign(new Error('copia non riuscita'), { code: 'EACCES' })
+      return actual.copyFile(...args)
+    }) as typeof actual.copyFile,
+  }
+})
 
 let root: string
 let dir: string
@@ -117,12 +130,12 @@ describe('la cartella dei progetti', () => {
     await s.list()
     const good = join(root, 'buono.arnia.json')
     writeFileSync(good, JSON.stringify(emptyProject('Buono')))
-    chmodSync(dir, 0o500)
+    copies.fail = true
     try {
       const result = await s.migrate([good])
       expect(result).toEqual({ copied: 0, failed: 1, map: {} })
     } finally {
-      chmodSync(dir, 0o700)
+      copies.fail = false
     }
     expect(await s.migrate([good])).toEqual({ copied: 1, failed: 0, map: { [good]: join(dir, 'buono.arnia.json') } })
   })

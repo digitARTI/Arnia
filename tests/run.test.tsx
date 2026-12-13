@@ -218,9 +218,17 @@ describe('eseguire un agente', () => {
     await user.keyboard('Ciao{Enter}')
     await waitFor(() => expect(status()).toMatch(/Bene Fine della risposta di Risposta\.$/))
     observer.disconnect()
-    expect(heard).toContain('Ciao a te.')
-    expect(heard).toContain('Come stai?')
-    expect(status()).toBe('Bene Fine della risposta di Risposta.')
+    // Ogni frase si dice una volta sola e nell'ordine; "Bene", che non è una frase finita, solo alla fine.
+    // Frasi complete arrivate insieme si dicono in un annuncio solo, e una frase non ancora detta quando la risposta
+    // finisce si dice con la fine (sotto carico i pezzi possono arrivare così): è voluto, nessuna si perde.
+    const said = heard.filter((text) => text !== 'Esecuzione avviata.').join(' ')
+    expect(said.match(/Ciao a te\./g)).toHaveLength(1)
+    expect(said.match(/Come stai\?/g)).toHaveLength(1)
+    expect(said.match(/Bene/g)).toHaveLength(1)
+    expect(said.indexOf('Ciao a te.')).toBeLessThan(said.indexOf('Come stai?'))
+    expect(said.indexOf('Come stai?')).toBeLessThan(said.indexOf('Bene'))
+    expect(heard.at(-1)).toMatch(/Bene Fine della risposta di Risposta\.$/)
+    expect(status()).toMatch(/^(Come stai\? )?Bene Fine della risposta di Risposta\.$/)
     expect(heard.join(' | ')).not.toMatch(/Esecuzione terminata\. Risposta: Ciao a te/)
   })
 

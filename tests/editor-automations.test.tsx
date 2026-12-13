@@ -57,6 +57,20 @@ describe('automazioni dalla finestra del progetto', () => {
     expect(fuoco()).toBe(screen.getByRole('textbox', { name: 'Nome' }))
   })
 
+  it('la finestra prende il fuoco nello stesso momento in cui compare, non un istante dopo', async () => {
+    const { command } = setup()
+    let atOpen: Element | null | undefined
+    const observer = new MutationObserver(() => {
+      if (atOpen === undefined && document.querySelector('[role=dialog]')) atOpen = document.activeElement
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    command('newAutomation')
+    await screen.findByRole('dialog', { name: /^Nuova automazione da / })
+    observer.disconnect()
+    // Un tasto premuto appena la finestra si vede va già nel campo Nome.
+    expect(atOpen).toBe(screen.getByRole('textbox', { name: 'Nome' }))
+  })
+
   it('"Ferma tutto" dice quante esecuzioni ha fermato, nel canale urgente', async () => {
     const { command, state } = setup({ answers: { stopAll: { stopped: 2 } } })
     command('stopAll')

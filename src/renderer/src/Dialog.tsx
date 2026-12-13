@@ -1,6 +1,6 @@
 // Finestre di dialogo modali: il focus entra all'apertura, non esce con Tab,
 // Esc chiude e il focus torna dov'era.
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 const FOCUSABLE = 'button, input, textarea, select, [tabindex="0"]'
 
@@ -40,7 +40,9 @@ export function Dialog(props: {
   const titleId = useId()
   const descriptionId = useId()
 
-  useEffect(() => {
+  // Il fuoco entra nella finestra nello stesso momento in cui compare (effetto di layout, prima che si veda):
+  // un tasto premuto subito va già nel campo giusto, e non resta un istante sull'editor dietro.
+  useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     const box = ref.current
     const first = box?.querySelector<HTMLElement>('[data-autofocus]') ?? (box ? reachable(box)[0] : undefined)
