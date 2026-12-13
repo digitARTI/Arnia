@@ -57,7 +57,7 @@ import { StatusBar, type StatusCommand } from './experience/StatusBar'
 import { Telaino } from './experience/Telaino'
 import { IDLE, nextView, type RunSignal, type RunView } from './experience/runView'
 import { switchExperience, useExperience } from './experience/useExperience'
-import { DialogTexts } from './Dialog'
+import { cancelFocusReturn, DialogTexts } from './Dialog'
 import type { DialogKind } from './dialogs/common'
 import { servicesFlow, type ServiceStep } from './dialogs/ServicesFlow'
 import { serversFlow, type McpStep } from './dialogs/ServersFlow'
@@ -292,6 +292,7 @@ export function App(props: {
   /* eslint-disable react-hooks/set-state-in-effect -- vedi sopra */
   useEffect(() => {
     if (!focusRequest) return
+    cancelFocusReturn()
     const key = flat.find((f) => f.node.moduleId === focusRequest.moduleId && !f.node.reference)?.key
     if (key !== undefined && key !== activeKey) {
       setActiveKey(key)

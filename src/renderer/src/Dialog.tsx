@@ -33,6 +33,14 @@ function FieldError(props: { id: string; text?: string }) {
 /** Dove riportare il fuoco quando la pagina sotto non lo poteva ancora ricevere (vedi Dialog). */
 const handoff: { to: HTMLElement | null } = { to: null }
 
+/**
+ * L'app ha già deciso dove va il fuoco dopo la finestra (per esempio sul modulo appena aggiunto): la finestra
+ * chiusa non lo riporta più a chi l'aveva aperta. Senza, il ritorno ritardato arrivava dopo e lo rubava.
+ */
+export function cancelFocusReturn() {
+  handoff.to = null
+}
+
 export function Dialog(props: {
   title: string
   onClose: () => void
