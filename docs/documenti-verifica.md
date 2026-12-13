@@ -67,11 +67,11 @@ già presente su elitedesk.
 ## Limiti trovati
 
 - **Mac Intel (x64)**: `onnxruntime-node` 1.30 non porta la libreria per darwin-x64, e sul Mac arm64 npm installa solo
-  `sqlite-vec-darwin-arm64`. Il pacchetto x64 si costruisce, ma lì i Documenti non partirebbero.
+  `sqlite-vec-darwin-arm64`. Risolto dopo (sezione «L'embedder e il Mac Intel» e «Nei pacchetti, alla fine»): motore
+  WASM, e vettori in memoria se il pacchetto è costruito su un Mac Apple.
 - **Windows arm64**: non esiste `sqlite-vec-windows-arm64`. electron-builder lo segnala («file source doesn't exist») e
-  costruisce lo stesso; lì manca sqlite-vec. onnxruntime invece c'è.
-- Per entrambi serve una decisione prima di rilasciare i Documenti: escluderli su quelle piattaforme (la ricerca per
-  parole resta) o procurarsi le librerie.
+  costruisce lo stesso; lì manca sqlite-vec e i vettori si confrontano in memoria (il ripiego, provato solo dalle prove
+  automatiche: nessun Windows ARM a disposizione). onnxruntime invece c'è.
 - In sviluppo su Windows `npm run start` non parte in `C:\Tests\arnia\_prove\documenti`: `npm ci` lì non esegue lo
   script di installazione di `electron` («Electron uninstall»). Non riguarda i Documenti; il pacchetto è stato provato.
 
@@ -130,8 +130,41 @@ architettura finte): «affitto» è più vicino a «locazione» che a «ricetta�
 
 Il WASM è circa 2,4 volte più lento del nativo, ma usabile.
 
-**Rosetta, non fatta.** Il Node 24.21.0 di nvm è solo arm64 (`file`: Mach-O arm64), quindi `arch -x86_64` non lo
+**Rosetta, non fatta** (superata: il pacchetto x64 è stato provato su un Mac Intel vero, «Nei pacchetti, alla fine»). Il Node 24.21.0 di nvm è solo arm64 (`file`: Mach-O arm64), quindi `arch -x86_64` non lo
 avvia. L'unico Node x86_64 sul Mac è il v14.20.0, troppo vecchio per transformers.js (niente `fetch`, niente ESM
 moderno). Non si è installato altro: la prova su un Intel vero resta da fare. Per il pacchetto darwin-x64 serviranno
 anche `onnxruntime-web` (cartella `dist`, i `.wasm`) e `onnxruntime-common` accanto all'asar, come per
 `onnxruntime-node` in `electron-builder.yml`.
+
+## Nei pacchetti, alla fine (Task 13a, 13 dicembre)
+
+La verifica qui sopra si fa ancora così: `ARNIA_VERIFICA_DOCUMENTI=1 npm run start` in sviluppo (il codice ora sta in
+`src/documents/verifica.ts`), `ARNIA_PACCHETTO=<eseguibile> npx playwright test e2e/pacchetto.spec.ts` sull'app
+impacchettata. In più il processo dei Documenti di un pacchetto si può provare senza finestre, con l'eseguibile
+dell'app in modo Node (`ELECTRON_RUN_AS_NODE=1`): si avvia `Resources/app.asar/out/main/documents.js` con `fork`, si
+fa la verifica, poi si collega l'archivio di prova (`tests/fixtures/documenti/archivio`, 21 documenti) e si fanno le
+due domande della prova e2e (`e2e/documenti.spec.ts`). Serve dove una sessione grafica non c'è (ssh).
+
+| Dove | Verifica (vec, distanza) | Archivio di prova | «quando finisce l'affitto?» | Chiavi (scansione) |
+| --- | --- | --- | --- | --- |
+| Windows 10 x64, installato (NSIS), app con finestra | true, 0,1384 | — | — | — |
+| Windows 10 x64, installato, senza finestre | true, 0,1384 | 21 pronti, 0 non letti, 6,2 s, sqlite-vec | contratto-locazione.docx per primo | verbale-consegna-chiavi.pdf per primo |
+| Mac Intel x64 (macOS 15.8), pacchetto costruito su Mac Apple, senza finestre | false (in memoria), 0,1373 | 21 pronti, 0 non letti, 8,2 s, memoria | uguale | uguale |
+| Mac Intel x64, stesso pacchetto con `sqlite-vec-darwin-x64` aggiunto a mano | true, 0,1373 | 21 pronti, 5,2 s, sqlite-vec | uguale | uguale |
+
+Sul Mac Intel l'embedder è quello WASM (`chooseBackend('darwin', 'x64')`): stessa distanza del nativo arm64. La
+verifica completa (modello compreso) ci mette circa 1,3 s. L'aiutante OCR universale dentro `Resources/ocr/mac` risponde
+anche nell'app firmata ad-hoc (`codesign -v --deep --strict` passa).
+
+Trovato e corretto qui: nel bundle ogni PDF risultava `damaged`, perché pdf.js in Node importa `./pdf.worker.mjs`
+accanto a sé, e in `out/main/chunks` non c'è. `src/documents/extract.ts` ora importa il gestore del worker e lo mette in
+`globalThis.pdfjsWorker`. pdf.js avvisa ancora che `@napi-rs/canvas` manca (serve solo a disegnare le pagine, non al
+testo): l'avviso è innocuo.
+
+Il pacchetto Mac x64 porta `onnxruntime-web` (solo `ort.node.min.js`, `ort-wasm-simd-threaded.mjs` e `.wasm`, 14 MB) con
+il suo `onnxruntime-common` (1.31-dev, diverso da quello di onnxruntime-node). `scripts/dopo-pacchetto.mjs` (afterPack)
+lo toglie dal pacchetto arm64. `sqlite-vec-darwin-x64` entra nel pacchetto solo se npm l'ha installato, cioè costruendo
+su un Mac Intel.
+
+Non provato: il pacchetto Mac arm64 dopo questi cambi (l'unico Mac arm64 è quello di sviluppo, dove le prove con l'app
+non si fanno più) e Windows arm64 (nessun computer).

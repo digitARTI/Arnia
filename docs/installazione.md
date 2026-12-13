@@ -82,6 +82,47 @@ Prima di spostare Arnia nel Cestino, con Arnia aperta, usa "Togli automazioni e 
 
 Poi chiudi Arnia (Cmd+Q). Nel Finder, cartella Applicazioni, seleziona Arnia e premi Cmd+Cancella per spostarla nel Cestino. Impostazioni e chiavi restano in `~/Library/Application Support/Arnia` e si possono cancellare a mano.
 
+## Spazio sul disco e Documenti
+
+Arnia porta con sé ciò che serve alla sezione Documenti: il modello che cerca per significato (circa 135 MB), il motore
+che lo fa girare e l'aiutante che legge le scansioni. Per questo i pacchetti sono più grandi di prima. Nulla si
+scarica dopo l'installazione.
+
+| Pacchetto | Prima dei Documenti | Con i Documenti |
+| --- | --- | --- |
+| Mac `arm64`, `.dmg` | 120,6 MB | 219,4 MB |
+| Mac `arm64`, `.zip` | 117,1 MB | 215,8 MB |
+| Mac `x64`, `.dmg` | — | 217,8 MB |
+| Mac `x64`, `.zip` | — | 214,4 MB |
+| Windows `x64`, installatore | 111,4 MB | 200,3 MB |
+| Windows `arm64`, installatore | — | 195,4 MB |
+
+Installata, Arnia occupa circa 455 MB sul Mac (`Arnia.app`, arm64; 433 MB la x64) e circa 550 MB su Windows x64.
+Misure del 13 dicembre 2026 (versione 0.0.1): «prima» è il pacchetto senza i Documenti (docs/documenti-verifica.md).
+
+### Le scansioni su Windows: le lingue dell'OCR
+
+Su Windows le pagine scansionate e le immagini si leggono con l'OCR di Windows, che legge solo le lingue di cui è
+installato il pacchetto di lingua (con il riconoscimento del testo). Arnia usa l'italiano se c'è, altrimenti le lingue
+del profilo. Per controllare quali ci sono, in PowerShell:
+`[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]::AvailableRecognizerLanguages`. Per
+aggiungerne una: Impostazioni (Windows+I), Ora e lingua, Lingua, «Aggiungi una lingua». Su un Windows in italiano di
+solito c'è solo l'italiano: un documento scansionato in inglese viene letto con le regole dell'italiano, e qualche parola
+può uscire sbagliata. Se l'OCR non può leggere una pagina, il documento compare tra i «Non letti» con il motivo.
+
+Sul Mac l'OCR (Vision) riconosce italiano e inglese senza installare niente.
+
+### Mac con processore Intel e Windows su ARM
+
+- **Mac Intel (`x64`)**: la ricerca per significato usa un motore in WebAssembly, più lento del motore nativo
+  (circa 2,4 volte, misurato su un Mac Apple) ma con gli stessi risultati. Provato su un Mac Intel vero (macOS 15). Se il pacchetto è costruito su
+  un Mac Apple, manca sqlite-vec per Intel e i vettori si confrontano in memoria: funziona uguale, solo più lento con
+  archivi molto grandi. Costruito su un Mac Intel, sqlite-vec c'è.
+- **Windows su ARM (`arm64`)**: **non provato**, perché non abbiamo un computer così. Non esiste sqlite-vec per
+  Windows ARM: lì la ricerca per significato confronta i vettori in memoria (il ripiego), e la ricerca per parole
+  funziona come altrove. Il ripiego è coperto dalle prove automatiche (tests/documents-store.test.ts e
+  tests/documents-service.test.ts), non da una prova sul computer.
+
 ## Linux
 
 Per ora i pacchetti per Linux non sono pubblicati. Arnia si avvia dal codice sorgente con `npm ci` e `npm run dev`; la configurazione per un AppImage c'è (`npx electron-builder --linux`), ma non è stata provata con Orca.

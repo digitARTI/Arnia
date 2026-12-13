@@ -37,7 +37,7 @@ extraResources:
     filter: [package.json, index.cjs]
 publish: null
 # Toglie dal pacchetto Mac arm64 il motore WebAssembly, che serve solo al Mac Intel.
-afterPack: scripts/dopo-pacchetto.cjs
+afterPack: scripts/dopo-pacchetto.mjs
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 mac:
@@ -59,7 +59,7 @@ mac:
   gatekeeperAssess: false
   # Su Mac basta libonnxruntime.1.dylib (quella che onnxruntime_binding.node chiede): l'altra è una copia identica.
   # Per x64 onnxruntime-node 1.30 non ha la libreria: lì l'embedder usa onnxruntime-web (WebAssembly, src/documents/
-  # embedder.ts), che si copia qui sotto con il suo onnxruntime-common e che scripts/dopo-pacchetto.cjs toglie dal
+  # embedder.ts), che si copia qui sotto con il suo onnxruntime-common e che scripts/dopo-pacchetto.mjs toglie dal
   # pacchetto arm64. sqlite-vec-darwin-x64 c'è solo se npm l'ha installato (su un Mac Intel): altrimenti i vettori si
   # cercano in memoria (docs/documenti-verifica.md).
   extraResources:
