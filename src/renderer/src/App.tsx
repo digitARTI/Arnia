@@ -780,7 +780,7 @@ export function App(props: {
 
   // Un progetto della cartella passato all'apertura: si carica come uno aperto con Apri.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- il file passato dalla Shell si carica una volta, all'avvio dell'editor.
+    // Il file passato dalla Shell si carica una volta, all'avvio dell'editor.
     if (props.opened) loadOpened(props.opened)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- dalla pagina Progetti: la richiesta della descrizione si apre subito.
     if (props.startWith === 'describe') void openDescribe()
