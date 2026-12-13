@@ -16,7 +16,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 const permissions = { folders: [] as string[], tools: [] as string[], maxSteps: 50, maxCostUsd: null, maxMinutes: 10 }
 const agentProject = (config: Record<string, unknown>, id = 'progetto'): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id,
   name: 'Progetto',
   description: '',

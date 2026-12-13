@@ -1,6 +1,6 @@
 {
   "format": "arnia.project",
-  "version": 1,
+  "version": 2,
   "id": "assistente",
   "name": "Assistente",
   "description": "Risponde alle domande seguendo le istruzioni date.",

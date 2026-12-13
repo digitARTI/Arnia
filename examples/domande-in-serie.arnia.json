@@ -1,6 +1,6 @@
 {
   "format": "arnia.project",
-  "version": 1,
+  "version": 2,
   "id": "domande-in-serie",
   "name": "Domande in serie",
   "description": "Riceve più domande separate da un punto e virgola e fa rispondere l'Assistente a ciascuna, una dopo l'altra.",

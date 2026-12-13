@@ -8,7 +8,7 @@ const link = (from: string, to: string) => {
 }
 const project = (over: Partial<Project> = {}): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'p',
   name: 'P',
   description: '',

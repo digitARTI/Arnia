@@ -1,6 +1,6 @@
 {
   "format": "arnia.project",
-  "version": 1,
+  "version": 2,
   "id": "traduzione",
   "name": "Traduzione",
   "description": "Traduce in inglese il testo ricevuto.",

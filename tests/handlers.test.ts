@@ -21,7 +21,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 const project = (config: Record<string, unknown> = {}, id = 'progetto'): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id,
   name: 'Progetto',
   description: '',

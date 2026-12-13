@@ -13,7 +13,7 @@ const link = (from: string, to: string) => {
 }
 const make = (name: string, modules: Project['modules'], connections: Project['connections'], maxCostUsd: number | null = null): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: name.toLowerCase(),
   name,
   description: '',

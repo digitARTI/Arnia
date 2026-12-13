@@ -1,6 +1,6 @@
 {
   "format": "arnia.project",
-  "version": 1,
+  "version": 2,
   "id": "solo-domande",
   "name": "Risponde solo alle domande",
   "description": "Se il testo contiene un punto interrogativo lo passa al modello; altrimenti lo restituisce com'è, senza interrogare il modello.",

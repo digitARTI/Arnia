@@ -2,7 +2,7 @@
 import { z } from 'zod'
 
 export const FORMAT = 'arnia.project'
-export const FORMAT_VERSION = 1
+export const FORMAT_VERSION = 2
 
 export const PORT_TYPES = ['text', 'list', 'file', 'boolean', 'object', 'any'] as const
 export type PortType = (typeof PORT_TYPES)[number]
@@ -32,6 +32,13 @@ export const permissionsSchema = z
   })
   .strict()
 
+// Le cartelle collegate ai Documenti. I file caricati non stanno nel progetto: si trovano per `project.id`.
+export const documentsSchema = z
+  .object({
+    folders: z.array(z.object({ path: z.string().min(1), recursive: z.boolean() }).strict()),
+  })
+  .strict()
+
 // Nessuna posizione sul diagramma: la disposizione la calcola l'app.
 export const projectSchema = z
   .object({
@@ -51,10 +58,13 @@ export const projectSchema = z
     tests: z
       .array(z.object({ name: z.string().min(1), inputs: z.record(z.string(), z.string()), contains: z.string(), excludes: z.string() }).strict())
       .optional(),
+    /** Le cartelle collegate ai Documenti. Facoltativo. */
+    documents: documentsSchema.optional(),
   })
   .strict()
 
 export type Project = z.infer<typeof projectSchema>
+export type ProjectDocuments = z.infer<typeof documentsSchema>
 export type ProjectModule = z.infer<typeof moduleSchema>
 export type Connection = z.infer<typeof connectionSchema>
 
@@ -65,7 +75,10 @@ export type LoadResult =
 type Raw = Record<string, unknown>
 
 // migrations[n] porta un file dalla versione n alla versione n + 1.
-const migrations: Record<number, (raw: Raw) => Raw> = {}
+const migrations: Record<number, (raw: Raw) => Raw> = {
+  // 1 → 2: arriva il campo facoltativo `documents`; il resto non cambia.
+  1: (raw) => ({ ...raw, version: 2 }),
+}
 
 export function loadProject(input: unknown): LoadResult {
   if (typeof input !== 'object' || input === null || (input as Raw).format !== FORMAT) {

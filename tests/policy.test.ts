@@ -20,7 +20,7 @@ import { templates } from '../src/shared/templates'
 const permissions = { folders: [] as string[], tools: [] as string[], maxSteps: 50, maxCostUsd: null as number | null, maxMinutes: 10 }
 const writer = (config: Record<string, unknown> = {}): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'scrittore',
   name: 'Scrittore',
   description: '',

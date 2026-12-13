@@ -15,7 +15,7 @@ const focused = () => document.activeElement?.getAttribute('aria-label')
 const ADD = '{Control>}{Shift>}a{/Shift}{/Control}'
 const empty: Project = {
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'nuovo',
   name: 'Nuovo agente',
   description: '',

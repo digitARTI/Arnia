@@ -21,7 +21,7 @@ const make = (
   variables?: Record<string, string>,
 ): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: name.toLowerCase(),
   name,
   description: '',

@@ -40,6 +40,34 @@ describe('formato del progetto', () => {
     })
   })
 
+  it('un progetto della versione 1 si apre come versione 2 senza cambiare altro', () => {
+    const v2 = read('assistente.arnia.json') as Record<string, unknown>
+    const loaded = loadProject({ ...v2, version: 1 })
+    expect(loaded.ok).toBe(true)
+    if (!loaded.ok) return
+    expect(loaded.project.version).toBe(2)
+    expect(loaded.project.documents).toBeUndefined()
+    expect(loaded.project).toEqual(v2)
+  })
+
+  it('accetta le cartelle dei documenti', () => {
+    const raw = { ...(read(files[0]) as object), documents: { folders: [{ path: '/a', recursive: true }] } }
+    expect(loadProject(raw).ok).toBe(true)
+  })
+
+  it('rifiuta un campo sconosciuto nei documenti', () => {
+    const raw = { ...(read(files[0]) as object), documents: { folders: [], uploads: [] } }
+    expect(loadProject(raw)).toMatchObject({ ok: false, code: 'invalid' })
+  })
+
+  it('un file della versione 3 chiede di aggiornare', () => {
+    expect(loadProject({ ...(read(files[0]) as object), version: 3 })).toMatchObject({ ok: false, code: 'newer-version' })
+  })
+
+  it('serializeProject senza documenti non scrive la chiave documents', () => {
+    expect(serializeProject(example())).not.toContain('"documents"')
+  })
+
   it('rifiuta campi sconosciuti, comprese le posizioni sul diagramma', () => {
     const raw = read(files[0]) as { modules: Record<string, unknown>[] }
     raw.modules[0].x = 10

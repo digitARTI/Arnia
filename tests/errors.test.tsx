@@ -16,7 +16,7 @@ const link = (from: string, to: string) => {
 }
 const make = (name: string, modules: Project['modules'], connections: Project['connections']): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: name.toLowerCase().replace(/\W+/g, '-'),
   name,
   description: '',

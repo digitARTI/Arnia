@@ -25,7 +25,7 @@ const link = (from: string, to: string) => {
 }
 const shell = (modules: Project['modules'], connections: Project['connections']): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'esterno',
   name: 'Esterno',
   description: '',

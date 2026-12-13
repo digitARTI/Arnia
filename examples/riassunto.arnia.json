@@ -1,6 +1,6 @@
 {
   "format": "arnia.project",
-  "version": 1,
+  "version": 2,
   "id": "riassunto",
   "name": "Riassunto di un testo",
   "description": "Riassume in pochi punti il testo ricevuto.",

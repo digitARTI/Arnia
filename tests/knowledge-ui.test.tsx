@@ -20,7 +20,7 @@ const link = (from: string, to: string) => {
 /** Domanda → Conoscenza → Modello (con le Istruzioni) → Risposta. */
 const project = (config: Record<string, unknown> = {}): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'documenti',
   name: 'Risponde dai documenti',
   description: '',

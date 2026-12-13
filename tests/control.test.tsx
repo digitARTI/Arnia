@@ -25,7 +25,7 @@ const link = (from: string, to: string) => {
 /** Testo → Smista → tre Uscite. */
 const routed = (): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'smistamento',
   name: 'Smistamento',
   description: '',

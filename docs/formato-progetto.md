@@ -9,7 +9,7 @@ La definizione eseguibile è in [src/shared/project.ts](../src/shared/project.ts
 | Campo | Contenuto |
 |---|---|
 | `format` | Sempre `arnia.project`. Serve a riconoscere il file |
-| `version` | Versione del formato. Ora è 1 |
+| `version` | Versione del formato. Ora è 2 |
 | `id` | Identificativo del progetto: lettere minuscole, cifre e trattini |
 | `name` | Nome letto dall'interfaccia |
 | `description` | Descrizione di una riga |
@@ -17,6 +17,7 @@ La definizione eseguibile è in [src/shared/project.ts](../src/shared/project.ts
 | `connections` | Elenco dei collegamenti tra moduli |
 | `permissions` | Permessi e limiti dell'agente |
 | `tests` | Facoltativo. Casi di prova: per ognuno `name`, `inputs` (il testo per ogni modulo Ingresso), `contains` ed `excludes` (parole separate da virgola) |
+| `documents` | Facoltativo. Le cartelle collegate ai Documenti: `folders`, un elenco di `{"path": "...", "recursive": true}`. I file caricati non stanno nel progetto: si trovano per `id` |
 | `variables` | Facoltativo. Testi con un nome (`{"negozio": "Ferramenta Rossi"}`), richiamati nei moduli come `{{negozio}}`. I valori sono testi |
 
 Ogni modulo ha `id`, `type` (il tipo definito nel contratto dei moduli), `name` e `config` (i valori dei suoi campi).

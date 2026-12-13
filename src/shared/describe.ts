@@ -177,7 +177,7 @@ export function buildProject(plan: Plan, lang: Lang, model: { profile: string; m
   const name = plan.name || w('project')
   return {
     format: 'arnia.project',
-    version: 1,
+    version: 2,
     id: slug(name),
     name,
     description: '',

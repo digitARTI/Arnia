@@ -13,7 +13,7 @@ const link = (from: string, to: string) => {
 }
 const project = (tests?: Project['tests']): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'negozio',
   name: 'Negozio',
   description: '',

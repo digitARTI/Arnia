@@ -19,7 +19,7 @@ export const COMMAND_IDS = Object.keys(COMMANDS) as CommandId[]
 export function emptyProject(name: string): Project {
   return {
     format: 'arnia.project',
-    version: 1,
+    version: 2,
     id: newProjectId(),
     name,
     description: '',

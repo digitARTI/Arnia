@@ -203,7 +203,7 @@ describe('template', () => {
 
 const project = (modules: string[], links: [string, string][]): Project => ({
   format: 'arnia.project',
-  version: 1,
+  version: 2,
   id: 'p',
   name: 'P',
   description: '',

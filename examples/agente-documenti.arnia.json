@@ -1,6 +1,6 @@
 {
   "format": "arnia.project",
-  "version": 1,
+  "version": 2,
   "id": "agente-documenti",
   "name": "Agente per i documenti",
   "description": "Risponde a domande sui file di una cartella e, se glielo chiedi, ne scrive di nuovi. La cartella di lavoro va scelta nelle Proprietà del modulo Agente.",
