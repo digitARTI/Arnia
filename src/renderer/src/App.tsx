@@ -1169,13 +1169,14 @@ export function App(props: {
     zoneRefs.current.properties?.focus()
   }, [hasProblems])
   useEffect(() => {
-    if (busy || (document.activeElement && document.activeElement !== document.body)) return
+    // Con una richiesta di fuoco in corso (il modulo appena aggiunto) il posto è già deciso: qui non si tocca.
+    if (busy || focusRequest || (document.activeElement && document.activeElement !== document.body)) return
     const target = lastFocus.current?.isConnected
       ? lastFocus.current
       : (zoneRefs.current.structure?.querySelector<HTMLElement>('[tabindex="0"]') ??
         zoneRefs.current.library?.querySelector<HTMLElement>('[tabindex="0"]'))
     target?.focus()
-  }, [busy])
+  }, [busy, focusRequest])
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (live.current.busy) return
