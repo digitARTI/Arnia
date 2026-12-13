@@ -397,16 +397,37 @@ describe('la sezione Documenti', () => {
       docs.state.status = idle({ reading: 5, total: 5 })
       return reply
     }
-    await show(docs)
+    const clock = fakeClock()
+    await show(docs, clock)
     const said = spoken()
     await user.click(screen.getByRole('button', { name: 'Collega cartella' }))
     await waitFor(() => expect(said.join(' | ')).toContain('Cartella /Documenti/Nuovi collegata'))
     await settle()
     expect(said.join(' | ')).toContain('Lettura dei documenti iniziata: 5 da leggere')
-    // L'annuncio dopo, da solo: nella regione non restano quelli di prima.
+    // Un annuncio più tardi, da solo: nella regione non restano quelli di prima.
+    clock.advance(2000)
     docs.emit(idle({ ready: 5, total: 5 }))
     await settle()
     expect(document.querySelector('[data-documents-live]')?.textContent).toBe('Documenti pronti: 5, non letti: 0')
+  })
+
+  it('dopo «Autorizza» nella regione restano «lettura iniziata» e «autorizzata», arrivati a pochi istanti', async () => {
+    // Trovato con VoiceOver: l'annuncio arrivato subito dopo sostituiva il primo prima che venisse letto.
+    const user = userEvent.setup()
+    const docs = fakeDocs({ folders: [{ path: '/Altrove/Archivio', recursive: true, authorized: false }] })
+    const authorize = docs.api.authorize
+    docs.api.authorize = async (file, path) => {
+      const reply = await authorize(file, path)
+      docs.state.status = idle({ reading: 21, total: 21 })
+      return reply
+    }
+    await show(docs)
+    const region = document.querySelector('[data-documents-live]')!
+    await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove/Archivio' }))
+    await waitFor(() => expect(region.textContent).toContain('autorizzata su questo computer'))
+    expect(region.textContent).toContain('Lettura dei documenti iniziata: 21 da leggere')
+    // Ogni annuncio è un elemento suo: lo screen reader legge solo quello aggiunto, non ripete il primo.
+    expect(region.getAttribute('aria-atomic')).not.toBe('true')
   })
 
   it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {
