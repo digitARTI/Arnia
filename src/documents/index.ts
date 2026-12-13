@@ -7,9 +7,8 @@
 // progetto in sviluppo), dove Node arriva risalendo dalle cartelle di questo file. Il modello sta in Resources/modelli
 // nell'app installata, in build/modelli in sviluppo (scripts/modello-e5.mjs lo scarica).
 import { env, pipeline } from '@huggingface/transformers'
-import { DatabaseSync } from 'node:sqlite'
+import { DocumentStore, loadSqliteVec } from './store'
 import { join } from 'node:path'
-import { getLoadablePath } from 'sqlite-vec'
 
 export const MODEL = 'multilingual-e5-small'
 export const DIMS = 384
@@ -33,12 +32,10 @@ export interface Verifica {
 
 async function verifica(): Promise<Verifica> {
   const start = performance.now()
-  const db = new DatabaseSync(':memory:', { allowExtension: true })
+  // L'archivio in memoria: stessa strada dei progetti veri (sqlite-vec dentro node:sqlite), senza il ripiego.
+  const store = DocumentStore.open(':memory:', { model: { id: MODEL, dims: DIMS }, loadVec: loadSqliteVec })
   try {
-    db.loadExtension(getLoadablePath())
-    const version = db.prepare('SELECT vec_version() AS v').get() as { v?: string } | undefined
     const loaded = performance.now()
-    db.exec(`CREATE VIRTUAL TABLE brani USING vec0(embedding float[${DIMS}] distance_metric=cosine)`)
 
     const extractor = await pipeline('feature-extraction', MODEL, { dtype: 'q8', device: 'cpu' })
     const ready = performance.now()
@@ -49,26 +46,31 @@ async function verifica(): Promise<Verifica> {
     const [passage, query] = output.tolist() as number[][]
     const embedded = performance.now()
 
-    const blob = (vector: number[]) => new Uint8Array(new Float32Array(vector).buffer)
-    // vec0 vuole un intero vero per rowid: node:sqlite lega i number come REAL, i BigInt come INTEGER.
-    db.prepare('INSERT INTO brani(rowid, embedding) VALUES (?, ?)').run(1n, blob(passage))
-    const hit = db.prepare('SELECT rowid, distance FROM brani WHERE embedding MATCH ? AND k = 1').get(blob(query)) as
-      | { rowid: number; distance: number }
-      | undefined
+    store.setSources([{ kind: 'uploads', path: '', recursive: false }])
+    const id = store.markPending(store.sources()[0].id, 'verifica', { size: 0, mtime: 0, sha256: '' })
+    const text = 'Il contratto di locazione scade a marzo.'
+    store.saveDocument(
+      id,
+      [{ key: 0, page: null, heading: '', text, ocr: false }],
+      [{ parent: 0, text }],
+      [new Float32Array(passage)],
+      [],
+    )
+    const [hit] = store.nearest(new Float32Array(query), 1)
     await extractor.dispose()
     const end = performance.now()
     console.log(
-      `[arnia] documenti: sqlite-vec ${version?.v ?? '?'} in ${Math.round(loaded - start)} ms, modello in ${Math.round(ready - loaded)} ms, ` +
+      `[arnia] documenti: sqlite-vec in ${Math.round(loaded - start)} ms, modello in ${Math.round(ready - loaded)} ms, ` +
         `vettori in ${Math.round(embedded - ready)} ms, ricerca in ${Math.round(end - embedded)} ms`,
     )
     return {
-      vec: typeof version?.v === 'string' && hit?.rowid === 1,
+      vec: store.vec && hit !== undefined,
       dims: passage.length,
       distance: hit?.distance ?? Number.NaN,
       ms: Math.round(end - start),
     }
   } finally {
-    db.close()
+    store.close()
   }
 }
 

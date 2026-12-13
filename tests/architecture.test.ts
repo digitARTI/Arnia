@@ -32,11 +32,16 @@ describe('confini tra interfaccia, principale e motore', () => {
     for (const name of ['startRun', 'answerRun', 'stopRun']) expect(preload).toContain(name)
   })
 
-  it("il motore non importa Electron, e solo l'archivio usa node:sqlite", () => {
+  it("il motore e i documenti non importano Electron, e solo i loro archivi usano node:sqlite", () => {
     for (const file of filesOf('src/engine')) {
       const specs = importsOf(file)
       expect(specs, file).not.toContain('electron')
       if (relative('src/engine', file) !== 'store.ts') expect(specs, file).not.toContain('node:sqlite')
+    }
+    for (const file of filesOf('src/documents')) {
+      const specs = importsOf(file)
+      expect(specs, file).not.toContain('electron')
+      if (relative('src/documents', file) !== 'store.ts') expect(specs, file).not.toContain('node:sqlite')
     }
     for (const dir of ['src/main', 'src/shared', 'src/renderer', 'src/preload']) {
       for (const file of filesOf(dir)) expect(importsOf(file), file).not.toContain('node:sqlite')
