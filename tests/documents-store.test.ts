@@ -1,20 +1,10 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DocumentStore, loadSqliteVec } from '../src/documents/store'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DocumentStore, loadSqliteVec, tryLoadSqliteVec } from '../src/documents/store'
 import type { ChildChunk, ParentChunk } from '../src/shared/documents'
-
-// Ogni cartella temporanea si registra e si toglie a fine file, anche se una prova fallisce.
-// Equivalente locale di cartellaTemporanea(prefisso) di tests/fixtures/cartelle.ts (arriverà con main): poi si sostituisce.
-const cartelle: string[] = []
-const cartellaTemporanea = (prefisso: string): string => {
-  const cartella = mkdtempSync(join(tmpdir(), prefisso))
-  cartelle.push(cartella)
-  return cartella
-}
+import { cartellaTemporanea } from './fixtures/cartelle'
 
 let file: string
 const opened: DocumentStore[] = []
@@ -23,17 +13,8 @@ beforeEach(() => {
   file = join(cartellaTemporanea('arnia-store-'), 'documenti.sqlite')
 })
 afterEach(() => {
-  // prima si chiudono gli archivi, poi (in afterAll) si tolgono le cartelle
-  for (const store of opened.splice(0)) {
-    try {
-      store.close()
-    } catch {
-      /* già chiuso */
-    }
-  }
-})
-afterAll(() => {
-  for (const cartella of cartelle.splice(0)) rmSync(cartella, { recursive: true, force: true })
+  // gli archivi si chiudono prima che la cartella sia tolta (close è idempotente)
+  for (const store of opened.splice(0)) store.close()
 })
 
 /** Un vettore normalizzato che punta verso la dimensione `axis`. */
@@ -122,13 +103,39 @@ for (const [name, loadVec, expectVec] of modes) {
       store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
       const id = store.markPending(store.sources()[0].id, 'a.txt', sig)
       store.saveDocument(id, [parent(0, 'vecchio testo')], [child(0, 'vecchio testo')], [unit(4, 0)], [])
-      store.markPending(id, 'a.txt', { size: 11, mtime: 2, sha256: 'def' })
+      store.markPending(store.sources()[0].id, 'a.txt', { size: 11, mtime: 2, sha256: 'def' })
       expect(store.keyword('vecchio', 5)).toEqual([])
       expect(store.documents()[0]).toMatchObject({ state: 'pending', sha256: 'def' })
       store.saveDocument(id, [parent(0, 'nuovo testo')], [child(0, 'nuovo testo')], [unit(4, 1)], [])
       expect(store.keyword('vecchio', 5)).toEqual([])
       expect(store.keyword('nuovo', 5)).toHaveLength(1)
       expect(store.nearest(unit(4, 0), 10)).toHaveLength(1)
+    })
+
+    it('un documento pronto rimesso in attesa e chiuso a metà, riaperto, è in attesa e senza brani', () => {
+      const store = open()
+      store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+      const source = store.sources()[0].id
+      const id = store.markPending(source, 'a.txt', sig)
+      store.saveDocument(id, [parent(0, 'vecchio testo')], [child(0, 'vecchio testo')], [unit(4, 0)], [])
+      expect(store.markPending(source, 'a.txt', { size: 12, mtime: 3, sha256: 'xyz' })).toBe(id)
+      store.close()
+      const again = open()
+      expect(again.documents()[0]).toMatchObject({ id, state: 'pending', sha256: 'xyz' })
+      expect(again.keyword('vecchio', 5)).toEqual([])
+      expect(again.nearest(unit(4, 0), 5)).toEqual([])
+      expect(again.chunksForRevectoring(10)).toEqual([])
+      expect(again.needsVectors).toBe(false)
+    })
+
+    it('chiudere due volte non dà errore, e un errore dentro una transazione resta quello vero', () => {
+      const store = open()
+      store.close()
+      expect(() => store.close()).not.toThrow()
+      const other = open()
+      other.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+      const id = other.markPending(other.sources()[0].id, 'a.txt', sig)
+      expect(() => other.saveDocument(id, [parent(0, 'x')], [child(7, 'x')], [unit(4, 0)], [])).toThrow(/genitore/)
     })
 
     it('un numero di vettori diverso dai brani non salva nulla', () => {
@@ -208,3 +215,32 @@ for (const [name, loadVec, expectVec] of modes) {
     })
   })
 }
+
+describe('archivio: parametri e caricamento di sqlite-vec', () => {
+  it('le dimensioni del modello devono essere un intero positivo', () => {
+    for (const dims of [0, -3, 2.5, Number.NaN]) {
+      expect(() => DocumentStore.open(file, { model: { id: 'prova', dims }, loadVec: () => false })).toThrow(/Dimensioni/)
+    }
+  })
+
+  it('tryLoadSqliteVec dice perché non parte e chiude le estensioni', () => {
+    const db = new DatabaseSync(':memory:') // senza allowExtension: il caricamento fallisce
+    const result = tryLoadSqliteVec(db)
+    expect(result.ok).toBe(false)
+    expect(result.error).toEqual(expect.any(String))
+    db.close()
+    const good = new DatabaseSync(':memory:', { allowExtension: true })
+    expect(tryLoadSqliteVec(good)).toEqual({ ok: true })
+    expect(() => good.loadExtension('/non/esiste')).toThrow()
+    good.close()
+  })
+
+  it('con sqlite-vec un limite enorme non rompe la ricerca', () => {
+    const store = DocumentStore.open(file, { model: { id: 'prova', dims: 4 }, loadVec: loadSqliteVec })
+    opened.push(store)
+    store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+    const id = store.markPending(store.sources()[0].id, 'a.txt', { size: 1, mtime: 1, sha256: 'a' })
+    store.saveDocument(id, [parent(0, 'x')], [child(0, 'x')], [unit(4, 0)], [])
+    expect(store.nearest(unit(4, 0), 1_000_000)).toHaveLength(1)
+  })
+})

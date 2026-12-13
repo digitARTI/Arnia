@@ -1,9 +1,9 @@
 // L'aiutante OCR vero del Mac (build/ocr/mac/arnia-ocr), con Vision: solo su darwin.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { cartellaTemporanea } from './fixtures/cartelle'
 import { createOcr, OcrError, type Ocr } from '../src/documents/ocr'
 
 const build = join(__dirname, '..', 'build')
@@ -60,16 +60,12 @@ describe.skipIf(process.platform !== 'darwin')('OCR del sistema: l\'aiutante del
   }, 60_000)
 
   it('una pagina enorme si legge a meno di 300 dpi invece di rinunciare', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'arnia-ocr-'))
-    try {
-      const file = join(dir, 'grande.pdf')
-      writeFileSync(file, bigPdf())
-      const pages = await ocr.read(file, [1])
-      expect(pages[0].text).toContain('contratto')
-      expect(pages[0].text).toContain('marzo')
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    const dir = cartellaTemporanea('arnia-ocr-')
+    const file = join(dir, 'grande.pdf')
+    writeFileSync(file, bigPdf())
+    const pages = await ocr.read(file, [1])
+    expect(pages[0].text).toContain('contratto')
+    expect(pages[0].text).toContain('marzo')
   }, 60_000)
 
   it('un file che non si legge è unreadable', async () => {

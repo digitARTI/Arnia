@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { extract, kindOf } from '../src/documents/extract'
+import { cartellaTemporanea } from './fixtures/cartelle'
 import { decodeText, pageText } from '../src/shared/text-decode'
 
 const fx = (name: string) => join(__dirname, 'fixtures', 'documenti', name)
@@ -10,10 +10,9 @@ const maxBytes = { text: 1_000_000, pdf: 200_000_000, docx: 50_000_000, image: 3
 const SENTENCE = 'Il contratto di locazione scade a marzo 2027.'
 
 let dir: string
-beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'arnia-extract-'))
+beforeAll(() => {
+  dir = cartellaTemporanea('arnia-extract-')
 })
-afterAll(() => rm(dir, { recursive: true, force: true }))
 
 describe('estrazione del testo', () => {
   it('riconosce il tipo dal nome', () => {

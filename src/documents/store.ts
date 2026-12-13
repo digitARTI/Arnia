@@ -23,17 +23,32 @@ export interface DocRow {
 type SourceKind = 'folder' | 'uploads'
 interface SourceRow { id: number; kind: SourceKind; path: string; recursive: boolean }
 
-/** Carica sqlite-vec nel database (aperto con allowExtension). Vero se c'è, falso se l'estensione non parte. */
+/** Carica sqlite-vec nel database (aperto con allowExtension); poi chiude la porta alle altre estensioni. */
 export function loadSqliteVec(db: DatabaseSync): boolean {
+  return tryLoadSqliteVec(db).ok
+}
+
+/** Come loadSqliteVec, ma dice anche perché non è partita (da registrare quando si ripiega sulla memoria). */
+export function tryLoadSqliteVec(db: DatabaseSync): { ok: boolean; error?: string } {
   try {
     // sqlite-vec non sta nel bundle: si risolve dalla cartella node_modules accanto all'asar (o del progetto in sviluppo).
     db.loadExtension(getLoadablePath())
     const version = db.prepare('SELECT vec_version() AS v').get() as { v?: string } | undefined
-    return typeof version?.v === 'string'
-  } catch {
-    return false
+    if (typeof version?.v !== 'string') return { ok: false, error: 'sqlite-vec non risponde a vec_version()' }
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: String((error as Error)?.message ?? error) }
+  } finally {
+    try {
+      db.enableLoadExtension(false)
+    } catch {
+      /* già chiusa */
+    }
   }
 }
+
+/** vec0 non risponde a più di 4096 vicini per volta. */
+const MAX_K = 4096
 
 const SCHEMA_VERSION = 1
 
@@ -70,6 +85,8 @@ export class DocumentStore {
     file: string,
     opts: { model: { id: string; dims: number }; loadVec: (db: DatabaseSync) => boolean },
   ): DocumentStore {
+    const { dims } = opts.model
+    if (!Number.isInteger(dims) || dims <= 0) throw new Error(`Dimensioni del modello non valide: ${dims}`)
     const db = new DatabaseSync(file, { allowExtension: true })
     try {
       db.exec('PRAGMA journal_mode = WAL')
@@ -161,7 +178,8 @@ export class DocumentStore {
       this.db.exec('COMMIT')
       return result
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      // se la transazione è già saltata da sola, il ROLLBACK darebbe un secondo errore e nasconderebbe il primo
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
       throw error
     }
   }
@@ -334,7 +352,7 @@ export class DocumentStore {
     if (this.vec) {
       const rows = this.db
         .prepare('SELECT rowid AS chunk, distance FROM chunks_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance')
-        .all(bytesOf(vector), limit) as { chunk: number; distance: number }[]
+        .all(bytesOf(vector), Math.min(Math.floor(limit), MAX_K)) as { chunk: number; distance: number }[]
       return rows.map((r) => ({ chunk: Number(r.chunk), distance: r.distance }))
     }
     const rows = this.db.prepare('SELECT chunk, embedding FROM chunk_vectors').all() as { chunk: number; embedding: Uint8Array }[]
@@ -385,6 +403,6 @@ export class DocumentStore {
   }
 
   close(): void {
-    this.db.close()
+    if (this.db.isOpen) this.db.close()
   }
 }

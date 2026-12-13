@@ -1,16 +1,16 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { cartellaTemporanea } from './fixtures/cartelle'
 import { chooseBackend, createEmbedder, type Extractor } from '../src/documents/embedder'
 
 const DIMS = 384
 
 // Una cartella che sembra il modello (basta che i file ci siano: il «pipeline» è finto).
 function fakeModelDir(): string {
-  const dir = join(mkdtempSync(join(tmpdir(), 'arnia-e5-')), 'multilingual-e5-small')
+  const dir = join(cartellaTemporanea('arnia-e5-'), 'multilingual-e5-small')
   mkdirSync(join(dir, 'onnx'), { recursive: true })
   writeFileSync(join(dir, 'config.json'), '{}')
   writeFileSync(join(dir, 'onnx', 'model_quantized.onnx'), 'x')
