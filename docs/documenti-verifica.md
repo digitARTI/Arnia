@@ -107,3 +107,30 @@ Su Windows il cliente avvia `%SystemRoot%\System32\WindowsPowerShell\v1.0\powers
 
 Non ancora provato: l'aiutante dentro l'app impacchettata (firma ad-hoc del binario dentro Resources sul Mac) e un
 Windows senza la lingua italiana per l'OCR.
+
+## L'embedder e il Mac Intel
+
+`src/documents/embedder.ts` (`createEmbedder`) è il solo punto che usa il modello. `onnxruntime-node` 1.30 non ha la
+libreria per darwin-x64, e la versione Node di transformers.js lo carica in cima al file: su un Mac Intel l'import
+stesso fallisce. Per quel solo caso (`chooseBackend('darwin', 'x64')` = `wasm`) l'embedder mette al suo posto
+`onnxruntime-web` (già dipendenza di transformers.js, nessun pacchetto nuovo) tramite il gancio
+`globalThis[Symbol.for('onnxruntime')]` che transformers.js legge all'avvio, con un modulo vuoto al posto di
+`onnxruntime-node`, i file `.wasm` letti da `node_modules/onnxruntime-web/dist` (mai da una CDN) e `device: 'auto'` con
+`executionProviders: ['wasm']`. Se il modello manca o il motore non si carica, `createEmbedder` rifiuta con un errore
+`code: 'embedder-unavailable'`, così i Documenti ripiegano sulla ricerca per parole.
+
+Prova su questo Mac arm64 con il motore WASM forzato (`tests/documents-embedder-wasm.test.ts`, piattaforma e
+architettura finte): «affitto» è più vicino a «locazione» che a «ricetta», 384 dimensioni, `fetch` mai chiamato.
+
+| Motore (Mac arm64) | Caricamento | 64 brani da circa 100 token |
+| --- | --- | --- |
+| onnxruntime-node (nativo) | 666 ms | 465 ms |
+| WASM (onnxruntime-web) | 893 ms | 1110 ms |
+
+Il WASM è circa 2,4 volte più lento del nativo, ma usabile.
+
+**Rosetta, non fatta.** Il Node 24.21.0 di nvm è solo arm64 (`file`: Mach-O arm64), quindi `arch -x86_64` non lo
+avvia. L'unico Node x86_64 sul Mac è il v14.20.0, troppo vecchio per transformers.js (niente `fetch`, niente ESM
+moderno). Non si è installato altro: la prova su un Intel vero resta da fare. Per il pacchetto darwin-x64 serviranno
+anche `onnxruntime-web` (cartella `dist`, i `.wasm`) e `onnxruntime-common` accanto all'asar, come per
+`onnxruntime-node` in `electron-builder.yml`.

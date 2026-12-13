@@ -3,13 +3,15 @@
 // Il pacchetto lo porta con sé (electron-builder.yml, extraResources): l'app non scarica niente.
 // Uso: node scripts/modello-e5.mjs   (rifà solo i file che mancano o non coincidono)
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const REPO = 'Xenova/multilingual-e5-small'
-const REVISION = '761b726dd34fb83930e26aab4e9ac3899aa1fa78'
+// Repo e revisione stanno in scripts/modello-e5.json: li legge anche src/documents/embedder.ts (l'id del modello).
+const { repo: REPO, revision: REVISION } = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'modello-e5.json'), 'utf8'),
+)
 const FILES = {
   'config.json': 'cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1',
   'tokenizer.json': '0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39',
