@@ -140,7 +140,7 @@ anche `onnxruntime-web` (cartella `dist`, i `.wasm`) e `onnxruntime-common` acca
 
 La verifica qui sopra si fa ancora così: `ARNIA_VERIFICA_DOCUMENTI=1 npm run start` in sviluppo (il codice ora sta in
 `src/documents/verifica.ts`), `ARNIA_PACCHETTO=<eseguibile> npx playwright test e2e/pacchetto.spec.ts` sull'app
-impacchettata. In più il processo dei Documenti di un pacchetto si può provare senza finestre, con l'eseguibile
+impacchettata (lì la terza prova ripete anche il percorso completo di `e2e/documenti.spec.ts`). In più il processo dei Documenti di un pacchetto si può provare senza finestre, con l'eseguibile
 dell'app in modo Node (`ELECTRON_RUN_AS_NODE=1`): si avvia `Resources/app.asar/out/main/documents.js` con `fork`, si
 fa la verifica, poi si collega l'archivio di prova (`tests/fixtures/documenti/archivio`, 21 documenti) e si fanno le
 due domande della prova e2e (`e2e/documenti.spec.ts`). Serve dove una sessione grafica non c'è (ssh).
@@ -151,6 +151,9 @@ due domande della prova e2e (`e2e/documenti.spec.ts`). Serve dove una sessione g
 | Windows 10 x64, installato, senza finestre | true, 0,1384 | 21 pronti, 0 non letti, 6,2 s, sqlite-vec | contratto-locazione.docx per primo | verbale-consegna-chiavi.pdf per primo |
 | Mac Intel x64 (macOS 15.8), pacchetto costruito su Mac Apple, senza finestre | false (in memoria), 0,1373 | 21 pronti, 0 non letti, 8,2 s, memoria | uguale | uguale |
 | Mac Intel x64, stesso pacchetto con `sqlite-vec-darwin-x64` aggiunto a mano | true, 0,1373 | 21 pronti, 5,2 s, sqlite-vec | uguale | uguale |
+| Mac Intel x64, pacchetto costruito sul Mac Intel, senza finestre | true, 0,1373 | 21 pronti, 0 non letti, 5,2 s, sqlite-vec | uguale | uguale |
+| Mac Intel x64, stesso pacchetto, app con finestra (`e2e/pacchetto.spec.ts`, percorso completo) | true, 0,1373 | 21 pronti, 0 non letti | brano del contratto nel Registro | «Mario Rossi» nel Registro |
+| Windows 10 x64, installato, app con finestra (`e2e/pacchetto.spec.ts`, percorso completo) | true, 0,1384 | 21 pronti, 0 non letti | brano del contratto nel Registro | «Mario Rossi» nel Registro |
 
 Sul Mac Intel l'embedder è quello WASM (`chooseBackend('darwin', 'x64')`): stessa distanza del nativo arm64. La
 verifica completa (modello compreso) ci mette circa 1,3 s. L'aiutante OCR universale dentro `Resources/ocr/mac` risponde
