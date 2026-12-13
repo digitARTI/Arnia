@@ -653,6 +653,40 @@ describe('la sezione Documenti nell’editor', () => {
     expect(document.querySelector('main')?.hasAttribute('inert')).toBe(false)
   })
 
+  it('chiudendo la conferma il fuoco torna al pulsante subito, a editor già attivo (non passa dal corpo della pagina)', async () => {
+    // Trovato con NVDA: chiusa la conferma con Esc o con «Togli», il fuoco tornava quando l'editor era ancora inert,
+    // si perdeva per un attimo e NVDA leggeva la barra dei comandi («Aggiungi modulo») prima di tornare nella sezione.
+    const user = userEvent.setup()
+    editor()
+    const zone = await screen.findByRole('region', { name: 'Documenti' })
+    const button = within(zone).getByRole('button', { name: 'Rileggi tutto' })
+    await user.click(button)
+    const main = document.querySelector('main')!
+    let inertOnReturn: boolean | null = null
+    const seen = () => {
+      if (document.activeElement === button && inertOnReturn === null) inertOnReturn = main.hasAttribute('inert')
+    }
+    button.addEventListener('focus', seen)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(button))
+    button.removeEventListener('focus', seen)
+    expect(inertOnReturn).toBe(false)
+  })
+
+  it('confermando «Togli» il pulsante da cui si è partiti non si annuncia «non disponibile»', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ uploads: ['a.txt', 'b.txt'] })
+    let finish: (value: { ok: true }) => void = () => {}
+    docs.api.removeUpload = () => new Promise((resolve) => (finish = resolve))
+    await show(docs)
+    const opener = screen.getByRole('button', { name: 'Togli il file a.txt' })
+    await user.click(opener)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Togli' }))
+    expect(opener.hasAttribute('aria-disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Togli il file b.txt' }).getAttribute('aria-disabled')).toBe('true')
+    await act(async () => finish({ ok: true }))
+  })
+
   it('entrando nella sezione con F6 si sente il riepilogo', async () => {
     // Con aria-describedby sul gruppo NVDA lo diceva solo la prima volta, Grillo mai: ora è un annuncio.
     const user = userEvent.setup()

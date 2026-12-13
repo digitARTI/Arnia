@@ -8,7 +8,7 @@
 // Collegare o togliere una cartella cambia il file del progetto su disco: chi usa la sezione (App) salva prima le
 // modifiche e rilegge dopo le cartelle (beforeChange/afterChange), così l'editor non riscrive un file vecchio.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { Dialog } from '../Dialog'
 import type { MessageKey, Translate } from '../i18n'
 import type { DocumentFolderInfo, DocumentsApi, DocumentsIndexStatus, DocumentsStatusReply, SkippedDocument } from '../services'
@@ -379,10 +379,16 @@ export function Documents(props: {
     setConfirm(next)
     outside.current.onDialog?.(true)
   }
+  /**
+   * Prima l'editor torna attivo (non più inert), poi la finestra si chiude: così il fuoco torna subito al pulsante.
+   * Al contrario si perdeva per un attimo e NVDA leggeva la barra dei comandi prima di tornare nella sezione.
+   */
   const closeConfirm = () => {
+    flushSync(() => outside.current.onDialog?.(false))
     setConfirm(null)
-    outside.current.onDialog?.(false)
   }
+  /** Il comando da cui si è aperta la conferma: è lì che torna il fuoco, e non si segna «non disponibile». */
+  const confirmKey = confirm?.kind === 'upload' ? `upload:${confirm.name}` : 'rebuild'
   const confirmed = async () => {
     const what = confirm
     closeConfirm()
@@ -539,7 +545,7 @@ export function Documents(props: {
               <button type="button" data-autofocus onClick={closeConfirm}>
                 {t('documents.cancel')}
               </button>
-              <button type="button" className="primary" onClick={() => guard('confirm', confirmed)}>
+              <button type="button" className="primary" onClick={() => guard(confirmKey, confirmed)}>
                 {confirm.kind === 'rebuild' ? t('documents.rebuild') : t('documents.remove')}
               </button>
             </div>
