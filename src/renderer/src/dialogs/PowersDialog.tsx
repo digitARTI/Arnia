@@ -106,15 +106,17 @@ export function powersDialog(ctx: {
     <Dialog title={t('powers.title', { name: project.name })} onClose={close}>
       <div className="guide" role="document" aria-label={t('powers.title', { name: project.name })} tabIndex={0} data-autofocus>
         {lead && <p className="lead">{lead}</p>}
-        <p className="powers-signs">
-          {signs.map((sign, i) => (
-            <span key={sign} className="card-sign" data-sign={sign}>
-              <IconSign sign={sign} />
-              {`${t(`sign.${sign}`)}.`}
-              {i < signs.length - 1 ? ' ' : ''}
-            </span>
-          ))}
-        </p>
+        {signs.length > 0 && (
+          <p className="powers-signs">
+            {signs.map((sign, i) => (
+              <span key={sign} className="card-sign" data-sign={sign}>
+                <IconSign sign={sign} />
+                {`${t(`sign.${sign}`)}.`}
+                {i < signs.length - 1 ? ' ' : ''}
+              </span>
+            ))}
+          </p>
+        )}
         {groups.map((group) => (
           <div key={group.id} className="guide-part" data-powers={group.id}>
             <h3>{t(`powers.h.${group.id}`)}</h3>

@@ -76,6 +76,21 @@ describe('Impostazioni a gruppi', () => {
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Lettura e annunci' }))
   })
 
+  it('con la finestra stretta le schede vanno in fila e si dicono orizzontali', () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia
+    try {
+      open()
+      expect(screen.getByRole('tablist', { name: 'Impostazioni' }).getAttribute('aria-orientation')).toBe('horizontal')
+    } finally {
+      delete (window as Partial<Window>).matchMedia
+    }
+  })
+
   it('un gruppo che qui non c’è non si ricorda: si riparte da Generale', () => {
     const first = open({ projects })
     first.view.unmount()

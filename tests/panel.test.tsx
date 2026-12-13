@@ -98,6 +98,9 @@ describe('pannello Automazioni', () => {
     const hint = screen.getByText('Frecce per cambiare sezione. F6 passa tra sezioni, comandi e contenuto.')
     expect(hint.closest('.visually-hidden')).toBeTruthy()
     expect(screen.getByText(/^Ferma tutto: /).closest('.visually-hidden')).toBeTruthy()
+    // Come nell'editor, le istruzioni stanno sopra il contenuto: prima delle schede, non in fondo alla pagina.
+    const keys = screen.getByText(/^Ferma tutto: /)
+    expect(keys.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await user.keyboard('{F1}')
     const dialog = await screen.findByRole('dialog', { name: 'Scorciatoie del pannello' })
     expect(within(dialog).getByText(/F6/)).toBeTruthy()
@@ -412,6 +415,15 @@ describe('coda delle approvazioni', () => {
     const { user } = setup({ pending: [inner] }, { target: { view: 'pending' } })
     await user.click(await screen.findByRole('button', { name: /^Rispondi/ }))
     expect(screen.getByRole('dialog', { description: 'Da Controllo, Approvazione umana, in Esperto.' })).toBeTruthy()
+  })
+
+  it('Passo per passo dice il nome e il tipo del modulo, non il suo identificativo', async () => {
+    const step = { ...review, id: 'p5', kind: 'step' as const, question: { moduleId: 'modello', name: 'Scrittore', type: 'model', received: ['Ciao'] } }
+    const { user } = setup({ pending: [step] }, { target: { view: 'pending' } })
+    await user.click(await screen.findByRole('button', { name: /^Rispondi/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Passo per passo: Scrittore' })
+    expect(dialog.textContent).toContain('Sta per partire Scrittore, Modello.')
+    expect(dialog.textContent).not.toContain('modello,')
   })
 
   it('una domanda con nome e tipo ha la domanda come titolo e "La tua risposta" come campo', async () => {

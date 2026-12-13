@@ -1,4 +1,4 @@
-// La configurazione guidata: cinque passi, ognuno si può saltare, ogni scelta si applica subito.
+// La configurazione guidata: sei passi, ognuno si può saltare, ogni scelta si applica subito.
 // Non è una finestra di dialogo: Esc non chiude niente. A ogni passo il focus va sul titolo, che dice anche
 // a che passo si è ("Aspetto, passo 3 di 6"), e il titolo si annuncia.
 import { useEffect, useId, useRef, useState } from 'react'

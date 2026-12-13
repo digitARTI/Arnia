@@ -15,6 +15,23 @@ export type SettingsGroup = 'general' | 'look' | 'reading' | 'projects' | 'autom
 const GROUPS: SettingsGroup[] = ['general', 'look', 'reading', 'projects', 'automations']
 /** L'ultimo gruppo aperto: la finestra ci riparte, per tutta la sessione (non tra un avvio e l'altro). */
 const remembered: { group: SettingsGroup } = { group: 'general' }
+/** Sotto questa larghezza le schede vanno in fila sopra le scelte (lo stesso valore del CSS). */
+const NARROW = '(max-width: 40rem)'
+const narrowNow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW).matches
+
+/** Vero quando la finestra è stretta e le schede stanno in fila: lo screen reader le sente orizzontali. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(narrowNow)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(NARROW)
+    const update = () => setNarrow(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  return narrow
+}
+
 /** Per le prove: rimette il gruppo ricordato. */
 export function resetSettingsGroup(group: SettingsGroup = 'general') {
   remembered.group = group
@@ -45,6 +62,7 @@ export function SettingsDialog(props: {
   useEffect(() => {
     remembered.group = group
   }, [group])
+  const narrow = useNarrow()
   const tabs = useRef<Partial<Record<SettingsGroup, HTMLButtonElement | null>>>({})
   useEffect(() => {
     let alive = true
@@ -76,7 +94,7 @@ export function SettingsDialog(props: {
     <Dialog title={t('settings.title')} onClose={props.onClose}>
       <p className="hint">{t('settings.hint')}</p>
       <div className="settings-layout">
-        <div className="settings-tabs" role="tablist" aria-label={t('settings.title')} aria-orientation="vertical">
+        <div className="settings-tabs" role="tablist" aria-label={t('settings.title')} aria-orientation={narrow ? 'horizontal' : 'vertical'}>
           {shown.map((g) => (
             <button
               key={g}

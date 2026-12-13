@@ -329,7 +329,7 @@ export function ProjectsPage(props: {
               </tr>
             </thead>
             <tbody>
-              {shown.map((entry) => (
+              {shown.map((entry, row) => (
                 <tr key={entry.file} data-selected={entry.file === chosen?.file || undefined}>
                   <th scope="row">
                     <button
@@ -340,13 +340,13 @@ export function ProjectsPage(props: {
                       onFocus={() => setSelected(entry.file)}
                       onKeyDown={onRowKeyDown(entry)}
                       onClick={() => void open(entry)}
-                      aria-describedby={entry.description ? `${descId}-${entry.file}` : undefined}
+                      aria-describedby={entry.description ? `${descId}-${row}` : undefined}
                     >
                       {entry.name}
                     </button>
                     {entry.description && (
                       // Nascosta all'albero: la si sente come descrizione del pulsante, non in ogni cella della riga.
-                      <span className="project-desc" id={`${descId}-${entry.file}`} aria-hidden="true">
+                      <span className="project-desc" id={`${descId}-${row}`} aria-hidden="true">
                         {entry.description}
                       </span>
                     )}
@@ -354,6 +354,8 @@ export function ProjectsPage(props: {
                   <td>
                     {entry.modules === null ? (
                       t('projects.made.unreadable')
+                    ) : familiesOf(entry.types ?? []).length === 0 ? (
+                      t('projects.made.empty')
                     ) : (
                       <span className="project-made">
                         {/* Le icone si vedono; a parole lo dice il testo nascosto accanto. */}

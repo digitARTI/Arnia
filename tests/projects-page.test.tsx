@@ -65,6 +65,15 @@ describe('di che cosa è fatto un progetto', () => {
     expect(brokenMade.textContent).toBe('non si legge')
     expect(brokenMade.querySelector('svg')).toBeNull()
   })
+
+  it('un nome di file con spazi tiene la descrizione; un progetto senza moduli dice "nessun modulo"', async () => {
+    const described = { ...emptyProject('Con spazi'), description: 'Descrizione intera' }
+    setup({ 'Mio progetto.arnia.json': serializeProject(described), 'vuoto.arnia.json': serializeProject(emptyProject('Vuoto')) })
+    const table = await screen.findByRole('table', { name: 'Progetti' })
+    expect(within(table).getByRole('button', { name: 'Con spazi', description: 'Descrizione intera' })).toBeTruthy()
+    const empty = within(table).getByRole('row', { name: /^Vuoto/ })
+    expect(within(empty).getAllByRole('cell')[0].textContent).toBe('nessun modulo')
+  })
 })
 
 describe('la pagina Progetti', () => {

@@ -104,6 +104,11 @@ test('le finestre del progetto: Che cosa può fare, Impostazioni, Domanda e Appr
   const campo = await approva.getByRole('textbox').boundingBox()
   expect(etichetta && campo).toBeTruthy()
   expect(etichetta!.y + etichetta!.height).toBeLessThanOrEqual(campo!.y + 0.5)
+  // L'intestazione del modulo, con il nome lungo, sta tutta sopra il titolo e non lo copre.
+  const testa = await approva.locator('.module-header').boundingBox()
+  const domandaTitolo = await approva.getByRole('heading', { name: 'Va bene questo testo?' }).boundingBox()
+  expect(testa && domandaTitolo).toBeTruthy()
+  expect(testa!.y + testa!.height).toBeLessThanOrEqual(domandaTitolo!.y + 0.5)
   // La finestra è più alta dello schermo: scorre, e Approva si raggiunge.
   const bottone = approva.getByRole('button', { name: 'Approva' })
   await bottone.scrollIntoViewIfNeeded()

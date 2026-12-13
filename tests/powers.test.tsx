@@ -261,7 +261,7 @@ describe('il riepilogo nell’interfaccia', () => {
       user,
       dialog,
       lines,
-      signs: dialog.querySelector('.powers-signs')!.textContent,
+      signs: dialog.querySelector('.powers-signs')?.textContent ?? null,
       none: dialog.querySelector('.powers-none')?.textContent ?? null,
       headings: () => within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent),
     }
@@ -321,6 +321,19 @@ describe('il riepilogo nell’interfaccia', () => {
     expect(signs).toBe('Resta sul computer.')
     expect(none).toBe('Non legge né scrive file, non legge pagine web, non usa server MCP.')
     expect(headings()).toEqual(['Usa modelli AI', 'Limiti'])
+  })
+
+  it('senza segni non lascia una riga vuota in cima', async () => {
+    const project = make(
+      'Senza',
+      [
+        { id: 'domanda', type: 'input', name: 'Domanda', config: { question: 'Domanda?' } },
+        { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+      ],
+      [link('domanda.text', 'risposta.text')],
+    )
+    const { signs } = await open(project)
+    expect(signs).toBeNull()
   })
 
   it('con un server MCP non promette che tutto resti sul computer', async () => {

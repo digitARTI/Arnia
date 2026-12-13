@@ -4,7 +4,7 @@
 // un solo annunciatore con due canali, F6 tra schede, comandi e contenuto.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { COMMANDS, matchesCommand, menuHandles, shortcutText, type CommandId } from '../../../shared/commands'
-import type { Lang } from '../../../shared/modules'
+import { builtinModules, type Lang } from '../../../shared/modules'
 import { loadProject, type Project } from '../../../shared/project'
 import type { Settings } from '../../../shared/settings'
 import { AutomationForm, type FormMode } from '../automations/AutomationForm'
@@ -483,12 +483,14 @@ export function Panel(props: {
       )
     }
     if (dialog.kind === 'step') {
+      // Come nell'editor: il nome dato al modulo e il suo tipo; le voci di prima hanno solo l'identificativo.
+      const told = { name: asked?.name ?? module, type: asked ? (builtinModules.get(asked.type)?.label[lang] ?? '') : '' }
       const received = Array.isArray(q.received) ? q.received.filter((r): r is string => typeof r === 'string' && r !== '') : []
       return (
         <StepDialog
           {...(asked ? moduleAsk(t, lang, asked) : {})}
           title={t('step.title', { name: asked?.name ?? module })}
-          message={t(received.length > 0 ? 'step.next' : 'step.nothing', { name: module, type: '' }).replace(', .', '.')}
+          message={t(`${received.length > 0 ? 'step.next' : 'step.nothing'}${told.type && told.type !== told.name ? '' : '.same'}`, told)}
           received={received}
           receivedTitle={t('step.receives')}
           keysText={t('step.keys')}
@@ -534,6 +536,7 @@ export function Panel(props: {
         <header className="panel-head">
           <h1>{t('auto.panel.title')}</h1>
           <p className="visually-hidden">{t('auto.panel.hint')}</p>
+          <p className="visually-hidden">{keysText}</p>
         </header>
         <div className="panel-tabs" role="tablist" aria-label={t('auto.panel.tabs')} data-region="tabs">
           {PANEL_TABS.map((id) => (
@@ -574,7 +577,6 @@ export function Panel(props: {
           {tab === 'history' && <HistoryTab key={historyFocus?.seq ?? 0} ctx={ctx} items={list?.items ?? []} focus={historyFocus} />}
           {tab === 'pending' && <PendingTab ctx={ctx} items={list?.items ?? []} rows={rows} headingId={headingId} onAnswer={(row) => void answer(row)} />}
         </div>
-        <p className="visually-hidden">{keysText}</p>
       </main>
       {renderDialog()}
       <div className="visually-hidden" aria-live="assertive" aria-atomic="true" data-channel="urgent">
