@@ -89,13 +89,47 @@ poi confermato, «Togli la cartella». A parte, un progetto con una cartella da 
 
 ### VoiceOver (Mac)
 
-Non provato. Sul Mac di prova (Intel, macOS 15.8) l'utente ha acceso «Consenti a VoiceOver di essere controllato con
-AppleScript» e ha avviato VoiceOver una volta. Al secondo tentativo (13 dicembre sera) VoiceOver partiva, ma ogni
-domanda da AppleScript («content of last phrase») restava senza risposta fino allo scadere del tempo (errore -1712,
-anche con 280 secondi di attesa), per più di dieci minuti: la richiesta di consenso «Automazione» per osascript non è
-stata accettata, o non è comparsa per un programma avviato da ssh nella sessione grafica. Ogni volta che VoiceOver
-parte compare anche la sua schermata di benvenuto, che aspetta una scelta. Senza un modo di sentire che cosa dice,
-la prova si è fermata prima di avviare Arnia.
+Terzo giro, 13 dicembre 2026 notte, sul Mac di prova (Intel, macOS 15.8) con VoiceOver: le stesse scene di NVDA e
+Grillo, con la finestra di sistema delle cartelle e dei file sostituita da quella delle prove e-2-e. La voce si legge
+da AppleScript («content of last phrase») attraverso un Terminale della sessione grafica, che ha il consenso
+«Automazione» per VoiceOver; i tasti arrivano alla pagina, quindi i comandi di VoiceOver (Ctrl+Opzione+…) non si
+premono, ma il cursore di VoiceOver si può spostare da AppleScript.
+
+Difetti trovati e corretti:
+
+| Che cosa si sentiva | Perché | Prova |
+|---|---|---|
+| Dopo «Collega cartella» solo «Cartella … collegata», mai «Lettura dei documenti iniziata» | I due annunci arrivano a pochi millisecondi: il secondo sostituiva il primo nella regione prima che VoiceOver lo leggesse | `tests/documents-ui.test.tsx` |
+| Dopo «Autorizza» solo «Cartella … autorizzata», mai «Lettura dei documenti iniziata» | Lo stesso, nell'altro ordine. Ora gli annunci a meno di un secondo restano tutti nella regione, ognuno un elemento suo, e la regione non è più atomica | `tests/documents-ui.test.tsx` |
+
+Come si comporta:
+
+- **F6** porta su «Collega cartella, pulsante, Comandi dei Documenti, gruppo» e poi dice il riepilogo («318 documenti
+  pronti, 3 non letti»).
+- **Gli annunci della lettura**: «Lettura dei documenti iniziata: 320 da leggere Cartella … collegata: Arnia ne
+  legge i documenti.» (i due annunci di fila), poi uno al minuto («Documenti: 27 di 321», «Documenti: 59 di 321», …,
+  sempre a 60 secondi) e alla fine «Documenti pronti: 318, non letti: 3». Mai uno per file. In pausa silenzio.
+- **«Metti in pausa» / «Riprendi»**: VoiceOver dice il nome nuovo sotto il fuoco («Riprendi») e poi «Lettura dei
+  documenti in pausa.»; al contrario «Metti in pausa», «Lettura dei documenti ripresa.».
+- **«Non letti»**: «Non letti: 3, contratto, pulsante», poi «espanso». Con Tab si passa al comando seguente (le voci
+  non sono comandi); con il cursore di VoiceOver si legge «elenco Non letti, 3 elementi» e una voce per riga con il
+  motivo in parole: «appunti-vuoti.txt, in …: senza testo, 1 di 3», «preventivo-rovinato.pdf, …: file rovinato»,
+  «vecchia-lettera.doc, …: formato non letto».
+- **Le conferme**: «Togliere lettera-condominio.txt? finestra di dialogo con 4 elementi, Annulla, pulsante»; Esc la
+  chiude e si sente solo «Rileggi tutto, pulsante, Comandi dei Documenti, gruppo» (niente «Aggiungi modulo» come con
+  NVDA). Confermata la rilettura: «Rilettura di tutti i documenti avviata.» e «Lettura dei documenti iniziata: 320 da
+  leggere».
+- **Il fuoco dopo i comandi** va dove va con gli altri lettori, e si sente prima del messaggio: «Togli la cartella …,
+  pulsante», poi «… autorizzata su questo computer.»; dopo l'ultimo «Togli» «livello intestazione 3, Cartelle
+  collegate: 0», poi «… scollegata: i suoi file restano dove sono.».
+- **«Carica file»**: «Lettura dei documenti iniziata: 1 da leggere 1 file caricato: Arnia lo legge adesso.», poi
+  «Documenti pronti: 319, non letti: 3».
+- Fermo su un pulsante per qualche secondo, VoiceOver aggiunge il suo suggerimento («Per fare clic su questo
+  pulsante, premi Controllo-Opzione-Spazio»), anche durante la lettura: è di VoiceOver.
+
+Non provato con VoiceOver: la finestra di sistema vera di «Collega cartella» e «Carica file» (nelle prove è
+sostituita). Dopo la correzione della regione degli annunci NVDA e Grillo non sono stati riprovati: su elitedesk
+davanti c'era «Gestione attività», aperta da qualcun altro, e il banco di prova non è partito.
 
 ## Rifare le prove
 
