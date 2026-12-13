@@ -86,8 +86,12 @@ test('il pacchetto legge i Documenti di una cartella e risponde con il brano giu
   try {
     // Il servizio finto si aggiunge con l'app aperta; poi, ad app chiusa, il progetto diventa «di questo computer».
     let arnia = await avvia()
-    const servizio = await aggiungiServizio(arnia.page, modello.baseUrl)
-    await arnia.app.close()
+    let servizio: string
+    try {
+      servizio = await aggiungiServizio(arnia.page, modello.baseUrl)
+    } finally {
+      await arnia.app.close()
+    }
     const file = join(progetti, `${ID}.arnia.json`)
     writeFileSync(file, JSON.stringify(progetto(servizio), null, 2))
     diQuestoComputer(dati, file)

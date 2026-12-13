@@ -36,7 +36,8 @@ extraResources:
     to: node_modules/sqlite-vec
     filter: [package.json, index.cjs]
 publish: null
-# Toglie dal pacchetto Mac arm64 il motore WebAssembly, che serve solo al Mac Intel.
+# Toglie dal pacchetto Mac arm64 il motore WebAssembly, che serve solo al Mac Intel, e controlla che nel pacchetto ci
+# sia ciò che serve ai Documenti (scripts/controllo-pacchetto.mjs): se manca qualcosa, si ferma.
 afterPack: scripts/dopo-pacchetto.mjs
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 

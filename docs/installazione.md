@@ -97,6 +97,9 @@ scarica dopo l'installazione.
 | Windows `x64`, installatore | 111,4 MB | 200,3 MB |
 | Windows `arm64`, installatore | — | 195,4 MB |
 
+Le dimensioni del Mac `x64` sono quelle del pacchetto costruito su un Mac Apple, senza sqlite-vec per Intel; costruito
+su un Mac Intel, con sqlite-vec, lo `.zip` è di circa 214,5 MB.
+
 Installata, Arnia occupa circa 455 MB sul Mac (`Arnia.app`, arm64; 433 MB la x64) e circa 550 MB su Windows x64.
 Misure del 13 dicembre 2026 (versione 0.0.1): «prima» è il pacchetto senza i Documenti (docs/documenti-verifica.md).
 

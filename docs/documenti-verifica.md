@@ -132,9 +132,8 @@ Il WASM è circa 2,4 volte più lento del nativo, ma usabile.
 
 **Rosetta, non fatta** (superata: il pacchetto x64 è stato provato su un Mac Intel vero, «Nei pacchetti, alla fine»). Il Node 24.21.0 di nvm è solo arm64 (`file`: Mach-O arm64), quindi `arch -x86_64` non lo
 avvia. L'unico Node x86_64 sul Mac è il v14.20.0, troppo vecchio per transformers.js (niente `fetch`, niente ESM
-moderno). Non si è installato altro: la prova su un Intel vero resta da fare. Per il pacchetto darwin-x64 serviranno
-anche `onnxruntime-web` (cartella `dist`, i `.wasm`) e `onnxruntime-common` accanto all'asar, come per
-`onnxruntime-node` in `electron-builder.yml`.
+moderno). Non si è installato altro. Il pacchetto darwin-x64 porta `onnxruntime-web` (cartella `dist`, i `.wasm`) e
+il suo `onnxruntime-common` accanto all'asar, come `onnxruntime-node` in `electron-builder.yml`.
 
 ## Nei pacchetti, alla fine (Task 13a, 13 dicembre)
 
@@ -166,7 +165,9 @@ testo): l'avviso è innocuo.
 
 Il pacchetto Mac x64 porta `onnxruntime-web` (solo `ort.node.min.js`, `ort-wasm-simd-threaded.mjs` e `.wasm`, 14 MB) con
 il suo `onnxruntime-common` (1.31-dev, diverso da quello di onnxruntime-node). `scripts/dopo-pacchetto.mjs` (afterPack)
-lo toglie dal pacchetto arm64. `sqlite-vec-darwin-x64` entra nel pacchetto solo se npm l'ha installato, cioè costruendo
+lo toglie dal pacchetto arm64 e poi controlla, con `scripts/controllo-pacchetto.mjs`, che per la piattaforma ci siano
+il modello, la libreria di onnxruntime-node (o onnxruntime-web sul Mac Intel), sqlite-vec nativo (Mac arm64,
+Windows x64) e l'aiutante OCR: se manca qualcosa il pacchetto si ferma. `sqlite-vec-darwin-x64` entra nel pacchetto solo se npm l'ha installato, cioè costruendo
 su un Mac Intel.
 
 Non provato: il pacchetto Mac arm64 dopo questi cambi (l'unico Mac arm64 è quello di sviluppo, dove le prove con l'app

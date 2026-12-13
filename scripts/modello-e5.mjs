@@ -8,17 +8,13 @@ import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Repo e revisione stanno in scripts/modello-e5.json: li legge anche src/documents/embedder.ts (l'id del modello).
-const { repo: REPO, revision: REVISION } = JSON.parse(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'modello-e5.json'), 'utf8'),
-)
-const FILES = {
-  'config.json': 'cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1',
-  'tokenizer.json': '0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39',
-  'tokenizer_config.json': 'a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b',
-  'special_tokens_map.json': 'd05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7',
-  'onnx/model_quantized.onnx': 'f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193',
-}
+// Repo, revisione e file con il loro sha256 stanno in scripts/modello-e5.json: li legge anche src/documents/embedder.ts
+// (l'id del modello) e scripts/controllo-pacchetto.mjs (che i file siano nel pacchetto).
+const {
+  repo: REPO,
+  revision: REVISION,
+  files: FILES,
+} = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'modello-e5.json'), 'utf8'))
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const target = join(root, 'build', 'modelli', 'multilingual-e5-small')
