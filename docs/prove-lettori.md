@@ -89,12 +89,13 @@ poi confermato, «Togli la cartella». A parte, un progetto con una cartella da 
 
 ### VoiceOver (Mac)
 
-Non provato. Sul Mac di prova (Intel, macOS 15.8) VoiceOver non è mai stato usato dall'utente della sessione grafica
-e non si lascia comandare da AppleScript: per sentire che cosa dice servono il permesso «Consenti a VoiceOver di
-essere controllato con AppleScript» (Utility VoiceOver, che su macOS 15 chiede la password di un amministratore e
-scrive `/private/var/db/Accessibility/.VoiceOverAppleScriptEnabled`) e il consenso «Automazione» per il programma che
-manda gli Apple Event a VoiceOver, da dare a mano alla prima richiesta. Sono impostazioni di sicurezza del Mac: vanno
-date da chi lo usa.
+Non provato. Sul Mac di prova (Intel, macOS 15.8) l'utente ha acceso «Consenti a VoiceOver di essere controllato con
+AppleScript» e ha avviato VoiceOver una volta. Al secondo tentativo (13 dicembre sera) VoiceOver partiva, ma ogni
+domanda da AppleScript («content of last phrase») restava senza risposta fino allo scadere del tempo (errore -1712,
+anche con 280 secondi di attesa), per più di dieci minuti: la richiesta di consenso «Automazione» per osascript non è
+stata accettata, o non è comparsa per un programma avviato da ssh nella sessione grafica. Ogni volta che VoiceOver
+parte compare anche la sua schermata di benvenuto, che aspetta una scelta. Senza un modo di sentire che cosa dice,
+la prova si è fermata prima di avviare Arnia.
 
 ## Rifare le prove
 
