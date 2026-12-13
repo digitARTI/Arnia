@@ -10,8 +10,9 @@
 //    resta in coda e si rilegge, così un PDF scritto a metà da uno scanner non entra a metà nell'archivio.
 //  - Prima si guardano dimensione e data, che costano poco; se sono cambiate si calcola lo sha256 e si rilegge solo se
 //    è diverso (molti programmi cambiano la data senza cambiare il contenuto).
-//  - Si saltano i nomi nascosti (col punto), `node_modules`, i file di blocco di Office (`~$…`) e i collegamenti
-//    simbolici (lstat: non si seguono mai). Limiti: documenti, profondità, pagine con OCR; `truncated` dice che un
+//  - Si saltano del tutto i nomi nascosti (col punto), `node_modules`, i file di blocco di Office (`~$…`) e i
+//    collegamenti simbolici (lstat: non si seguono mai). Ogni altro file conta: quelli in un formato che non si legge
+//    finiscono tra i non letti come `unsupported`, con il nome, e rientrano nel limite di documenti. Limiti: documenti, profondità, pagine con OCR; `truncated` dice che un
 //    limite ha fermato il cammino.
 //  - Senza embedder (modello mancante) i documenti si salvano con i brani e senza vettori: la ricerca per parole
 //    funziona; quando un embedder c'è e all'archivio mancano vettori, si rifanno solo quelli.
@@ -534,7 +535,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
           dirs.push({ dir: join(entry.dir, d.name), rel, depth: entry.depth + 1 })
           continue
         }
-        if (!d.isFile() || kindOf(d.name) === null) continue
+        if (!d.isFile()) continue
         if (budget.left <= 0) {
           truncated = true
           return { ok: true, complete: false }
@@ -566,6 +567,14 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       for (const [rel, sig] of found) {
         if (closed) return
         const doc = known.get(rel)
+        if (kindOf(rel) === null) {
+          // Un formato che non si legge (.doc, .odt, .zip…) si conta tra i non letti, con il nome; si ricontrolla
+          // solo quando cambiano dimensione o data.
+          if (doc && doc.state === 'skipped' && doc.reason === 'unsupported' && doc.size === sig.size && doc.mtime === sig.mtime) continue
+          if (doc) dequeue(doc.id)
+          store.skip(store.markPending(source.id, rel, { ...sig, sha256: '' }), 'unsupported')
+          continue
+        }
         if (!doc) {
           const id = store.markPending(source.id, rel, { ...sig, sha256: '' })
           enqueue({ id, source: source.id, rel }, sig)

@@ -159,7 +159,6 @@ describe('indicizzatore: lettura delle fonti', () => {
       'relazione.pdf': pdf(lungo(1), lungo(2)),
       '.nascosto.txt': 'segreto',
       'node_modules/pacchetto/leggimi.txt': 'non si legge',
-      'programma.exe': 'binario',
     })
     const t = setup({ root })
     await t.indexer.sync()
@@ -343,6 +342,29 @@ describe('indicizzatore: lettura delle fonti', () => {
     expect(log?.text).toContain('unreadable')
     expect(t.logs.map((l) => l.text).join('\n')).not.toContain('riservato')
     expect(t.indexer.status()).toMatchObject({ ready: 1, skipped: 1, total: 2 })
+  })
+
+  it('un formato non letto si conta tra i non letti, con il nome', async () => {
+    const root = folder({ 'vecchio.doc': 'binario word', 'archivio.zip': 'zip', '.DS_Store': 'mac', 'a.txt': 'alfa' })
+    const t = setup({ root })
+    await t.indexer.sync()
+    await t.indexer.idle()
+    expect(t.indexer.skipped().sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'archivio.zip', reason: 'unsupported' },
+      { name: 'vecchio.doc', reason: 'unsupported' },
+    ])
+    expect(t.indexer.status()).toMatchObject({ ready: 1, skipped: 2, total: 3, reading: 0 })
+    expect(t.extractCalls).toEqual(['a.txt'])
+
+    // si ricontrolla solo se cambia
+    await t.indexer.sync()
+    await t.indexer.idle()
+    expect(t.indexer.status()).toMatchObject({ skipped: 2, total: 3 })
+    writeFileSync(join(root, 'vecchio.doc'), 'binario word, versione più lunga')
+    await t.indexer.sync()
+    await t.indexer.idle()
+    expect(byRel(t.store)['vecchio.doc']).toMatchObject({ state: 'skipped', reason: 'unsupported', size: 33 })
+    expect(t.extractCalls).toEqual(['a.txt'])
   })
 
   it('un file tolto dalla cartella sparisce dall\'archivio', async () => {
