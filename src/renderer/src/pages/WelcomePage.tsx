@@ -1,20 +1,23 @@
 // La configurazione guidata: cinque passi, ognuno si può saltare, ogni scelta si applica subito.
 // Non è una finestra di dialogo: Esc non chiude niente. A ogni passo il focus va sul titolo, che dice anche
-// a che passo si è ("Aspetto, passo 3 di 5"), e il titolo si annuncia.
+// a che passo si è ("Aspetto, passo 3 di 6"), e il titolo si annuncia.
 import { useEffect, useId, useRef, useState } from 'react'
-import type { Lang } from '../../../shared/modules'
+import { FAMILIES, familyOf } from '../../../shared/families'
+import { builtinModules, type Lang } from '../../../shared/modules'
 import { PRESETS } from '../../../shared/openai'
 import { serializeProject, type Project } from '../../../shared/project'
 import { newProjectId } from '../../../shared/project-files'
 import type { Settings } from '../../../shared/settings'
 import { templates } from '../../../shared/templates'
 import { Mark } from '../experience/Hex'
+import { FamilyIcon } from '../experience/Icons'
 import type { MessageKey, Translate } from '../i18n'
 import type { OpenedFile, Services } from '../services'
 import { emptyProject, initialProject } from '../util'
 import { PageTitle } from './PageTitle'
 
-type Step = 1 | 2 | 3 | 4 | 5
+type Step = 1 | 2 | 3 | 4 | 5 | 6
+const LAST: Step = 6
 type Ollama = 'checking' | { models: number } | 'absent'
 type First = 'example' | 'empty' | 'template'
 
@@ -323,19 +326,49 @@ export function WelcomePage(props: {
         </>
       )
     }
-    if (props.again) return <p>{t('welcome.5.again')}</p>
+    if (step === 5) {
+      return (
+        <>
+          <p>{t('welcome.5.text')}</p>
+          <p className="welcome-path">
+            <span className="visually-hidden">{t('welcome.5.path')}: </span>
+            {(['input', 'model', 'output'] as const).map((type, i) => (
+              <span key={type} className="welcome-path-step">
+                {i > 0 && <span aria-hidden="true">→</span>}
+                <FamilyIcon family={familyOf(type)} />
+                {builtinModules.get(type)?.label[lang] ?? type}
+                {i < 2 && <span className="visually-hidden">,</span>}
+              </span>
+            ))}
+          </p>
+          <ul className="welcome-families" aria-label={t('welcome.5.families')}>
+            {FAMILIES.map((f) => (
+              <li key={f.id}>
+                <FamilyIcon family={f.id} />
+                <span>
+                  <b>{f.label[lang]}</b>
+                  <span className="visually-hidden">: </span>
+                  <span className="welcome-family-hint">{t(`family.hint.${f.id}` as MessageKey)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+    if (props.again) return <p>{t('welcome.6.again')}</p>
     const list = templates(lang)
     return (
       <>
         <Choices
-          legend={t('welcome.5.title')}
+          legend={t('welcome.6.title')}
           hideLegend
           name="first"
           value={first}
           options={[
-            { value: 'example', label: t('welcome.5.example'), help: t('welcome.5.example.help') },
-            { value: 'empty', label: t('welcome.5.empty'), help: t('welcome.5.empty.help') },
-            { value: 'template', label: t('welcome.5.template'), help: t('welcome.5.template.help') },
+            { value: 'example', label: t('welcome.6.example'), help: t('welcome.6.example.help') },
+            { value: 'empty', label: t('welcome.6.empty'), help: t('welcome.6.empty.help') },
+            { value: 'template', label: t('welcome.6.template'), help: t('welcome.6.template.help') },
           ]}
           onChange={(v) => {
             setFirst(v as First)
@@ -345,7 +378,7 @@ export function WelcomePage(props: {
         {first === 'template' && (
           <div className="welcome-templates">
             <Choices
-              legend={t('welcome.5.which')}
+              legend={t('welcome.6.which')}
               name="template"
               value={template}
               options={list.map((x) => ({ value: x.id, label: x.name, help: x.description }))}
@@ -378,12 +411,12 @@ export function WelcomePage(props: {
             </button>
           )}
           <span className="welcome-spacer" />
-          {step < 5 && (
+          {step < LAST && (
             <button type="button" onClick={() => go((step + 1) as Step)}>
               {t('welcome.skipStep')}
             </button>
           )}
-          {step < 5 ? (
+          {step < LAST ? (
             <button type="button" className="is-primary" onClick={() => go((step + 1) as Step)}>
               {t('welcome.next')}
             </button>
@@ -393,7 +426,7 @@ export function WelcomePage(props: {
             </button>
           )}
         </div>
-        {!(props.again && step === 5) && (
+        {!(props.again && step === LAST) && (
           <button type="button" className="welcome-skip" onClick={skipAll}>
             {t('welcome.skipAll')}
           </button>

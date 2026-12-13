@@ -14,10 +14,10 @@ import type { Announce } from './common'
 export type SettingsGroup = 'general' | 'look' | 'reading' | 'projects' | 'automations'
 const GROUPS: SettingsGroup[] = ['general', 'look', 'reading', 'projects', 'automations']
 /** L'ultimo gruppo aperto: la finestra ci riparte, per tutta la sessione (non tra un avvio e l'altro). */
-let lastGroup: SettingsGroup = 'general'
+const remembered: { group: SettingsGroup } = { group: 'general' }
 /** Per le prove: rimette il gruppo ricordato. */
 export function resetSettingsGroup(group: SettingsGroup = 'general') {
-  lastGroup = group
+  remembered.group = group
 }
 
 export function SettingsDialog(props: {
@@ -40,7 +40,11 @@ export function SettingsDialog(props: {
   const [dir, setDir] = useState('')
   // Un gruppo che qui resterebbe vuoto non compare.
   const shown = GROUPS.filter((g) => (g === 'projects' ? !!props.projects || !!props.onServices : g === 'automations' ? !!props.automations : true))
-  const [group, setGroup] = useState<SettingsGroup>(shown.includes(lastGroup) ? lastGroup : 'general')
+  const [group, setGroup] = useState<SettingsGroup>(shown.includes(remembered.group) ? remembered.group : 'general')
+  // Il gruppo aperto si ricorda per la prossima volta che la finestra si apre.
+  useEffect(() => {
+    remembered.group = group
+  }, [group])
   const tabs = useRef<Partial<Record<SettingsGroup, HTMLButtonElement | null>>>({})
   useEffect(() => {
     let alive = true
@@ -58,7 +62,6 @@ export function SettingsDialog(props: {
   }
   const choose = (next: SettingsGroup, focus = false) => {
     setGroup(next)
-    lastGroup = next
     if (focus) tabs.current[next]?.focus()
   }
   const onTabKey = (event: KeyboardEvent) => {

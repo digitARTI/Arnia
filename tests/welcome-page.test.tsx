@@ -44,10 +44,10 @@ describe('la configurazione guidata', () => {
   it('passo 1: la lingua si applica subito; il titolo dice il passo', async () => {
     const user = userEvent.setup()
     const { changed } = setup()
-    expect(title().textContent).toBe('Benvenuto in Arnia, passo 1 di 5')
+    expect(title().textContent).toBe('Benvenuto in Arnia, passo 1 di 6')
     await user.click(screen.getByRole('radio', { name: 'English' }))
     expect(changed).toContainEqual({ lang: 'en' })
-    expect(title().textContent).toBe('Welcome to Arnia, step 1 of 5')
+    expect(title().textContent).toBe('Welcome to Arnia, step 1 of 6')
     expect(screen.getByRole('button', { name: 'Next' })).toBeTruthy()
   })
 
@@ -56,11 +56,11 @@ describe('la configurazione guidata', () => {
     const { announced } = setup()
     await next(user)
     await waitFor(() => expect(document.activeElement).toBe(title()))
-    expect(title().textContent).toBe('Come vuoi usare Arnia?, passo 2 di 5')
-    expect(announced.at(-1)).toBe('Come vuoi usare Arnia?, passo 2 di 5')
+    expect(title().textContent).toBe('Come vuoi usare Arnia?, passo 2 di 6')
+    expect(announced.at(-1)).toBe('Come vuoi usare Arnia?, passo 2 di 6')
     await user.click(screen.getByRole('button', { name: 'Indietro' }))
     await waitFor(() => expect(document.activeElement).toBe(title()))
-    expect(announced.at(-1)).toBe('Benvenuto in Arnia, passo 1 di 5')
+    expect(announced.at(-1)).toBe('Benvenuto in Arnia, passo 1 di 6')
     expect(screen.queryByRole('button', { name: 'Indietro' })).toBeNull()
   })
 
@@ -117,6 +117,20 @@ describe('la configurazione guidata', () => {
     expect(screen.getByRole('radio', { name: /^Lo faccio dopo/ })).toBeTruthy()
   })
 
+  it('passo 5: come è fatto un progetto, le sei famiglie in un elenco', async () => {
+    const user = userEvent.setup()
+    setup()
+    for (let i = 0; i < 4; i++) await next(user)
+    expect(title().textContent).toBe('Come è fatto un progetto, passo 5 di 6')
+    const list = screen.getByRole('list', { name: 'Le famiglie dei moduli' })
+    const items = within(list).getAllByRole('listitem').map((li) => li.textContent)
+    expect(items).toHaveLength(6)
+    expect(items[0]).toBe('Parte: da dove comincia: una domanda, un orario, un file')
+    expect(items[5]).toBe('Componi e riusa: unisce testi, riusa altri progetti')
+    await user.click(screen.getByRole('button', { name: 'Salta questo passo' }))
+    expect(title().textContent).toBe('Il primo progetto, passo 6 di 6')
+  })
+
   it('Salta la configurazione: segna fatta e va avanti senza progetto', async () => {
     const user = userEvent.setup()
     const { changed, done } = setup()
@@ -125,10 +139,10 @@ describe('la configurazione guidata', () => {
     expect(done).toEqual([null])
   })
 
-  it('passo 5: l’esempio è proposto; Inizia lo crea nella cartella e lo apre', async () => {
+  it('passo 6: l’esempio è proposto; Inizia lo crea nella cartella e lo apre', async () => {
     const user = userEvent.setup()
     const { done, files, changed } = setup()
-    for (let i = 0; i < 4; i++) await next(user)
+    for (let i = 0; i < 5; i++) await next(user)
     expect((screen.getByRole('radio', { name: /^Apri l’esempio guidato/ }) as HTMLInputElement).checked).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Inizia' }))
     await waitFor(() => expect(done).toHaveLength(1))
@@ -139,21 +153,21 @@ describe('la configurazione guidata', () => {
     expect(changed).toContainEqual({ onboarded: true })
   })
 
-  it('passo 5: se l’esempio c’è già nella cartella riapre quello, senza un’altra copia', async () => {
+  it('passo 6: se l’esempio c’è già nella cartella riapre quello, senza un’altra copia', async () => {
     const user = userEvent.setup()
     const files = { 'assistente.arnia.json': serializeProject({ ...initialProject(), id: 'p-esempio00001' }) }
     const { done } = setup({}, files)
-    for (let i = 0; i < 4; i++) await next(user)
+    for (let i = 0; i < 5; i++) await next(user)
     await user.click(screen.getByRole('button', { name: 'Inizia' }))
     await waitFor(() => expect(done).toHaveLength(1))
     expect(JSON.parse(done[0]?.text ?? '{}').id).toBe('p-esempio00001')
     expect(Object.keys(files)).toEqual(['assistente.arnia.json'])
   })
 
-  it('passo 5: da un modello, scelto nell’elenco', async () => {
+  it('passo 6: da un modello, scelto nell’elenco', async () => {
     const user = userEvent.setup()
     const { done } = setup()
-    for (let i = 0; i < 4; i++) await next(user)
+    for (let i = 0; i < 5; i++) await next(user)
     await user.click(screen.getByRole('radio', { name: /^Parti da un modello/ }))
     const modelli = screen.getByRole('radiogroup', { name: 'Quale modello?' })
     await user.click(within(modelli).getByRole('radio', { name: /^Riassunto di un testo/ }))
@@ -165,7 +179,7 @@ describe('la configurazione guidata', () => {
   it('riaperta dal menu Aiuto, l’ultimo passo torna ai progetti senza crearne', async () => {
     const user = userEvent.setup()
     const { done, files } = setup({}, {}, true)
-    for (let i = 0; i < 4; i++) await next(user)
+    for (let i = 0; i < 5; i++) await next(user)
     await user.click(screen.getByRole('button', { name: 'Torna ai progetti' }))
     expect(done).toEqual([null])
     expect(Object.keys(files)).toEqual([])

@@ -895,3 +895,14 @@ form > .module-card { margin-bottom: 0.75rem; }
 .project-desc { display: block; font-weight: 400; font-size: 0.75rem; color: var(--text-3); margin-top: 0.125rem; max-width: 48ch; }
 .project-made { display: inline-flex; gap: 0.1875rem; flex-wrap: wrap; }
 .project-made .fam-icon { width: 1.375rem; height: 1.375rem; padding: 0.1875rem; }
+
+/* Configurazione guidata, passo 5: il percorso più semplice e le sei famiglie. */
+.welcome-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; color: var(--text-2); }
+.welcome-path-step { display: inline-flex; align-items: center; gap: 0.375rem; }
+.welcome-families { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.welcome-families li { display: flex; gap: 0.625rem; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--r-sm, 8px); padding: 0.5rem 0.625rem; }
+.welcome-families .fam-icon { width: 1.75rem; height: 1.75rem; padding: 0.3125rem; }
+.welcome-families b { display: block; font-size: 0.875rem; }
+.welcome-family-hint { display: block; font-size: 0.8125rem; color: var(--text-2); }
+@media (max-width: 40rem) { .welcome-families { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .welcome-families li { border-color: CanvasText; } }

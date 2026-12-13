@@ -85,7 +85,7 @@ describe('le tre pagine', () => {
     menu!('welcome')
     const title = await screen.findByRole('heading', { level: 1, name: /^Benvenuto in Arnia/ })
     await waitFor(() => expect(document.activeElement).toBe(title))
-    for (let i = 0; i < 4; i++) await user.click(screen.getByRole('button', { name: 'Avanti' }))
+    for (let i = 0; i < 5; i++) await user.click(screen.getByRole('button', { name: 'Avanti' }))
     await user.click(screen.getByRole('button', { name: 'Torna ai progetti' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Progetti' })).toBeTruthy()
     expect(Object.keys(fake.files)).toEqual(['prova.arnia.json'])

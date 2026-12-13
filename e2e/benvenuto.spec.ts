@@ -41,14 +41,14 @@ test('primo avvio: cinque passi con la tastiera, poi l’esempio nell’editor; 
   mkdirSync(SCHERMATE, { recursive: true })
 
   const titolo = page.getByRole('heading', { level: 1 })
-  await expect(titolo).toHaveText('Benvenuto in Arnia, passo 1 di 5')
+  await expect(titolo).toHaveText('Benvenuto in Arnia, passo 1 di 6')
   await expect(titolo).toBeFocused()
   await controlla(page, 'passo 1')
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await page.screenshot({ path: join(SCHERMATE, 'benvenuto-1.png'), fullPage: true })
 
   await premi(page, 'Avanti')
-  await expect(titolo).toHaveText('Come vuoi usare Arnia?, passo 2 di 5')
+  await expect(titolo).toHaveText('Come vuoi usare Arnia?, passo 2 di 6')
   await expect(titolo).toBeFocused()
   // Lo screen reader c'è: l'esperienza essenziale è proposta e già applicata.
   await expect(page.getByText('Ho visto che usi uno screen reader')).toBeVisible()
@@ -59,11 +59,11 @@ test('primo avvio: cinque passi con la tastiera, poi l’esempio nell’editor; 
   await page.screenshot({ path: join(SCHERMATE, 'benvenuto-2-scuro.png'), fullPage: true })
 
   await premi(page, 'Avanti')
-  await expect(titolo).toHaveText('Aspetto, passo 3 di 5')
+  await expect(titolo).toHaveText('Aspetto, passo 3 di 6')
   await controlla(page, 'passo 3')
 
   await premi(page, 'Avanti')
-  await expect(titolo).toHaveText('Il servizio AI, passo 4 di 5')
+  await expect(titolo).toHaveText('Il servizio AI, passo 4 di 6')
   // Ollama può esserci o no su questo computer: la pagina lo dice in tutti e due i casi.
   await expect(page.getByText(/Ollama (è sul tuo computer|non risponde)/)).toBeVisible()
   if (await page.getByText('Ollama non risponde').isVisible()) {
@@ -75,10 +75,16 @@ test('primo avvio: cinque passi con la tastiera, poi l’esempio nell’editor; 
   await page.screenshot({ path: join(SCHERMATE, 'benvenuto-4.png'), fullPage: true })
 
   await premi(page, 'Avanti')
-  await expect(titolo).toHaveText('Il primo progetto, passo 5 di 5')
-  await expect(page.getByRole('radio', { name: 'Apri l’esempio guidato' })).toBeChecked()
+  await expect(titolo).toHaveText('Come è fatto un progetto, passo 5 di 6')
+  await expect(page.getByRole('list', { name: 'Le famiglie dei moduli' }).getByRole('listitem')).toHaveCount(6)
   await controlla(page, 'passo 5')
   await page.screenshot({ path: join(SCHERMATE, 'benvenuto-5.png'), fullPage: true })
+
+  await premi(page, 'Avanti')
+  await expect(titolo).toHaveText('Il primo progetto, passo 6 di 6')
+  await expect(page.getByRole('radio', { name: 'Apri l’esempio guidato' })).toBeChecked()
+  await controlla(page, 'passo 6')
+  await page.screenshot({ path: join(SCHERMATE, 'benvenuto-6.png'), fullPage: true })
 
   await premi(page, 'Inizia')
   await expect(page.getByRole('tree')).toBeVisible()
@@ -97,7 +103,7 @@ test('primo avvio: cinque passi con la tastiera, poi l’esempio nell’editor; 
 test('Salta la configurazione porta ai progetti; al 200% di zoom i pulsanti restano raggiungibili', async () => {
   arnia = await avviaArnia({ pagina: 'automatica', impostazioni: { onboarded: false }, env: { ARNIA_LETTORE: 'no' } })
   const { page } = arnia
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Benvenuto in Arnia, passo 1 di 5')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Benvenuto in Arnia, passo 1 di 6')
   await page.setViewportSize({ width: 640, height: 450 })
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'

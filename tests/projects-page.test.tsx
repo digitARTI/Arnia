@@ -59,8 +59,9 @@ describe('di che cosa è fatto un progetto', () => {
     expect(document.getElementById(open.getAttribute('aria-describedby')!)?.textContent).toBe('Scrive una bozza')
     // Un file che non si legge: la colonna lo dice, senza icone.
     const broken = within(table).getByRole('row', { name: /^rotto/ })
-    expect(within(broken).getAllByRole('cell')[0].textContent).toBe('non si legge')
-    expect(within(broken).getAllByRole('cell')[0].querySelector('svg')).toBeNull()
+    const brokenMade = within(broken).getAllByRole('cell')[0]
+    expect(brokenMade.textContent).toBe('non si legge')
+    expect(brokenMade.querySelector('svg')).toBeNull()
   })
 })
 
