@@ -69,7 +69,9 @@ export async function percorsoDocumenti(
   // Tutti letti, nessuno saltato: la sezione lo scrive e lo annuncia una volta, alla fine.
   const riepilogo = sezione.locator('.documents-summary')
   await expect(riepilogo).toHaveText(`${DOCUMENTI} documenti pronti`, { timeout: 240_000 })
-  await expect(page.locator('[data-documents-live]')).toHaveText(`Documenti pronti: ${DOCUMENTI}, non letti: 0`)
+  // Gli annunci a meno di un secondo restano insieme nella regione (con il modello finto la lettura è svelta):
+  // l'ultimo è quello della fine.
+  await expect(page.locator('[data-documents-live] p').last()).toHaveText(`Documenti pronti: ${DOCUMENTI}, non letti: 0`)
   // Si cerca per significato con sqlite-vec: nessuna nota sul ripiego in memoria o sulla ricerca solo per parole.
   await expect(sezione).not.toContainText('ricerca per significato')
 
