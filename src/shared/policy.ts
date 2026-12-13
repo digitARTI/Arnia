@@ -2,6 +2,7 @@
 // e l'interfaccia, che le mostra: così il riepilogo "Che cosa può fare" dice ciò che succede davvero.
 import { builtinModules, embedded, priced, pricesOf, type Registry } from './modules'
 import { loadProject, type Project, type ProjectModule } from './project'
+import { knowledgeSource } from './knowledge'
 import { toolDef, usesFolder } from './tools'
 
 /** Quanti progetti possono stare uno dentro l'altro: lo stesso limite del motore. */
@@ -88,8 +89,12 @@ export type Refusal = 'not-allowed' | 'outside-limits'
  */
 export function allowedUse(project: Project, module: ProjectModule, use: ToolUse): Refusal | null {
   const c = module.config
+  // Conoscenza sui Documenti del progetto: nessuna cartella. I limiti delle cartelle li controlla la sezione Documenti
+  // (le fonti sono le cartelle autorizzate del progetto), non questo cancello.
+  const projectDocuments = use.name === 'knowledge' && !use.server && module.type === 'knowledge' && knowledgeSource(c) === 'project'
   if (use.name === 'knowledge' && !use.server) {
-    if (module.type !== 'knowledge' || typeof c.folder !== 'string' || !c.folder || c.folder !== use.folder) return 'not-allowed'
+    if (module.type !== 'knowledge') return 'not-allowed'
+    if (projectDocuments ? use.folder !== '' : typeof c.folder !== 'string' || !c.folder || c.folder !== use.folder) return 'not-allowed'
   } else if (use.server) {
     const servers = Array.isArray(c.servers) ? c.servers : []
     if (module.type !== 'agent' || !servers.includes(use.server)) return 'not-allowed'
@@ -107,7 +112,7 @@ export function allowedUse(project: Project, module: ProjectModule, use: ToolUse
   }
   const limits = project.permissions
   const def = use.server ? undefined : toolDef(use.name)
-  const folderUsed = use.name === 'knowledge' || (def !== undefined && usesFolder(def))
+  const folderUsed = (use.name === 'knowledge' && !projectDocuments) || (def !== undefined && usesFolder(def))
   if (folderUsed && limits.folders.length > 0 && !limits.folders.includes(use.folder)) return 'outside-limits'
   const toolName = use.server ? `${use.server}/${use.name}` : use.name
   if (limits.tools.length > 0 && !limits.tools.includes(toolName) && !(use.server && limits.tools.includes(use.server))) return 'outside-limits'

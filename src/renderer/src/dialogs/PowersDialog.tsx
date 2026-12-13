@@ -64,7 +64,9 @@ export function powersDialog(ctx: {
   })
   type Line = { text: string; type?: string }
   const of = (p: Power, text: string): Line => ({ text, type: p.type })
-  const reads: Line[] = pick('read').map((p) => of(p, t('powers.read', { module: p.module, folder: folder(p.folder) })))
+  const reads: Line[] = pick('read').map((p) =>
+    of(p, p.documents ? t('powers.readDocuments', { module: p.module }) : t('powers.read', { module: p.module, folder: folder(p.folder) })),
+  )
   const changes: Line[] = [
     ...writes.map((p) => of(p, t(p.asks ? 'powers.write.asks' : 'powers.write.free', { module: p.module, folder: folder(p.folder) }))),
     ...moves.map((p) => of(p, t(p.asks ? 'powers.move' : 'powers.move.free', { module: p.module, folder: folder(p.folder) }))),

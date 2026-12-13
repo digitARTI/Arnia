@@ -46,7 +46,9 @@ class FakeChild implements EngineChild {
     search: found,
     status,
     skipped: [{ name: 'b.doc', reason: 'unsupported' }],
-    extract: 'testo estratto',
+    extract: { text: 'testo estratto', unread: 0 },
+    documentText: 'testo dall\'archivio',
+    keywordIn: [{ path: '/cartella/a.pdf', page: 2, text: 'quando scade il contratto' }],
     pause: {},
     resume: {},
     rebuild: {},
@@ -133,6 +135,34 @@ describe('il processo dei documenti visto dal principale', () => {
     expect(await host.skipped('p1')).toEqual([{ name: 'b.doc', reason: 'unsupported' }])
     expect(await host.extract('/cartella/a.pdf', 20)).toBe('testo estratto')
     expect(children[0].sent.at(-1)).toMatchObject({ type: 'extract', path: '/cartella/a.pdf', maxOcrPages: 20 })
+  })
+
+  it('il testo di un documento dall\'archivio, le parole nei Documenti e le pagine non lette con l\'OCR', async () => {
+    const { host, children } = setup()
+    await host.open('p1', [{ kind: 'uploads' }])
+    const signal = new AbortController().signal
+    expect(await host.documentText('p1', '/cartella/a.pdf', signal)).toBe('testo dall\'archivio')
+    expect(children[0].sent.at(-1)).toMatchObject({ type: 'documentText', projectId: 'p1', path: '/cartella/a.pdf' })
+    expect(await host.keywordIn('p1', { query: 'scade', pathPrefix: '/cartella', limit: 30 }, signal)).toEqual([
+      { path: '/cartella/a.pdf', page: 2, text: 'quando scade il contratto' },
+    ])
+    expect(children[0].sent.at(-1)).toMatchObject({ type: 'keywordIn', projectId: 'p1', query: 'scade', pathPrefix: '/cartella', limit: 30 })
+    children[0].answers.extract = { text: 'testo', unread: 3 }
+    expect(await host.extractPages('/cartella/a.pdf', 5, signal)).toEqual({ text: 'testo', unread: 3 })
+  })
+
+  it('documentText e keywordIn si fermano con il segnale di chi chiede e hanno un limite di tempo', async () => {
+    const { host, children } = setup()
+    await host.open('p1', [{ kind: 'uploads' }])
+    children[0].answers.documentText = undefined
+    children[0].answers.keywordIn = undefined
+    const controller = new AbortController()
+    const stopped = caught(host.documentText('p1', '/cartella/a.pdf', controller.signal))
+    controller.abort()
+    expect(await stopped).toMatchObject({ code: 'aborted' })
+    const late = caught(host.keywordIn('p1', { query: 'x', pathPrefix: '/cartella', limit: 5 }))
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await late).toMatchObject({ code: 'timeout' })
   })
 
   it('una risposta di errore del figlio fa fallire la richiesta con il suo codice', async () => {

@@ -1,0 +1,124 @@
+// @vitest-environment node
+// I Documenti visti dagli strumenti dei file e dall'automazione su cartella (src/main/documents-access.ts): quali file
+// stanno nelle fonti del progetto, come si traducono i percorsi veri in quelli salvati nell'archivio, e quali file
+// un'automazione su cartella può far leggere.
+import { mkdirSync, realpathSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { documentsTools, fileWatched, sourcesOf } from '../src/main/documents-access'
+import { uploadsDir } from '../src/main/documents-files'
+import type { Project } from '../src/shared/project'
+import { cartellaTemporanea } from './fixtures/cartelle'
+
+const project = (folders: { path: string; recursive: boolean }[], id = 'p1'): Project => ({
+  format: 'arnia.project',
+  version: 2,
+  id,
+  name: 'Progetto',
+  description: '',
+  modules: [],
+  connections: [],
+  permissions: { folders: [], tools: [], maxSteps: 10, maxCostUsd: null, maxMinutes: 10 },
+  documents: { folders },
+})
+
+function setup() {
+  const base = cartellaTemporanea('arnia-accesso-documenti-')
+  // Il percorso come la persona l'ha scelto (sul Mac /var/…), e quello vero che vedono gli strumenti (/private/var/…).
+  const chosen = join(base, 'cartella')
+  const other = join(base, 'non-autorizzata')
+  const userData = join(base, 'dati')
+  mkdirSync(join(chosen, 'sotto'), { recursive: true })
+  mkdirSync(other)
+  mkdirSync(uploadsDir(userData, 'p1'), { recursive: true })
+  const real = realpathSync(chosen)
+  const calls: { type: string; args: unknown[] }[] = []
+  const answers: { text: string | null | Error } = { text: 'testo dall’archivio' }
+  const host = {
+    documentText: async (...args: unknown[]) => {
+      calls.push({ type: 'documentText', args })
+      if (answers.text instanceof Error) throw answers.text
+      return answers.text
+    },
+    keywordIn: async (...args: unknown[]) => {
+      calls.push({ type: 'keywordIn', args })
+      return [{ path: join(chosen, 'sotto', 'a.pdf'), page: 3, text: 'il latte' }]
+    },
+    extractPages: async (...args: unknown[]) => {
+      calls.push({ type: 'extractPages', args })
+      return { text: 'estratto', unread: 2 }
+    },
+  }
+  const grants = { hasFolder: (_project: string, folder: string) => folder === chosen }
+  const p = project([
+    { path: chosen, recursive: true },
+    { path: other, recursive: true },
+  ])
+  const tools = documentsTools({ userData, grants, host }, p)
+  return { chosen, other, userData, real, calls, answers, tools, grants, p }
+}
+
+describe('i Documenti per gli strumenti dei file', () => {
+  it('le fonti: le cartelle autorizzate del progetto e i caricati', () => {
+    const s = setup()
+    expect(sourcesOf(s.p, s.grants)).toEqual([{ kind: 'folder', path: s.chosen, recursive: true }, { kind: 'uploads' }])
+  })
+
+  it('il testo dall’archivio per un file nelle fonti, con il percorso com’è salvato e il segnale', async () => {
+    const s = setup()
+    const signal = new AbortController().signal
+    expect(await s.tools.text(join(s.real, 'sotto', 'a.pdf'), signal)).toBe('testo dall’archivio')
+    expect(s.calls).toEqual([{ type: 'documentText', args: ['p1', join(s.chosen, 'sotto', 'a.pdf'), signal] }])
+    // Nei caricati.
+    expect(await s.tools.text(join(realpathSync(uploadsDir(s.userData, 'p1')), 'b.docx'), signal)).toBe('testo dall’archivio')
+    expect(s.calls[1].args[1]).toBe(join(uploadsDir(s.userData, 'p1'), 'b.docx'))
+  })
+
+  it('fuori dalle fonti, in una cartella non autorizzata o con un errore del processo: null', async () => {
+    const s = setup()
+    expect(await s.tools.text(join(realpathSync(s.other), 'a.pdf'))).toBeNull()
+    expect(await s.tools.text('/altrove/a.pdf')).toBeNull()
+    expect(s.calls).toEqual([])
+    s.answers.text = Object.assign(new Error(''), { code: 'not-available' })
+    expect(await s.tools.text(join(s.real, 'a.pdf'))).toBeNull()
+  })
+
+  it('le parole nei Documenti sotto la cartella di lavoro, con i percorsi veri', async () => {
+    const s = setup()
+    const signal = new AbortController().signal
+    expect(await s.tools.keyword(join(s.real, 'sotto'), 'latte', 10, signal)).toEqual([{ path: join(s.real, 'sotto', 'a.pdf'), page: 3, text: 'il latte' }])
+    expect(s.calls).toEqual([{ type: 'keywordIn', args: ['p1', { query: 'latte', pathPrefix: join(s.chosen, 'sotto'), limit: 10 }, signal] }])
+    // Una cartella di lavoro che contiene la fonte: tutta la fonte.
+    s.calls.length = 0
+    await s.tools.keyword(realpathSync(join(s.chosen, '..')), 'latte', 10)
+    expect(s.calls[0].args[1]).toMatchObject({ pathPrefix: s.chosen })
+    // Una cartella che non tocca le fonti: niente.
+    s.calls.length = 0
+    expect(await s.tools.keyword(realpathSync(s.other), 'latte', 10)).toEqual([])
+    expect(s.calls).toEqual([])
+  })
+
+  it('l’estrazione legge con l’OCR al massimo le prime 5 pagine, con il segnale', async () => {
+    const s = setup()
+    const signal = new AbortController().signal
+    expect(await s.tools.extract('/altrove/a.pdf', signal)).toEqual({ text: 'estratto', unread: 2 })
+    expect(s.calls).toEqual([{ type: 'extractPages', args: ['/altrove/a.pdf', 5, signal] }])
+  })
+})
+
+describe('i file che un’automazione su cartella può far leggere', () => {
+  const triggers: [string, Record<string, unknown>][] = [
+    ['a1', { kind: 'file', folder: '/osservata', recursive: false }],
+    ['a2', { kind: 'file', folder: '/profonda', recursive: true }],
+    ['a3', { kind: 'schedule', folder: '/orario' }],
+  ]
+  it('solo dentro la cartella di un’automazione su cartella consentita e accesa', () => {
+    expect(fileWatched(triggers, '/osservata/a.pdf')).toBe(true)
+    expect(fileWatched(triggers, '/osservata/sotto/a.pdf')).toBe(false)
+    expect(fileWatched(triggers, '/profonda/sotto/a.pdf')).toBe(true)
+    expect(fileWatched(triggers, '/osservata/../segreti/a.pdf')).toBe(false)
+    expect(fileWatched(triggers, '/orario/a.pdf')).toBe(false)
+    expect(fileWatched(triggers, '/osservata')).toBe(false)
+    expect(fileWatched(triggers, 'osservata/a.pdf')).toBe(false)
+  })
+})

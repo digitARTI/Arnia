@@ -192,3 +192,16 @@ describe("dall'interfaccia al principale", () => {
     expect(parseUiAnswer({ pendingId: 'p', allowed: true }).ok).toBe(false)
   })
 })
+
+describe('il testo di un documento per l’automazione su cartella', () => {
+  it('document.text: il motore chiede il testo di un percorso assoluto; la risposta è il testo o null', () => {
+    expect(parseFromEngine({ v, type: 'document.text', id: 7, path: '/cartella/contratto.pdf' }).ok).toBe(true)
+    expect(parseFromEngine({ v, type: 'document.text', id: 7, path: 'C:\\cartella\\contratto.pdf' }).ok).toBe(true)
+    expect(parseFromEngine({ v, type: 'document.text', id: 7, path: 'relativo.pdf' }).ok).toBe(false)
+    expect(parseFromEngine({ v, type: 'document.text', id: 7, path: '/a.pdf', extra: 1 }).ok).toBe(false)
+    expect(parseFromEngine({ v, type: 'document.text', path: '/a.pdf' }).ok).toBe(false)
+    expect(parseReply('document.text', { text: 'Il contratto scade a marzo.' }).ok).toBe(true)
+    expect(parseReply('document.text', { text: null }).ok).toBe(true)
+    expect(parseReply('document.text', { text: 3 }).ok).toBe(false)
+  })
+})

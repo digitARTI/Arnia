@@ -2,6 +2,7 @@
 // compresi quelli dei progetti inclusi. Serve al riepilogo dei permessi; non decide nulla:
 // i limiti li applicano il motore e il processo principale.
 import { backupOf, embedded } from './modules'
+import { knowledgeSource } from './knowledge'
 import { needsApproval } from './policy'
 import type { Project } from './project'
 
@@ -15,7 +16,8 @@ export type Power = {
 } & (
   /** `backup`: il servizio di riserva, usato solo se il principale non riesce (3.13). */
   | { kind: 'model'; profile: string; model: string; backup?: boolean }
-  | { kind: 'read'; folder: string }
+  /** `documents`: la Conoscenza sui Documenti del progetto (le sue cartelle collegate e i caricati), `folder` vuota. */
+  | { kind: 'read'; folder: string; documents?: true }
   /** `asks`: prima di ogni scrittura chiede il permesso. */
   | { kind: 'write'; folder: string; asks: boolean }
   /** Sposta file in sottocartelle (Sposta file, 3.15). */
@@ -56,7 +58,9 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
     if (m.type === 'saveFile') found.push({ ...base, kind: 'write', folder: str(c.folder), asks: asks('write_file') })
     if (m.type === 'moveFile') found.push({ ...base, kind: 'move', folder: str(c.folder), asks: asks('move_file') })
     if (m.type === 'emailDraft') found.push({ ...base, kind: 'draft', asks: asks('save_draft') })
-    if (m.type === 'knowledge') found.push({ ...base, kind: 'read', folder: str(c.folder) })
+    if (m.type === 'knowledge') {
+      found.push(knowledgeSource(c) === 'project' ? { ...base, kind: 'read', folder: '', documents: true } : { ...base, kind: 'read', folder: str(c.folder) })
+    }
     if (m.type === 'approval') found.push({ ...base, kind: 'review' })
     if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
       const sub = embedded(c)
@@ -95,6 +99,7 @@ const LINES = {
     model: '{module}: usa il servizio {profile}, modello {model}.',
     backup: '{module}: se non riesce, usa il servizio di riserva {profile}, modello {model}.',
     read: '{module}: legge i file della cartella {folder}.',
+    readDocuments: '{module}: legge i documenti del progetto (file caricati e cartelle collegate).',
     writeAsks: '{module}: scrive file nella cartella {folder}, chiedendo ogni volta.',
     writeFree: '{module}: scrive file nella cartella {folder} senza chiedere.',
     move: '{module}: sposta file in sottocartelle della cartella {folder}, chiedendo ogni volta.',
@@ -109,6 +114,7 @@ const LINES = {
     model: '{module}: uses the service {profile}, model {model}.',
     backup: '{module}: if it fails, uses the backup service {profile}, model {model}.',
     read: '{module}: reads the files of the folder {folder}.',
+    readDocuments: '{module}: reads the project documents (uploaded files and linked folders).',
     writeAsks: '{module}: writes files in the folder {folder}, asking every time.',
     writeFree: '{module}: writes files in the folder {folder} without asking.',
     move: '{module}: moves files into subfolders of the folder {folder}, asking every time.',
@@ -131,7 +137,7 @@ export function powerLines(project: Project, lang: 'it' | 'en'): string[] {
   const lines = powersOf(project).map((p) => {
     const folder = 'folder' in p ? p.folder || t.unset : ''
     if (p.kind === 'model') return fill(p.backup ? t.backup : t.model, { module: p.module, profile: p.profile || t.unset, model: p.model || t.unset })
-    if (p.kind === 'read') return fill(t.read, { module: p.module, folder })
+    if (p.kind === 'read') return fill(p.documents ? t.readDocuments : t.read, { module: p.module, folder })
     if (p.kind === 'write') return fill(p.asks ? t.writeAsks : t.writeFree, { module: p.module, folder })
     if (p.kind === 'move') return fill(t.move, { module: p.module, folder })
     if (p.kind === 'draft') return fill(t.draft, { module: p.module })

@@ -60,6 +60,11 @@ export interface TriggerContext {
    * Se manca (prove), l'innesco tiene l'elenco solo in memoria.
    */
   entries?: { all(): Map<string, string>; write(changes: Iterable<[string, string | null]>, replace?: boolean): void }
+  /**
+   * Il testo di un PDF, Word o immagine, chiesto al principale (document.text), che lo fa estrarre al processo dei
+   * documenti. null se non si legge. Se manca (prove), quei file si leggono come gli altri.
+   */
+  documentText?(path: string): Promise<string | null>
   /** Fa partire un'esecuzione, passando dal distributore. `dedupKey` evita i doppioni e diventa una chiave vista. */
   fire(payload: TriggerPayload, dedupKey: string | null): void
   /** L'automazione va in errore, con notifica. */

@@ -32,10 +32,32 @@ export class ToolError extends Error {
   }
 }
 
+/** Quante pagine read_file legge al massimo con l'OCR, per un documento fuori dai Documenti del progetto. */
+export const READ_OCR_PAGES = 5
+
+/** PDF e Word: non si aprono qui come testo. Le immagini si leggono solo con l'OCR. */
+const DOCUMENT = /\.(pdf|docx)$/i
+const IMAGE = /\.(png|jpe?g|webp|tiff?|bmp|gif)$/i
+
+/**
+ * I Documenti del progetto in esecuzione (quello esterno), per read_file e search_files: costruiti dal principale
+ * (documents-access.ts) con il processo dei documenti. I percorsi sono quelli veri (realpath), come qui.
+ */
+export interface DocumentsTools {
+  /** Il testo salvato di un file che sta nei Documenti ed è già letto; null altrimenti. */
+  text(path: string, signal?: AbortSignal): Promise<string | null>
+  /** Il testo letto adesso, con l'OCR al massimo delle prime READ_OCR_PAGES pagine; `unread`: quelle rimaste. */
+  extract(path: string, signal?: AbortSignal): Promise<{ text: string | null; unread: number }>
+  /** Le parole nei PDF e Word dei Documenti sotto `root`: percorso, pagina, estratto. */
+  keyword(root: string, query: string, limit: number, signal?: AbortSignal): Promise<{ path: string; page: number | null; text: string }[]>
+}
+
 export interface ToolContext {
   /** La cartella di lavoro dell'agente, già autorizzata dalla persona. */
   folder?: string
   signal?: AbortSignal
+  /** I Documenti del progetto: con questi read_file legge PDF, Word e immagini, e search_files cerca nei PDF e Word. */
+  documents?: DocumentsTools
   /** Scarica una pagina collegandosi all'indirizzo già controllato. Sostituibile nelle prove. */
   fetchFn?: (url: URL, init: PinnedInit) => Promise<Response>
   /** Risolve un nome di sito nei suoi indirizzi. Sostituibile nelle prove. */
@@ -107,13 +129,28 @@ async function readOne(ctx: ToolContext, args: Record<string, unknown>): Promise
   }
   if (!info.isFile()) throw new ToolError('not-found', `Not a file: ${shown(root, target)}`)
   if (info.size > MAX_READ_BYTES) throw new ToolError('too-large', 'The file is larger than 1 MB.')
+  if (ctx.documents && (DOCUMENT.test(target) || IMAGE.test(target))) return readDocument(ctx.documents, target, ctx.signal)
   const text = await readText(target)
   if (text === null) throw new ToolError('not-text', 'The file is not a text file.')
   return clip(text)
 }
 
+/** Un PDF, un Word o un'immagine: il testo dai Documenti se ci sta, altrimenti letto adesso. */
+async function readDocument(documents: DocumentsTools, target: string, signal?: AbortSignal): Promise<string> {
+  const stored = await documents.text(target, signal)
+  if (stored !== null) return clip(stored)
+  const got = await documents.extract(target, signal)
+  if (got.text === null) throw new ToolError('not-text', 'The text of this file could not be read.')
+  const note =
+    got.unread > 0
+      ? `\n[Text recognition (OCR) read only the first ${READ_OCR_PAGES} scanned pages: ${got.unread} more ${got.unread === 1 ? 'page was' : 'pages were'} not read.]`
+      : ''
+  return clip(got.text) + note
+}
+
 async function searchFiles(ctx: ToolContext, args: Record<string, unknown>): Promise<string> {
-  const query = str(args.query).toLowerCase()
+  const asked = str(args.query)
+  const query = asked.toLowerCase()
   if (!query) throw new ToolError('bad-arguments', 'Missing "query".')
   const { root } = await locate(ctx.folder, '')
   const matches: string[] = []
@@ -125,6 +162,8 @@ async function searchFiles(ctx: ToolContext, args: Record<string, unknown>): Pro
       if (entry.isDirectory()) {
         if (!SKIPPED.has(entry.name)) await walk(full)
       } else if (entry.isFile()) {
+        // PDF e Word non si aprono: dentro si cerca solo tramite i Documenti del progetto (sotto).
+        if (DOCUMENT.test(entry.name)) continue
         files += 1
         if ((await stat(full)).size > MAX_READ_BYTES) continue
         const text = await readText(full).catch(() => null)
@@ -138,6 +177,14 @@ async function searchFiles(ctx: ToolContext, args: Record<string, unknown>): Pro
     }
   }
   await walk(root)
+  if (ctx.documents && matches.length < MAX_MATCHES && !ctx.signal?.aborted) {
+    for (const found of await ctx.documents.keyword(root, asked, MAX_MATCHES - matches.length, ctx.signal)) {
+      if (matches.length >= MAX_MATCHES) break
+      if (!inside(root, found.path)) continue
+      const page = found.page === null ? '' : ` (page ${found.page})`
+      matches.push(`${shown(root, found.path)}${page}: ${found.text.replace(/\s+/g, ' ').trim().slice(0, 200)}`)
+    }
+  }
   if (matches.length === 0) return 'No matches.'
   return matches.join('\n') + (matches.length >= MAX_MATCHES ? '\n[More matches not shown.]' : '')
 }

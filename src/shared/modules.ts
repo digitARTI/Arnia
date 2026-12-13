@@ -534,12 +534,27 @@ const knowledge: ModuleDefinition = {
   category: 'tool',
   label: { it: 'Conoscenza', en: 'Knowledge' },
   description: {
-    it: 'Cerca nei documenti di una cartella i brani che riguardano la domanda, e li passa a un Modello o a un Agente, di solito come istruzioni. Legge solo file di testo, e tutto resta su questo computer.',
-    en: 'Finds the passages about the question in the documents of a folder, and passes them to a Model or an Agent, usually as instructions. It reads text files only, and everything stays on this computer.',
+    it: 'Cerca nei documenti del progetto, o in quelli di una cartella, i brani che riguardano la domanda, e li passa a un Modello o a un Agente, di solito come istruzioni. Con i documenti del progetto legge anche PDF, Word e scansioni. Tutto resta su questo computer.',
+    en: 'Finds the passages about the question in the documents of the project, or of a folder, and passes them to a Model or an Agent, usually as instructions. With the project documents it also reads PDF, Word and scans. Everything stays on this computer.',
   },
   inputs: [{ id: 'query', label: { it: 'Domanda', en: 'Question' }, type: 'text', required: true }],
   outputs: [{ id: 'text', label: { it: 'Brani', en: 'Passages' }, type: 'text' }],
   fields: [
+    {
+      id: 'source',
+      label: { it: 'Dove cercare', en: 'Where to look' },
+      help: {
+        it: 'I documenti del progetto sono quelli della sezione Documenti: file caricati e cartelle collegate, anche PDF, Word e scansioni. Una cartella si legge a ogni esecuzione, solo i file di testo.',
+        en: 'The project documents are those of the Documents section: uploaded files and linked folders, including PDF, Word and scans. A folder is read at every run, text files only.',
+      },
+      kind: 'select',
+      // Un modulo nuovo cerca nei documenti del progetto; uno salvato senza questo campo, in una cartella (come prima).
+      default: 'project',
+      options: [
+        { value: 'project', label: { it: 'I documenti del progetto', en: 'The project documents' } },
+        { value: 'folder', label: { it: 'Una cartella', en: 'A folder' } },
+      ],
+    },
     {
       id: 'folder',
       label: { it: 'Cartella dei documenti', en: 'Folder of the documents' },
@@ -548,7 +563,8 @@ const knowledge: ModuleDefinition = {
         en: 'The folder to read from, including its subfolders. You choose it with the system window. Only text counts: text files, Markdown, CSV, HTML pages. Files larger than 1 MB are skipped.',
       },
       kind: 'folder',
-      required: true,
+      requiredUnless: { field: 'source', values: ['project'] },
+      shownWhen: (c) => c.source !== 'project',
     },
     {
       id: 'mode',
@@ -580,7 +596,7 @@ const knowledge: ModuleDefinition = {
   sideEffects: false,
   dataMayLeaveDevice: false,
   mainTab: { it: 'Impostazioni', en: 'Settings' },
-  summarize: (c) => short(str(c.folder)),
+  summarize: (c, lang) => (c.source === 'project' ? { it: 'documenti del progetto', en: 'project documents' }[lang] : short(str(c.folder))),
 }
 
 const output: ModuleDefinition = {

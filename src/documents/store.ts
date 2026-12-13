@@ -258,6 +258,18 @@ export class DocumentStore {
     return row ? toDocRow(row) : undefined
   }
 
+  /** Il documento di una fonte con quel percorso relativo (con `/`), se c'è. */
+  documentAt(source: number, rel: string): DocRow | undefined {
+    const row = this.db.prepare('SELECT * FROM documents WHERE source = ? AND rel = ?').get(source, rel) as RawDoc | undefined
+    return row ? toDocRow(row) : undefined
+  }
+
+  /** Il testo salvato di un documento: i suoi genitori in ordine, separati da una riga vuota. */
+  documentText(id: number): string {
+    const rows = this.db.prepare('SELECT text FROM parents WHERE document = ? ORDER BY id').all(id) as { text: string }[]
+    return rows.map((r) => r.text).join('\n\n')
+  }
+
   documents(source?: number): DocRow[] {
     const rows = (
       source === undefined
@@ -372,6 +384,22 @@ export class DocumentStore {
       .prepare('SELECT rowid AS chunk, rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?')
       .all(query, limit) as { chunk: number; rank: number }[]
     return rows.map((r) => ({ chunk: Number(r.chunk), rank: r.rank }))
+  }
+
+  /**
+   * I brani dei documenti pronti che rispondono a `query` (una MATCH di FTS5), dal migliore, con fonte, percorso
+   * relativo, pagina e un breve estratto intorno alle parole trovate. Si leggono uno alla volta: chi chiama si ferma
+   * quando ne ha abbastanza.
+   */
+  *keywordMatches(query: string): Generator<{ source: number; rel: string; page: number | null; text: string }> {
+    const rows = this.db
+      .prepare(
+        `SELECT d.source AS source, d.rel AS rel, p.page AS page, snippet(chunks_fts, 0, '', '', '…', 24) AS text
+         FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid JOIN parents p ON p.id = c.parent JOIN documents d ON d.id = p.document
+         WHERE chunks_fts MATCH ? AND d.state = 'ready' ORDER BY rank`,
+      )
+      .iterate(query) as Iterable<{ source: number; rel: string; page: number | null; text: string }>
+    for (const r of rows) yield { source: Number(r.source), rel: r.rel, page: r.page === null ? null : Number(r.page), text: r.text }
   }
 
   /**

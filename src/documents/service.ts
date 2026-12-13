@@ -17,8 +17,11 @@
 //    chiudono dopo 10 minuti senza uso, ma non mentre leggono (allora si rimanda di altri 10 minuti). `status`
 //    non conta come uso: un'interfaccia che chiede lo stato ogni tanto non deve tenere aperto un archivio per sempre.
 //  - Una ricerca passa da `indexer.yieldTo`: va davanti alla lettura, che si ferma al prossimo punto di sosta.
+//  - documentText e keywordIn (gli strumenti dei file dell'agente) riconoscono un percorso assoluto solo se sta in una
+//    fonte salvata nell'archivio, con il percorso com'è stato dato in project.open (o nella cartella dei caricati).
 import { existsSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
+import { ftsQueries } from '../shared/documents'
 import {
   parseToDocuments,
   type DocumentSource,
@@ -26,6 +29,7 @@ import {
   type FromDocuments,
   type ToDocuments,
 } from '../shared/documents-protocol'
+import { isInsideFolder } from '../shared/paths'
 import { createEmbedder, EMBEDDER_MODEL, type Embedder } from './embedder'
 import { extract as realExtract, kindOf } from './extract'
 import { createIndexer, MAX_BYTES, type Indexer, type IndexerDeps, type LogLevel } from './indexer'
@@ -233,10 +237,13 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     return project
   }
 
-  /** Il testo di un documento (estrazione e OCR delle pagine senza testo, fino a `maxOcrPages`); null se non si legge. */
-  async function extractText(path: string, maxOcrPages: number): Promise<string | null> {
+  /**
+   * Il testo di un documento (estrazione e OCR delle pagine senza testo, fino a `maxOcrPages`); null se non si legge.
+   * `unread`: le pagine da leggere con l'OCR rimaste oltre il limite.
+   */
+  async function extractText(path: string, maxOcrPages: number): Promise<{ text: string | null; unread: number }> {
     const got = await extract(path, { maxBytes: MAX_BYTES })
-    if (!got.ok) return null
+    if (!got.ok) return { text: null, unread: 0 }
     const pages = got.pages.map((p) => ({ ...p }))
     const todo = got.ocrPages.slice(0, maxOcrPages)
     if (todo.length > 0) {
@@ -255,7 +262,59 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
       .map((p) => p.text.trim())
       .filter(Boolean)
       .join('\n\n')
-    return text || null
+    return { text: text || null, unread: got.ocrPages.length - todo.length }
+  }
+
+  /** Le radici delle fonti salvate nell'archivio: la cartella com'è stata data, o quella dei caricati. */
+  const rootsOf = (projectId: string, project: Project) =>
+    project.store.sources().map((s) => ({ id: s.id, root: s.kind === 'uploads' ? uploadsOf(projectId) : s.path }))
+
+  /** Il percorso relativo (con `/`) di `path` dentro `root`; null se non ci sta o è la radice stessa. */
+  function relOf(root: string, path: string): string | null {
+    if (!isInsideFolder(root, path)) return null
+    const rel = relative(root, path)
+    if (!rel || rel.startsWith('..')) return null
+    return rel.split(sep).join('/')
+  }
+
+  async function documentText(projectId: string, path: string): Promise<string | null> {
+    const project = await ensure(projectId, true)
+    for (const { id, root } of rootsOf(projectId, project)) {
+      const rel = relOf(root, path)
+      if (rel === null) continue
+      const doc = project.store.documentAt(id, rel)
+      if (doc?.state !== 'ready') return null
+      return project.store.documentText(doc.id) || null
+    }
+    return null
+  }
+
+  /** Quante righe di FTS guardare al massimo per keywordIn, prima di fermarsi. */
+  const KEYWORD_SCAN = 5000
+
+  async function keywordIn(projectId: string, query: string, pathPrefix: string, limit: number) {
+    const project = await ensure(projectId, true)
+    const match = ftsQueries(query).phrase
+    // Per fonte: il percorso relativo sotto cui cercare ('' per tutta la fonte).
+    const under = new Map<number, { root: string; rel: string }>()
+    for (const { id, root } of rootsOf(projectId, project)) {
+      if (isInsideFolder(root, pathPrefix)) under.set(id, { root, rel: relOf(root, pathPrefix) ?? '' })
+      else if (isInsideFolder(pathPrefix, root)) under.set(id, { root, rel: '' })
+    }
+    const found: { path: string; page: number | null; text: string }[] = []
+    if (!match || under.size === 0) return found
+    return project.indexer.yieldTo(async () => {
+      let seen = 0
+      for (const row of project.store.keywordMatches(match)) {
+        if (found.length >= limit || ++seen > KEYWORD_SCAN) break
+        const place = under.get(row.source)
+        if (!place || (place.rel && row.rel !== place.rel && !row.rel.startsWith(`${place.rel}/`))) continue
+        const kind = kindOf(row.rel)
+        if (kind !== 'pdf' && kind !== 'docx') continue
+        found.push({ path: join(place.root, ...row.rel.split('/')), page: row.page, text: row.text })
+      }
+      return found
+    })
   }
 
   async function shutdown(): Promise<void> {
@@ -335,6 +394,10 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
       }
       case 'extract':
         return extractText(message.path, message.maxOcrPages)
+      case 'documentText':
+        return documentText(message.projectId, message.path)
+      case 'keywordIn':
+        return keywordIn(message.projectId, message.query, message.pathPrefix, message.limit)
     }
   }
 

@@ -101,8 +101,8 @@ const RICH: {
     id: 'documenti',
     name: { it: 'Risponde dai tuoi documenti', en: 'Answers from your documents' },
     description: {
-      it: 'Cerca la risposta nei file di testo di una cartella che scegli tu. Legge solo quella cartella e non scrive nulla.',
-      en: 'Looks for the answer in the text files of a folder you choose. It reads only that folder and writes nothing.',
+      it: 'Cerca la risposta nei documenti del progetto: i file che carichi e le cartelle che colleghi nella sezione Documenti, anche PDF, Word e scansioni. Legge solo quelli, non scrive nulla e tutto resta su questo computer.',
+      en: 'Looks for the answer in the project documents: the files you upload and the folders you link in the Documents section, including PDF, Word and scans. It reads only those, writes nothing, and everything stays on this computer.',
     },
     modelModules: ['modello'],
     build: (lang) => ({
@@ -119,7 +119,7 @@ const RICH: {
             }[lang],
           },
         },
-        { id: 'documenti', type: 'knowledge', name: { it: 'Documenti', en: 'Documents' }[lang], config: { folder: '', mode: 'search', maxChars: 6000 } },
+        { id: 'documenti', type: 'knowledge', name: { it: 'Documenti', en: 'Documents' }[lang], config: { source: 'project', folder: '', mode: 'search', maxChars: 6000 } },
         { id: 'modello', type: 'model', name: NAMES.model[lang], config: { profile: 'ollama', model: '', temperature: 0.2 } },
         { id: 'risposta', type: 'output', name: NAMES.output[lang], config: { format: 'plain' } },
       ],
@@ -291,7 +291,7 @@ const RICH: {
             }[lang],
           },
         },
-        { id: 'documenti', type: 'knowledge', name: { it: 'Documenti', en: 'Documents' }[lang], config: { folder: '', mode: 'all', maxChars: 12000 } },
+        { id: 'documenti', type: 'knowledge', name: { it: 'Documenti', en: 'Documents' }[lang], config: { source: 'folder', folder: '', mode: 'all', maxChars: 12000 } },
         { id: 'modello', type: 'model', name: { it: 'Scrive il riepilogo', en: 'Writes the summary' }[lang], config: { profile: 'ollama', model: '', temperature: 0.2 } },
         {
           id: 'controllo',

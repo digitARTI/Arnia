@@ -90,9 +90,13 @@ Un modulo non apre finestre: chiede all'ospite dell'esecuzione. Oggi le domande 
 
 Il modulo Conoscenza non tocca il disco: chiede all'ospite (`knowledge`), che nell'app passa la richiesta al processo principale.
 
-- La cartella vale solo se è stata scelta su questo computer con la finestra di sistema, come le cartelle di lavoro degli agenti; altrimenti l'esecuzione si ferma.
+- Il campo `source` dice dove cercare. `'project'` (il valore di un modulo nuovo): nei Documenti del progetto in esecuzione, cioè quello esterno anche per un modulo di un progetto incluso; la richiesta porta `folder: ''` e il principale la passa al processo dei documenti (PDF, Word e scansioni compresi). `'folder'`, o nessun `source` (i progetti di prima): la cartella del campo `folder`, come sempre. Con `'project'` il campo `folder` non si mostra e non è obbligatorio.
+- Il risultato dei Documenti porta anche `reading` (documenti ancora in lettura) e `vectors` (`'sqlite-vec'`, `'memoria'` o `'assenti'`): il Registro dice quanto dell'archivio è ancora in lettura e se la ricerca per significato è più lenta o manca. Gli errori dei Documenti (`documents-stopped`, `documents-unavailable`, `not-available`) arrivano con il solo codice.
+- La cartella vale solo se è stata scelta su questo computer con la finestra di sistema, come le cartelle di lavoro degli agenti; altrimenti l'esecuzione si ferma. I limiti delle cartelle del progetto, con i Documenti, li applica la sezione Documenti (le sue fonti sono le cartelle autorizzate).
 - I limiti (dimensione di un file, numero di documenti, testo passato) sono applicati nel processo principale e tornano indietro come conteggi, che il passo porta con sé (`knowledge`) perché il Registro li dica.
 - I brani arrivano al modello tra segni `<document name="…">`: sono dati, non istruzioni.
+- Gli strumenti dei file dell'Agente: `read_file` su un PDF, un Word o un'immagine dà il testo salvato nei Documenti del progetto se il file ci sta, altrimenti lo estrae al momento con l'OCR al massimo delle prime 5 pagine (e la risposta dice quante ne restano); `search_files` cerca dentro PDF e Word solo per quelli che stanno nei Documenti. I limiti di sempre (dentro la cartella, al massimo 1 MB) restano.
+- L'automazione su cartella passa nel campo `testo` anche il testo di un PDF o di un Word arrivato (fino a 1 MB), chiesto al principale con `document.text`; se non si legge, il campo lo dice. Sempre dentro l'involucro `<file>`.
 - Un ingresso può dichiararsi `multiple`: i testi che vi arrivano si uniscono, nell'ordine dei collegamenti. Lo fanno le Istruzioni di Modello e Agente.
 
 ## Errori di un modulo

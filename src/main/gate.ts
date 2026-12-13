@@ -15,6 +15,7 @@ import {
   type Dropped,
   type WebState,
 } from '../shared/policy'
+import { knowledgeSource } from '../shared/knowledge'
 import { loadProject, type Project } from '../shared/project'
 import { toolDef, usesFolder } from '../shared/tools'
 import type { Grants } from './grants'
@@ -98,6 +99,10 @@ export type Allowed = {
   args: Record<string, unknown>
   folder: string
   server?: string
+  /** Il progetto dell'esecuzione: quello esterno, anche per un modulo di un progetto incluso. */
+  projectId: string
+  /** Conoscenza sui Documenti del progetto (`source: 'project'`): si cerca nel processo dei documenti. */
+  documents?: true
 }
 export type Refused = { ok: false; code: RefusalCode; message: string }
 
@@ -282,12 +287,14 @@ export class ToolGate {
 
     const refusal = allowedUse(run.project, module, { name, folder, server })
     if (refusal) return refuse(refusal)
+    // allowedUse ha già controllato che il modulo sia una Conoscenza e che la cartella sia vuota.
+    const documents = name === 'knowledge' && !server && knowledgeSource(module.config) === 'project'
 
     if (server) {
       if (!this.deps.mcp.knows(server, name) || this.deps.mcp.policy(server, name) === 'off') return refuse('unknown-tool')
     } else {
       const def = toolDef(name)
-      const folderUsed = name === 'knowledge' || def === undefined || usesFolder(def)
+      const folderUsed = name === 'knowledge' ? !documents : def === undefined || usesFolder(def)
       if (folderUsed && !this.deps.grants.hasFolder(projectId, folder)) return refuse('folder-not-approved')
     }
 
@@ -322,7 +329,7 @@ export class ToolGate {
       }
     }
     if (newSite) run.web.sites.add(newSite)
-    return { ok: true, runId, name, args, folder, server }
+    return { ok: true, runId, name, args, folder, server, projectId, ...(documents ? { documents: true as const } : {}) }
   }
 
   /** Dopo un uso riuscito: ricorda se l'esecuzione ha letto dati locali. */

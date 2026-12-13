@@ -7,6 +7,8 @@ import { powerLines } from '../../shared/powers'
 import { loadProject } from '../../shared/project'
 import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpResult } from '../../shared/mcp'
 import type { KnowledgeResult } from '../../shared/knowledge'
+import type { Project } from '../../shared/project'
+import type { DocumentsTools } from '../tools'
 import type { Confirmation, ToolGate } from '../gate'
 import type { Grants } from '../grants'
 
@@ -28,8 +30,16 @@ export interface ToolHandlerDeps {
     discover(id: string, signal?: AbortSignal): Promise<McpServerInfo>
     close(id: string): void
   }
-  runTool(name: string, args: Record<string, unknown>, ctx: { folder?: string; signal?: AbortSignal }): Promise<string>
+  runTool(name: string, args: Record<string, unknown>, ctx: { folder?: string; signal?: AbortSignal; documents?: DocumentsTools }): Promise<string>
   knowledge(folder: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<KnowledgeResult>
+  /**
+   * I Documenti del progetto in esecuzione (quello esterno): la Conoscenza con `source: 'project'` e, per read_file e
+   * search_files, i PDF, i Word e le immagini. Senza, la Conoscenza sui Documenti risponde `not-available`.
+   */
+  documents?: {
+    search(projectId: string, req: { query: string; mode: 'search' | 'all'; maxChars: number }, signal?: AbortSignal): Promise<KnowledgeResult>
+    tools(project: Project): DocumentsTools | undefined
+  }
   /** Chiede alla persona con una finestra di sistema. */
   confirm(question: Confirmation): Promise<boolean>
   /** La finestra di sistema per scegliere una cartella. null se la persona rinuncia. */
@@ -68,6 +78,22 @@ export function createToolHandlers(deps: ToolHandlerDeps) {
       return failure(codeOf(error), messageOf(error))
     } finally {
       deps.running.delete(requestId)
+    }
+  }
+
+  /**
+   * La Conoscenza sui Documenti del progetto. Un errore del processo arriva con il suo codice soltanto: il suo
+   * messaggio non va al motore né al Registro (potrebbe contenere il testo della domanda).
+   */
+  const searchDocuments = async (projectId: string, args: Record<string, unknown>, signal: AbortSignal): Promise<KnowledgeResult> => {
+    const fail = (code: string) => Object.assign(new Error(''), { code })
+    if (!deps.documents) throw fail('not-available')
+    const maxChars = typeof args.maxChars === 'number' && Number.isInteger(args.maxChars) && args.maxChars > 0 ? Math.min(args.maxChars, 10_000_000) : 6000
+    const req = { query: isString(args.query) ? args.query.slice(0, 10_000) : '', mode: args.mode === 'all' ? ('all' as const) : ('search' as const), maxChars }
+    try {
+      return await deps.documents.search(projectId, req, signal)
+    } catch (error) {
+      throw fail(codeOf(error))
     }
   }
 
@@ -112,8 +138,11 @@ export function createToolHandlers(deps: ToolHandlerDeps) {
       if (!allowed.ok) return failure(allowed.code, allowed.message)
       const result = await abortable(requestId, async (signal) => {
         if (allowed.server) return deps.hub.callTool(allowed.server, allowed.name, allowed.args, signal)
+        if (allowed.name === 'knowledge' && allowed.documents) return JSON.stringify(await searchDocuments(allowed.projectId, allowed.args, signal))
         if (allowed.name === 'knowledge') return JSON.stringify(await deps.knowledge(allowed.folder, allowed.args, signal))
-        return deps.runTool(allowed.name, allowed.args, { folder: allowed.name === 'fetch_url' ? undefined : allowed.folder, signal })
+        const project = allowed.name === 'read_file' || allowed.name === 'search_files' ? deps.gate.projectFor(allowed.runId) : null
+        const documents = project ? deps.documents?.tools(project) : undefined
+        return deps.runTool(allowed.name, allowed.args, { folder: allowed.name === 'fetch_url' ? undefined : allowed.folder, signal, ...(documents ? { documents } : {}) })
       })
       if (result.ok) deps.gate.done(allowed)
       return result

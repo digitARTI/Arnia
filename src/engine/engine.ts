@@ -10,7 +10,7 @@ import type { ModelCall, RunEvent, RunMemory, ServerTool, ToolRequest } from '..
 import { LlmError, streamChat, type ChatMessage } from '../shared/openai'
 import { readsLocalData, untrustedNotice, wrapUntrusted, type UntrustedSource } from '../shared/policy'
 import { loadProject, type Project } from '../shared/project'
-import { parseFromMain, parseReply, PROTOCOL_VERSION, type AskAnswer, type FromEngine, type FromMain, type ReplyType, type RunAsk } from '../shared/protocol'
+import { DOCUMENT_TEXT_TIMEOUT, parseFromMain, parseReply, PROTOCOL_VERSION, type AskAnswer, type FromEngine, type FromMain, type ReplyType, type RunAsk } from '../shared/protocol'
 import type { Checkpoint } from '../shared/resume'
 import { Automations, type NotifyKind } from './automations'
 import { draftIdOf, journalTool, type Verify } from './journal'
@@ -435,6 +435,16 @@ export class Engine {
     }
   }
 
+  /** Il testo di un PDF o Word arrivato in una cartella osservata, dal principale. null se non si legge. */
+  private async documentText(path: string): Promise<string | null> {
+    try {
+      const reply = (await this.request('document.text', { path }, DOCUMENT_TEXT_TIMEOUT)) as { text: string | null }
+      return reply.text
+    } catch {
+      return null
+    }
+  }
+
   /** L'impronta della chiave di un webhook, dal principale (solo per un'automazione registrata). */
   private async webhookDigest(automationId: string): Promise<Uint8Array | null> {
     try {
@@ -498,6 +508,7 @@ export class Engine {
       log: (level, text) => this.log(level, text),
       local: (id) => this.profiles.get(id)?.local,
       mailLogin: (accountId) => this.mailLogin(accountId),
+      documentText: (path) => this.documentText(path),
       ...(this.deps.mailSource ? { mailSource: this.deps.mailSource } : {}),
       webhook: { hub, secretDigest: (automationId) => this.webhookDigest(automationId) },
     })

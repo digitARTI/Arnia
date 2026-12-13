@@ -51,6 +51,10 @@ export const knowledgeText = (k: KnowledgeSummary, name: string, t: Translate): 
     k.notTextCount > 0 ? t('knowledge.notText', { n: n(k.notTextCount), names: names(k.notText, k.notTextCount) }) : '',
     k.truncated ? t('knowledge.truncated') : '',
     k.cut ? t('knowledge.cut', { max: n(k.maxChars) }) : '',
+    // Solo i Documenti del progetto: l'archivio ancora in lettura, e come si è cercato per significato.
+    k.reading ? t('knowledge.reading', { ready: n(k.files), total: n(k.files + k.reading) }) : '',
+    k.vectors === 'memoria' ? t('knowledge.vectors.memoria') : '',
+    k.vectors === 'assenti' ? t('knowledge.vectors.assenti') : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -73,6 +77,10 @@ const errorWhy = (event: ErrorEvent, moduleOf: ModuleOf, t: Translate): string =
     return t('run.error.internal', { module, code: cause.code })
   }
   if (cause?.code === 'not-found' && moduleOf(event.moduleId)?.type === 'knowledge') return t('run.error.folderGone', { module })
+  // I Documenti del progetto (Conoscenza): il processo fermo, arreso, o un progetto ancora senza archivio.
+  if (cause?.code === 'documents-stopped') return t('run.error.documentsStopped', { module })
+  if (cause?.code === 'documents-unavailable') return t('run.error.documentsUnavailable', { module })
+  if (cause?.code === 'not-available') return t('run.error.documentsMissing', { module })
   const server = String((cause as { server?: unknown } | undefined)?.server ?? '')
   if (cause?.code === 'server-missing') return t('run.error.serverMissing', { module, server })
   if (cause?.code === 'server-failed') return t('run.error.serverFailed', { module, server, message })

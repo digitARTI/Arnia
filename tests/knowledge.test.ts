@@ -4,7 +4,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { knowledge } from '../src/main/knowledge'
 import { ToolError } from '../src/main/tools'
-import { passagesOf, select, stems } from '../src/shared/knowledge'
+import { passagesOf, select, stems, type KnowledgeRequest, type KnowledgeResult, type KnowledgeSummary } from '../src/shared/knowledge'
+import { ToolGate } from '../src/main/gate'
+import { Grants } from '../src/main/grants'
+import { createToolHandlers } from '../src/main/handlers/tools'
+import { McpStore } from '../src/main/mcp'
+import { runProject, type RunHost } from '../src/shared/engine'
+import { addModule, validate } from '../src/shared/graph'
+import { builtinModules, fieldNeeded, fieldShown, UNKNOWN_CONTEXT } from '../src/shared/modules'
+import { allowedUse } from '../src/shared/policy'
+import { powerLines } from '../src/shared/powers'
+import type { Project } from '../src/shared/project'
+import { cartellaTemporanea } from './fixtures/cartelle'
+import { translator } from '../src/renderer/src/i18n'
+import { errorReason, knowledgeText } from '../src/renderer/src/run/words'
 
 let root: string
 let folder: string
@@ -139,5 +152,221 @@ describe('lettura della cartella', () => {
     const error = await knowledge(join(root, 'sparita'), { query: 'x' }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ToolError)
     expect((error as ToolError).code).toBe('not-found')
+  })
+})
+
+describe('Conoscenza e i Documenti del progetto', () => {
+  const permissions = { folders: [] as string[], tools: [] as string[], maxSteps: 20, maxCostUsd: null, maxMinutes: 10 }
+  const docsModule = (config: Record<string, unknown>) => ({ id: 'docs', type: 'knowledge', name: 'Documenti', config })
+  const projectWith = (modules: Project['modules'], id = 'progetto', folders: string[] = []): Project => ({
+    format: 'arnia.project',
+    version: 2,
+    id,
+    name: 'Progetto',
+    description: '',
+    modules,
+    connections: [],
+    permissions: { ...permissions, folders },
+  })
+  const empty: KnowledgeResult = { text: '', files: 0, used: [], passages: 0, cut: false, tooLarge: [], tooLargeCount: 0, notText: [], notTextCount: 0, truncated: false }
+  const fromDocuments: KnowledgeResult = { ...empty, text: 'dal progetto', files: 3, reading: 1, vectors: 'memoria' }
+
+  function handlers(search: (projectId: string) => Promise<KnowledgeResult> = async () => fromDocuments) {
+    const dir = cartellaTemporanea('arnia-conoscenza-documenti-')
+    const grants = new Grants(join(dir, 'grants.json'))
+    const store = new McpStore(join(dir, 'mcp.json'), { available: () => true, encrypt: (t: string) => t, decrypt: (t: string) => t })
+    const folders: string[] = []
+    const searched: { projectId: string; req: unknown; signal?: AbortSignal }[] = []
+    const h = createToolHandlers({
+      gate: new ToolGate({ grants, mcp: store, confirm: async () => true }),
+      grants,
+      mcp: store,
+      hub: { callTool: async () => '', discover: async () => store.list()[0], close: () => {} },
+      runTool: async () => '',
+      knowledge: async (folder) => {
+        folders.push(folder)
+        return { ...empty, text: 'dalla cartella' }
+      },
+      documents: {
+        search: async (projectId, req, signal) => {
+          searched.push({ projectId, req, signal })
+          return search(projectId)
+        },
+        tools: () => undefined,
+      },
+      confirm: async () => true,
+      chooseFolder: async () => null,
+      origins: { of: () => 'this-computer', trust: () => {} },
+      running: new Map(),
+      lang: () => 'it',
+    })
+    return { h, grants, folders, searched }
+  }
+
+  it('un progetto di oggi con Conoscenza su una cartella funziona come prima', async () => {
+    // Il modulo, senza `source`, chiede alla cartella.
+    const requests: KnowledgeRequest[] = []
+    const host: RunHost = {
+      askInput: async () => 'Quando apre il negozio?',
+      chat: async () => ({ text: '' }),
+      emit: () => {},
+      knowledge: async (_id, request) => {
+        requests.push(request)
+        return { ...empty, text: 'brani' }
+      },
+    }
+    const today = projectWith([
+      { id: 'domanda', type: 'input', name: 'Domanda', config: { question: '?' } },
+      docsModule({ folder: '/docs', mode: 'search', maxChars: 6000 }),
+    ])
+    today.connections = [{ from: { module: 'domanda', port: 'text' }, to: { module: 'docs', port: 'query' } }]
+    await runProject(today, host, new AbortController().signal)
+    expect(requests).toEqual([expect.objectContaining({ folder: '/docs', source: 'folder', query: 'Quando apre il negozio?' })])
+    // Il cancello: la cartella del modulo, come prima.
+    const module = today.modules[1]
+    expect(allowedUse(today, module, { name: 'knowledge', folder: '/docs' })).toBeNull()
+    expect(allowedUse(today, module, { name: 'knowledge', folder: '' })).toBe('not-allowed')
+    // Il principale legge la cartella, non i Documenti.
+    const s = handlers()
+    const run = await s.h['run:begin']({ project: today })
+    if (!run.ok) throw new Error('non registrata')
+    s.grants.addFolder('progetto', '/docs')
+    const ask = { requestId: 'r1', runId: run.runId, name: 'knowledge', args: { query: 'x', mode: 'search', maxChars: 6000, source: 'folder' }, folder: '/docs', path: ['docs'], inner: false }
+    expect(await s.h['tool:run'](ask)).toMatchObject({ ok: true })
+    expect(s.folders).toEqual(['/docs'])
+    expect(s.searched).toEqual([])
+  })
+
+  it('Conoscenza con source project cerca nei documenti del progetto esterno anche da un Sotto-agente', async () => {
+    const inner = projectWith([docsModule({ source: 'project', mode: 'search', maxChars: 4000 })], 'interno')
+    const outer = projectWith([{ id: 'sub', type: 'subagent', name: 'Sotto-agente', config: { project: inner } }], 'esterno', ['/solo/questa'])
+    const s = handlers()
+    const run = await s.h['run:begin']({ project: outer })
+    if (!run.ok) throw new Error('non registrata')
+    const ask = {
+      requestId: 'r1',
+      runId: run.runId,
+      name: 'knowledge',
+      args: { query: 'quando scade?', mode: 'search', maxChars: 4000, source: 'project' },
+      folder: '',
+      path: ['sub', 'docs'],
+      inner: true,
+    }
+    // Nessuna cartella da autorizzare, e i limiti delle cartelle del progetto valgono per i Documenti (Task 10).
+    const result = await s.h['tool:run'](ask)
+    expect(result).toEqual({ ok: true, text: JSON.stringify(fromDocuments) })
+    expect(s.searched).toHaveLength(1)
+    expect(s.searched[0]).toMatchObject({ projectId: 'esterno', req: { query: 'quando scade?', mode: 'search', maxChars: 4000 } })
+    expect(s.searched[0].signal).toBeInstanceOf(AbortSignal)
+    expect(s.folders).toEqual([])
+    // Con i Documenti la cartella resta vuota: un'altra non passa.
+    expect(await s.h['tool:run']({ ...ask, requestId: 'r2', folder: '/docs' })).toMatchObject({ ok: false, code: 'not-allowed' })
+  })
+
+  it('un errore dei Documenti arriva con il suo codice, senza il messaggio del processo', async () => {
+    const s = handlers(() => Promise.reject({ code: 'not-available', message: 'quando scade il contratto?' }))
+    const run = await s.h['run:begin']({ project: projectWith([docsModule({ source: 'project' })]) })
+    if (!run.ok) throw new Error('non registrata')
+    const result = await s.h['tool:run']({ requestId: 'r', runId: run.runId, name: 'knowledge', args: { query: 'q' }, folder: '', path: ['docs'], inner: false })
+    expect(result).toEqual({ ok: false, code: 'not-available', message: '' })
+  })
+
+  it('con source project il campo cartella non si vede e non è obbligatorio', () => {
+    const def = builtinModules.get('knowledge')!
+    const folder = def.fields.find((f) => f.id === 'folder')!
+    const source = def.fields.find((f) => f.id === 'source')!
+    expect(source.kind).toBe('select')
+    expect(source.options?.map((o) => o.value)).toEqual(['project', 'folder'])
+    expect(source.options?.map((o) => o.label.it)).toEqual(['I documenti del progetto', 'Una cartella'])
+    expect(fieldShown(folder, { source: 'project' }, UNKNOWN_CONTEXT)).toBe(false)
+    expect(fieldNeeded(folder, { source: 'project' })).toBe(false)
+    // Senza `source` (i progetti di oggi) vale «una cartella»: il campo si vede ed è obbligatorio.
+    expect(fieldShown(folder, {}, UNKNOWN_CONTEXT)).toBe(true)
+    expect(fieldNeeded(folder, {})).toBe(true)
+    expect(fieldNeeded(folder, { source: 'folder' })).toBe(true)
+    // Un modulo nuovo nasce con i documenti del progetto.
+    const added = addModule(projectWith([]), def, 'Documenti')
+    expect(added.project.modules[0].config.source).toBe('project')
+    expect(validate(added.project, builtinModules).filter((p) => p.fieldId === 'folder')).toEqual([])
+  })
+
+  it('la descrizione di Conoscenza dice che i dati non escono', () => {
+    const def = builtinModules.get('knowledge')!
+    expect(def.dataMayLeaveDevice).toBe(false)
+    expect(def.description.it).toMatch(/PDF/)
+    expect(def.description.it).toMatch(/Word/)
+    expect(def.description.it).toMatch(/scansioni/)
+    expect(def.description.it).toMatch(/resta su questo computer/)
+    expect(def.description.en).toMatch(/stays on this computer/)
+  })
+})
+
+describe('il Registro e i Documenti del progetto', () => {
+  const summary = (extra: Partial<KnowledgeSummary>): KnowledgeSummary => ({
+    files: 120,
+    passages: 2,
+    used: ['contratto.pdf'],
+    tooLarge: [],
+    tooLargeCount: 0,
+    notText: [],
+    notTextCount: 0,
+    truncated: false,
+    cut: false,
+    mode: 'search',
+    maxChars: 6000,
+    ...extra,
+  })
+
+  it('dice quanto dell’archivio è ancora in lettura', () => {
+    const testo = knowledgeText(summary({ reading: 180, vectors: 'sqlite-vec' }), 'Documenti', translator('it'))
+    expect(testo).toMatch(/archivio in lettura: 120 di 300/i)
+    expect(knowledgeText(summary({ reading: 180 }), 'Documents', translator('en'))).toMatch(/archive still being read: 120 of 300/i)
+    expect(knowledgeText(summary({ reading: 0 }), 'Documenti', translator('it'))).not.toContain('in lettura')
+    // La Conoscenza su una cartella, senza archivio, non dice nulla di nuovo.
+    expect(knowledgeText(summary({}), 'Documenti', translator('it'))).toBe('Documenti: documenti letti: 120. Brani passati: 2, da contratto.pdf.')
+  })
+
+  it('dice quando la ricerca per significato è più lenta o manca', () => {
+    expect(knowledgeText(summary({ vectors: 'memoria' }), 'Documenti', translator('it'))).toMatch(/più lenta/)
+    expect(knowledgeText(summary({ vectors: 'memoria' }), 'Documents', translator('en'))).toMatch(/slower/)
+    const none = knowledgeText(summary({ vectors: 'assenti' }), 'Documenti', translator('it'))
+    expect(none).toMatch(/solo per parole/)
+    expect(none).toContain('«Rileggi tutto»')
+    expect(knowledgeText(summary({ vectors: 'assenti' }), 'Documents', translator('en'))).toMatch(/only by words.*Read everything again/)
+    expect(knowledgeText(summary({ vectors: 'sqlite-vec' }), 'Documenti', translator('it'))).not.toMatch(/lenta|parole/)
+  })
+
+  it('spiega a parole i Documenti fermi, non disponibili o senza archivio', () => {
+    const moduleOf = () => ({ name: 'Documenti', type: 'knowledge' })
+    const why = (code: string, lang: 'it' | 'en' = 'it') => errorReason({ type: 'error', code: 'module', moduleId: 'docs', cause: { code, message: '' } }, moduleOf, translator(lang))
+    expect(why('documents-stopped')).toMatch(/^Documenti: .*ripart/)
+    expect(why('documents-unavailable')).toMatch(/^Documenti: .*troppe volte/)
+    expect(why('not-available')).toMatch(/^Documenti: .*sezione Documenti/)
+    expect(why('documents-stopped', 'en')).toMatch(/^Documenti: .*restart/)
+    expect(why('documents-unavailable', 'en')).toMatch(/^Documenti: .*too many times/)
+    expect(why('not-available', 'en')).toMatch(/^Documenti: .*Documents section/)
+  })
+})
+
+describe('il riepilogo di che cosa può fare un progetto', () => {
+  it('Conoscenza sui documenti del progetto lo dice, senza una cartella «non scelta»', () => {
+    const p: Project = {
+      format: 'arnia.project',
+      version: 2,
+      id: 'p',
+      name: 'P',
+      description: '',
+      modules: [
+        { id: 'docs', type: 'knowledge', name: 'Documenti', config: { source: 'project' } },
+        { id: 'vecchi', type: 'knowledge', name: 'Archivio', config: { folder: '/archivio' } },
+      ],
+      connections: [],
+      permissions: { folders: [], tools: [], maxSteps: 10, maxCostUsd: null, maxMinutes: 10 },
+    }
+    expect(powerLines(p, 'it')).toEqual([
+      'Documenti: legge i documenti del progetto (file caricati e cartelle collegate).',
+      'Archivio: legge i file della cartella /archivio.',
+    ])
+    expect(powerLines(p, 'en')[0]).toBe('Documenti: reads the project documents (uploaded files and linked folders).')
   })
 })

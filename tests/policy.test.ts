@@ -119,6 +119,20 @@ describe('che cosa un modulo può usare', () => {
     expect(allowedUse(tools, agent, { name: 'annota', folder: '', server: 'note' })).toBeNull()
   })
 
+  it('Conoscenza sui documenti del progetto: nessuna cartella, e i limiti delle cartelle non si controllano qui', () => {
+    const docs = { id: 'docs', type: 'knowledge', name: 'Documenti', config: { source: 'project' } }
+    const own = { ...p, modules: [...p.modules, docs], permissions: { ...permissions, folders: ['/altra'] } }
+    expect(allowedUse(own, docs, { name: 'knowledge', folder: '' })).toBeNull()
+    expect(allowedUse(own, docs, { name: 'knowledge', folder: '/altra' })).toBe('not-allowed')
+    // Senza `source` vale una cartella, come prima: vuota non basta.
+    const old = { ...docs, config: { folder: '/altra' } }
+    expect(allowedUse(own, old, { name: 'knowledge', folder: '/altra' })).toBeNull()
+    expect(allowedUse(own, { ...docs, config: {} }, { name: 'knowledge', folder: '' })).toBe('not-allowed')
+    // I limiti degli strumenti valgono sempre.
+    const tools = { ...own, permissions: { ...permissions, tools: ['read_file'] } }
+    expect(allowedUse(tools, docs, { name: 'knowledge', folder: '' })).toBe('outside-limits')
+  })
+
   it('un percorso che non porta a un modulo non dà nulla', () => {
     expect(moduleAt(p, [])).toBeNull()
     expect(moduleAt(p, ['agente', 'altro'])).toBeNull()

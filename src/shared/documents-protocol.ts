@@ -3,7 +3,8 @@
 // richiesta non valida riceve { ok: false, code: 'bad-message' }.
 //
 //   principale → documenti (ognuno con `id`, la risposta è `reply` con `re` uguale):
-//     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract · shutdown
+//     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract ·
+//     documentText · keywordIn · shutdown
 //   documenti → principale: reply · status.changed · log
 import { z } from 'zod'
 import { isAbsolutePath } from './paths'
@@ -14,11 +15,12 @@ const id = z.number().int().nonnegative()
 const projectId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
 const path = z.string().min(1).max(4000)
 const count = z.number().int().nonnegative()
+const absolute = path.refine(isAbsolutePath, 'Il percorso deve essere assoluto')
 
 export { isAbsolutePath } from './paths'
 
 export const documentSource = z.union([
-  z.strictObject({ kind: z.literal('folder'), path: path.refine(isAbsolutePath, 'Il percorso deve essere assoluto'), recursive: z.boolean() }),
+  z.strictObject({ kind: z.literal('folder'), path: absolute, recursive: z.boolean() }),
   z.strictObject({ kind: z.literal('uploads') }),
 ])
 export type DocumentSource = z.infer<typeof documentSource>
@@ -46,6 +48,17 @@ export const toDocuments = z.discriminatedUnion('type', [
   project('resume'),
   project('rebuild'),
   z.strictObject({ type: z.literal('extract'), id, path, maxOcrPages: z.number().int().nonnegative().max(10_000) }),
+  /** Il testo salvato di un documento pronto dei Documenti (read_file); null se non c'è o non è pronto. */
+  z.strictObject({ type: z.literal('documentText'), id, projectId, path: absolute }),
+  /** Le parole nei PDF e Word dei Documenti che stanno sotto `pathPrefix` (search_files). */
+  z.strictObject({
+    type: z.literal('keywordIn'),
+    id,
+    projectId,
+    query: z.string().max(10_000),
+    pathPrefix: absolute,
+    limit: z.number().int().positive().max(1000),
+  }),
   z.strictObject({ type: z.literal('shutdown'), id }),
 ])
 export type ToDocuments = z.infer<typeof toDocuments>
@@ -92,7 +105,10 @@ export const replyBodies = {
   pause: empty,
   resume: empty,
   rebuild: empty,
-  extract: z.string().nullable(),
+  /** `unread`: le pagine da leggere con l'OCR oltre `maxOcrPages`, rimaste senza testo. */
+  extract: z.strictObject({ text: z.string().nullable(), unread: count }),
+  documentText: z.string().nullable(),
+  keywordIn: z.array(z.strictObject({ path: z.string(), page: z.number().int().nullable(), text: z.string() })).max(1000),
   shutdown: empty,
 } satisfies Record<DocumentsRequestType, z.ZodType>
 export type DocumentsReply<T extends DocumentsRequestType> = z.infer<(typeof replyBodies)[T]>

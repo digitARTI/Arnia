@@ -79,10 +79,8 @@ describe('dalle scelte al progetto', () => {
         const project = buildProject(plan, lang, using)
         expect(loadProject(JSON.parse(serializeProject(project)))).toMatchObject({ ok: true })
       }
-      const expected = [
-        ...(plan.documents ? ['missing-field:documenti.folder'] : []),
-        ...(plan.readFiles || plan.writeFiles ? ['missing-field:agente.folder'] : []),
-      ]
+      // I documenti stanno nei Documenti del progetto (`source: 'project'`): non manca una cartella.
+      const expected = [...(plan.readFiles || plan.writeFiles ? ['missing-field:agente.folder'] : [])]
       expect(problems(plan).sort()).toEqual(expected.sort())
     }
   })

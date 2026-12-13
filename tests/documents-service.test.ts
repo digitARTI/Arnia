@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Il processo dei documenti dall'interno: i messaggi del principale con archivi veri in una cartella temporanea,
 // embedder e OCR finti, un orologio che corre (così l'attesa dei 2 s dei file fermi non rallenta le prove).
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Embedder } from '../src/documents/embedder'
@@ -10,6 +10,8 @@ import type { Ocr } from '../src/documents/ocr'
 import { createDocumentsService, type DocumentsService } from '../src/documents/service'
 import type { FromDocuments } from '../src/shared/documents-protocol'
 import { cartellaTemporanea } from './fixtures/cartelle'
+
+const fixture = (name: string) => join(__dirname, 'fixtures', 'documenti', name)
 
 const DIMS = 4
 
@@ -230,8 +232,8 @@ describe('il processo dei documenti', () => {
     await hello()
     const file = join(userData, 'nota.txt')
     writeFileSync(file, 'Una nota da leggere.')
-    expect(await request('extract', { path: file, maxOcrPages: 5 })).toMatchObject({ ok: true, body: 'Una nota da leggere.' })
-    expect(await request('extract', { path: join(userData, 'manca.pdf'), maxOcrPages: 5 })).toMatchObject({ ok: true, body: null })
+    expect(await request('extract', { path: file, maxOcrPages: 5 })).toMatchObject({ ok: true, body: { text: 'Una nota da leggere.', unread: 0 } })
+    expect(await request('extract', { path: join(userData, 'manca.pdf'), maxOcrPages: 5 })).toMatchObject({ ok: true, body: { text: null, unread: 0 } })
     expect(existsSync(join(userData, 'documenti'))).toBe(false)
   })
 
@@ -251,5 +253,61 @@ describe('il processo dei documenti', () => {
     await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
     expect(await request('shutdown')).toMatchObject({ ok: true })
     expect(service.openProjects()).toEqual([])
+  })
+
+  it('extract dice quante pagine non sono state lette con l\'OCR', async () => {
+    const extract: typeof realExtract = async () => ({
+      ok: true,
+      pages: Array.from({ length: 8 }, (_, i) => ({ page: i + 1, text: i === 0 ? 'Prima pagina con testo.' : '', ocr: i > 0 })),
+      ocrPages: [2, 3, 4, 5, 6, 7, 8],
+    })
+    const { request, hello, userData } = setup({ extract })
+    await hello()
+    expect(await request('extract', { path: join(userData, 'scansione.pdf'), maxOcrPages: 5 })).toMatchObject({
+      ok: true,
+      body: { text: 'Prima pagina con testo.', unread: 2 },
+    })
+  })
+
+  it('documentText dà il testo di un documento pronto dei Documenti; null per uno fuori, mancante o non pronto', async () => {
+    const { request, hello, userData, settled } = setup()
+    await hello()
+    const folder = join(userData, 'cartella')
+    mkdirSync(folder)
+    copyFileSync(fixture('contratto.pdf'), join(folder, 'contratto.pdf'))
+    writeFileSync(join(userData, 'fuori.txt'), 'Fuori dai Documenti.')
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }, { kind: 'folder', path: folder, recursive: true }] })
+    await settled('p1', 1)
+    const got = await request('documentText', { projectId: 'p1', path: join(folder, 'contratto.pdf') })
+    expect(got).toMatchObject({ ok: true })
+    expect((got as { body: string }).body).toContain('locazione')
+    expect((got as { body: string }).body).toContain('caparra')
+    expect(await request('documentText', { projectId: 'p1', path: join(userData, 'fuori.txt') })).toMatchObject({ ok: true, body: null })
+    expect(await request('documentText', { projectId: 'p1', path: join(folder, 'manca.pdf') })).toMatchObject({ ok: true, body: null })
+    expect(await request('documentText', { projectId: 'p1', path: 'relativo.pdf' })).toMatchObject({ ok: false, code: 'bad-message' })
+  })
+
+  it('keywordIn cerca le parole solo nei PDF e Word dei Documenti, sotto il percorso dato', async () => {
+    const { request, hello, userData, settled } = setup()
+    await hello()
+    const folder = join(userData, 'cartella')
+    mkdirSync(join(folder, 'sotto'), { recursive: true })
+    mkdirSync(join(folder, 'altro'))
+    copyFileSync(fixture('contratto.pdf'), join(folder, 'sotto', 'contratto.pdf'))
+    copyFileSync(fixture('contratto.docx'), join(folder, 'altro', 'contratto.docx'))
+    writeFileSync(join(folder, 'sotto', 'nota.txt'), 'Anche qui si parla di locazione.')
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'folder', path: folder, recursive: true }] })
+    await settled('p1', 3)
+    const sotto = await request('keywordIn', { projectId: 'p1', query: 'locazione', pathPrefix: join(folder, 'sotto'), limit: 30 })
+    expect(sotto).toMatchObject({ ok: true })
+    const found = (sotto as { body: { path: string; page: number | null; text: string }[] }).body
+    expect(found.map((f) => f.path)).toEqual([join(folder, 'sotto', 'contratto.pdf')])
+    expect(found[0].page).toBe(1)
+    expect(found[0].text).toContain('locazione')
+    const tutto = await request('keywordIn', { projectId: 'p1', query: 'locazione', pathPrefix: folder, limit: 30 })
+    const paths = (tutto as { body: { path: string }[] }).body.map((f) => f.path).sort()
+    expect(paths).toEqual([join(folder, 'altro', 'contratto.docx'), join(folder, 'sotto', 'contratto.pdf')])
+    const fuori = await request('keywordIn', { projectId: 'p1', query: 'locazione', pathPrefix: join(userData, 'altrove'), limit: 30 })
+    expect(fuori).toMatchObject({ ok: true, body: [] })
   })
 })

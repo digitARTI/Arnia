@@ -62,6 +62,8 @@ const TIMEOUTS: Record<DocumentsRequestType, number> = {
   rebuild: 30_000,
   // L'OCR di molte pagine è lungo: il limite vero lo calcola extractTimeout dalle pagine.
   extract: 30 * 60_000,
+  documentText: 60_000,
+  keywordIn: 60_000,
   shutdown: SHUTDOWN_TIMEOUT,
 }
 
@@ -116,7 +118,26 @@ export class DocumentsHost {
   }
 
   extract(path: string, maxOcrPages: number, signal?: AbortSignal): Promise<string | null> {
+    return this.extractPages(path, maxOcrPages, signal).then((got) => got.text)
+  }
+
+  /** Come extract, e dice anche quante pagine da leggere con l'OCR sono rimaste oltre `maxOcrPages`. */
+  extractPages(path: string, maxOcrPages: number, signal?: AbortSignal): Promise<{ text: string | null; unread: number }> {
     return this.request('extract', { path, maxOcrPages }, signal, extractTimeout(maxOcrPages))
+  }
+
+  /** Il testo salvato di un documento pronto dei Documenti del progetto; null se non c'è o non è ancora pronto. */
+  documentText(projectId: string, path: string, signal?: AbortSignal): Promise<string | null> {
+    return this.request('documentText', { projectId, path }, signal)
+  }
+
+  /** Le parole nei PDF e Word dei Documenti del progetto che stanno sotto `pathPrefix`: percorso, pagina, estratto. */
+  keywordIn(
+    projectId: string,
+    req: { query: string; pathPrefix: string; limit: number },
+    signal?: AbortSignal,
+  ): Promise<{ path: string; page: number | null; text: string }[]> {
+    return this.request('keywordIn', { projectId, ...req }, signal)
   }
 
   async pause(projectId: string): Promise<void> {

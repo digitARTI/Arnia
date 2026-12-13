@@ -83,7 +83,8 @@ describe('template', () => {
       }
     }
     for (const id of ['assistente', 'riassunto', 'traduzione', 'bozza']) expect(missing(id)).toEqual(['missing-field:modello.model'])
-    expect(missing('documenti')).toEqual(['missing-field:documenti.folder', 'missing-field:modello.model'])
+    // Risponde dai tuoi documenti cerca nei Documenti del progetto: nessuna cartella da scegliere.
+    expect(missing('documenti')).toEqual(['missing-field:modello.model'])
     expect(missing('pagine-web')).toEqual(['missing-field:agente.model'])
     expect(missing('cartella')).toEqual(['missing-field:agente.model', 'missing-field:agente.folder'])
     // I template di automazione: mancano il modello e la cartella, che la persona sceglie sul suo computer.
@@ -116,10 +117,10 @@ describe('template', () => {
   it('con un template che vuole una cartella dice che cosa resta da fare, senza invitare a eseguire', async () => {
     const user = userEvent.setup()
     render(<App lang="it" services={fake(['mistral'])} />)
-    await user.keyboard(`${TEMPLATE}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}`)
+    await user.keyboard(`${TEMPLATE}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}`)
     await waitFor(() =>
       expect(status()).toBe(
-        'Creato Risponde dai tuoi documenti dal template, con 5 moduli. Modello scelto: mistral. Resta una cosa da completare, nella zona Problemi.',
+        'Creato Assistente che lavora in una cartella dal template, con 4 moduli. Modello scelto: mistral. Resta una cosa da completare, nella zona Problemi.',
       ),
     )
     expect(within(screen.getByRole('region', { name: 'Problemi' })).getAllByRole('button')).toHaveLength(1)
@@ -150,7 +151,7 @@ describe('template', () => {
       'Assistente. Risponde a una domanda seguendo le istruzioni che gli dai.',
       'Riassunto di un testo. Riassume in pochi punti il testo che incolli.',
       'Traduzione. Traduce in inglese il testo che incolli. Per un’altra lingua, cambia le istruzioni.',
-      'Risponde dai tuoi documenti. Cerca la risposta nei file di testo di una cartella che scegli tu. Legge solo quella cartella e non scrive nulla.',
+      'Risponde dai tuoi documenti. Cerca la risposta nei documenti del progetto: i file che carichi e le cartelle che colleghi nella sezione Documenti, anche PDF, Word e scansioni. Legge solo quelli, non scrive nulla e tutto resta su questo computer.',
       'Risponde da pagine web, con le fonti. Legge le pagine web che indichi e risponde elencando le fonti. Gli indirizzi che apre escono dal computer. Non ha un motore di ricerca: gli indirizzi li dai tu.',
       'Assistente che lavora in una cartella. Legge e scrive file di testo in una cartella che scegli tu, e solo lì. Prima di ogni scrittura ti chiede il permesso.',
       'Bozza da approvare. Scrive una bozza e si ferma per fartela approvare o correggere prima di consegnarla. Non tocca file e non usa la rete oltre al modello.',

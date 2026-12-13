@@ -13,6 +13,7 @@ import type { IndexStatus } from '../../documents/indexer'
 import { isAbsolutePath } from '../../shared/paths'
 import type { Project } from '../../shared/project'
 import type { DocumentSource } from '../documents-host'
+import { sourcesOf } from '../documents-access'
 import { addUploads, listUploads, recordProjectFile, removeUpload, type UploadRefusal } from '../documents-files'
 import type { Texts } from '../texts'
 
@@ -97,19 +98,12 @@ export function createDocumentsHandlers<Owner = unknown>(deps: DocumentsHandlerD
   const noProject = (): Failure => ({ ok: false, message: t().documentsNoProject })
   const fail = (error: unknown) => failure(t(), error)
 
-  const sourcesOf = (project: Project): DocumentSource[] => [
-    ...(project.documents?.folders ?? [])
-      .filter((f) => isAbsolutePath(f.path) && deps.grants.hasFolder(project.id, f.path))
-      .map((f): DocumentSource => ({ kind: 'folder', path: f.path, recursive: f.recursive })),
-    { kind: 'uploads' },
-  ]
-
   /** Apre o riallinea il progetto nel processo dei documenti. */
   const sync = async (file: string, project: Project): Promise<void> => {
     opened.set(project.id, file)
     // Dove sta il file del progetto, accanto all'archivio: per riconoscere gli archivi orfani (documents-files.ts).
     await recordProjectFile(deps.userData, project.id, deps.projects.path(file), true).catch(() => undefined)
-    await deps.host.open(project.id, sourcesOf(project))
+    await deps.host.open(project.id, sourcesOf(project, deps.grants))
   }
 
   /** Dopo un cambio: il processo si riallinea; se non risponde, lo dirà la prossima richiesta di stato. */

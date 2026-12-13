@@ -1,0 +1,114 @@
+// I Documenti di un progetto visti dagli strumenti dei file dell'agente (read_file, search_files) e dall'automazione
+// su cartella. Le fonti sono quelle della sezione Documenti: le cartelle del progetto autorizzate su questo computer,
+// più i caricati. Niente Electron qui.
+//
+// Percorsi: gli strumenti lavorano con i percorsi veri (realpath: sul Mac /private/var/…), l'archivio con quelli dati
+// in project.open (le cartelle come le ha scelte la persona). Qui si traduce nei due sensi, fonte per fonte.
+// Un errore del processo dei documenti non ferma lo strumento: il file si tratta come fuori dai Documenti. Il suo
+// messaggio non si annota mai (potrebbe contenere il testo di una domanda).
+import { realpath } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { isAbsolutePath, isInsideFolder } from '../shared/paths'
+import type { Project } from '../shared/project'
+import { uploadsDir } from './documents-files'
+import type { DocumentSource } from './documents-host'
+import { READ_OCR_PAGES, type DocumentsTools } from './tools'
+
+export interface DocumentsAccessDeps {
+  userData: string
+  grants: { hasFolder(project: string, folder: string): boolean }
+  host: {
+    documentText(projectId: string, path: string, signal?: AbortSignal): Promise<string | null>
+    keywordIn(
+      projectId: string,
+      req: { query: string; pathPrefix: string; limit: number },
+      signal?: AbortSignal,
+    ): Promise<{ path: string; page: number | null; text: string }[]>
+    extractPages(path: string, maxOcrPages: number, signal?: AbortSignal): Promise<{ text: string | null; unread: number }>
+  }
+}
+
+/** Le fonti dei Documenti di un progetto: le sue cartelle autorizzate su questo computer, più i caricati. */
+export function sourcesOf(project: Project, grants: DocumentsAccessDeps['grants']): DocumentSource[] {
+  return [
+    ...(project.documents?.folders ?? [])
+      .filter((f) => isAbsolutePath(f.path) && grants.hasFolder(project.id, f.path))
+      .map((f): DocumentSource => ({ kind: 'folder', path: f.path, recursive: f.recursive })),
+    { kind: 'uploads' },
+  ]
+}
+
+/** `inner` sta dentro `outer` (percorsi veri, quindi le maiuscole come sul disco). */
+const within = (outer: string, inner: string) => isInsideFolder(outer, inner)
+/** Il percorso `path`, che sta sotto `from`, riportato sotto `to`. */
+const moved = (from: string, to: string, path: string) => {
+  const rel = relative(from, path)
+  return rel ? join(to, rel) : to
+}
+
+/** Gli strumenti dei Documenti per un'esecuzione del progetto (quello esterno). */
+export function documentsTools(deps: DocumentsAccessDeps, project: Project): DocumentsTools {
+  const projectId = project.id
+  /** Le radici delle fonti: com'è salvata nell'archivio e com'è sul disco. Quelle che non si risolvono si saltano. */
+  const roots = async (): Promise<{ stored: string; real: string }[]> => {
+    const stored = sourcesOf(project, deps.grants).map((s) => (s.kind === 'uploads' ? uploadsDir(deps.userData, projectId) : s.path))
+    const found = await Promise.all(stored.map(async (path) => ({ stored: path, real: await realpath(path).catch(() => null) })))
+    return found.filter((r): r is { stored: string; real: string } => r.real !== null)
+  }
+
+  return {
+    async text(path, signal) {
+      for (const root of await roots()) {
+        if (!within(root.real, path) || root.real === path) continue
+        try {
+          return await deps.host.documentText(projectId, moved(root.real, root.stored, path), signal)
+        } catch {
+          return null
+        }
+      }
+      return null
+    },
+
+    async extract(path, signal) {
+      try {
+        return await deps.host.extractPages(path, READ_OCR_PAGES, signal)
+      } catch {
+        return { text: null, unread: 0 }
+      }
+    },
+
+    async keyword(root, query, limit, signal) {
+      const found: { path: string; page: number | null; text: string }[] = []
+      for (const source of await roots()) {
+        if (found.length >= limit) break
+        // La cartella di lavoro dentro la fonte: solo la sua parte. La fonte dentro la cartella di lavoro: tutta.
+        const pathPrefix = within(source.real, root) ? moved(source.real, source.stored, root) : within(root, source.real) ? source.stored : null
+        if (pathPrefix === null) continue
+        try {
+          const rows = await deps.host.keywordIn(projectId, { query, pathPrefix, limit: limit - found.length }, signal)
+          for (const row of rows) if (within(source.stored, row.path)) found.push({ ...row, path: moved(source.stored, source.real, row.path) })
+        } catch {
+          // Il processo dei documenti non risponde: questa fonte resta senza risultati.
+        }
+      }
+      return found.slice(0, limit)
+    },
+  }
+}
+
+/**
+ * Vero se `path` sta nella cartella di un'automazione su cartella consentita e accesa (e nelle sottocartelle solo se
+ * le osserva): solo questi file il motore può chiedere di leggere con document.text.
+ */
+export function fileWatched(triggers: [string, Record<string, unknown>][], path: string): boolean {
+  if (!isAbsolutePath(path)) return false
+  return triggers.some(([, trigger]) => {
+    if (trigger.kind !== 'file' || typeof trigger.folder !== 'string' || !isAbsolutePath(trigger.folder)) return false
+    const folder = trigger.folder
+    if (!isInsideFolder(folder, path) || isInsideFolder(path, folder)) return false
+    if (trigger.recursive === true) return true
+    // Senza sottocartelle: il file sta proprio nella cartella.
+    const parent = path.replace(/[\\/]+[^\\/]*$/, '')
+    return isInsideFolder(parent, folder) && isInsideFolder(folder, parent)
+  })
+}

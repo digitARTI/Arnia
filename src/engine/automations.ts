@@ -109,6 +109,8 @@ export interface AutomationsDeps {
   log(level: 'info' | 'warn' | 'error', text: string): void
   /** L'account di posta con la password, chiesto al principale (`secret.get { kind: 'imap' }`): per l'innesco email (E). */
   mailLogin?(accountId: string): Promise<MailLogin | null>
+  /** Il testo di un PDF o Word arrivato in una cartella osservata, chiesto al principale (document.text). */
+  documentText?(path: string): Promise<string | null>
   /** La sorgente di posta: quella vera (imapflow) se manca, una finta nelle prove. */
   mailSource?: MailSource
   /** Il webhook (W): il server del motore e l'impronta della chiave di un'automazione, chiesta al principale. */
@@ -535,6 +537,7 @@ export class Automations {
         fail: (code, detail) => {
           if (open()) this.fail(automationId, code, detail)
         },
+        ...(this.deps.documentText ? { documentText: (path: string) => this.deps.documentText!(path) } : {}),
       })
       .catch((error: unknown) => {
         if (open()) this.fail(automationId, 'trigger-failed', String(error))

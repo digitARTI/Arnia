@@ -2,7 +2,7 @@
 // lungo i collegamenti. Non sa nulla di interfaccia né di rete: chiede tutto all'ospite.
 import { backupOf, conditionHolds, embedded, errorPolicy, FALLIBLE, itemsOf, pricesOf, routeOf, SEPARATORS } from './modules'
 import { fieldNames, fieldPort, fill, parseStructured, pick, slotOf } from './variables'
-import type { KnowledgeRequest, KnowledgeResult, KnowledgeSummary } from './knowledge'
+import { knowledgeSource, type KnowledgeRequest, type KnowledgeResult, type KnowledgeSummary } from './knowledge'
 import type { ChatMessage, ChatResult, ToolSpec } from './openai'
 import type { Project, ProjectModule } from './project'
 import { plainName, specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
@@ -710,9 +710,10 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           if (!host.knowledge) throw new Error('Documents cannot be read here.')
           const mode = module.config.mode === 'all' ? 'all' : 'search'
           const maxChars = typeof module.config.maxChars === 'number' && module.config.maxChars >= 200 ? module.config.maxChars : 6000
+          const source = knowledgeSource(module.config)
           const { text: found, ...counts } = await host.knowledge(
             module.id,
-            { folder: text(module.config.folder), query, mode, maxChars, path: [module.id], site: siteOf(module.id) },
+            { source, folder: source === 'project' ? '' : text(module.config.folder), query, mode, maxChars, path: [module.id], site: siteOf(module.id) },
             controller.signal,
           )
           if (controller.signal.aborted) return ended()

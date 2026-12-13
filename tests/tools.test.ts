@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isPrivateAddress, pageText, runTool, ToolError } from '../src/main/tools'
+import { isPrivateAddress, pageText, runTool, ToolError, type ToolContext } from '../src/main/tools'
+import { cartellaTemporanea } from './fixtures/cartelle'
 
 let root: string
 let folder: string
@@ -63,6 +64,87 @@ describe('strumenti sui file', () => {
     expect(await code(runTool('read_file', {}, { folder }))).toBe('bad-arguments')
     expect(await code(runTool('write_file', { path: 'a.txt' }, { folder }))).toBe('bad-arguments')
     expect(await code(runTool('cancella_tutto', {}, { folder }))).toBe('unknown-tool')
+  })
+})
+
+describe('strumenti sui file: PDF, Word e immagini', () => {
+  type Tools = NonNullable<ToolContext['documents']>
+  function documentsFolder() {
+    const dir = realpathSync(cartellaTemporanea('arnia-strumenti-documenti-'))
+    mkdirSync(join(dir, 'documenti'))
+    // Contenuti finti: il testo vero lo danno l'archivio o l'estrazione (finti anche loro).
+    writeFileSync(join(dir, 'documenti', 'contratto.pdf'), '%PDF-1.4 latte in chiaro')
+    writeFileSync(join(dir, 'fuori.pdf'), '%PDF-1.4 latte in chiaro')
+    writeFileSync(join(dir, 'lettera.docx'), 'PK latte in chiaro')
+    writeFileSync(join(dir, 'scansione.pdf'), '%PDF-1.4')
+    writeFileSync(join(dir, 'nota.txt'), 'Il latte è finito.\n')
+    return dir
+  }
+  function fake(dir: string, extracted: { text: string | null; unread: number } = { text: 'testo estratto', unread: 0 }) {
+    const calls: { kind: string; path: string; signal?: AbortSignal; query?: string }[] = []
+    const tools: Tools = {
+      text: async (path, signal) => {
+        calls.push({ kind: 'text', path, signal })
+        return path === join(dir, 'documenti', 'contratto.pdf') ? 'Il contratto di locazione scade a marzo.' : null
+      },
+      extract: async (path, signal) => {
+        calls.push({ kind: 'extract', path, signal })
+        return extracted
+      },
+      keyword: async (root, query, _limit, signal) => {
+        calls.push({ kind: 'keyword', path: root, query, signal })
+        return [{ path: join(dir, 'documenti', 'contratto.pdf'), page: 2, text: 'Il latte del contratto' }]
+      },
+    }
+    return { tools, calls }
+  }
+
+  it('read_file legge un PDF', async () => {
+    const dir = documentsFolder()
+    const { tools, calls } = fake(dir)
+    const signal = new AbortController().signal
+    // Nei Documenti: il testo dall'archivio, senza rileggere il file.
+    expect(await runTool('read_file', { path: 'documenti/contratto.pdf' }, { folder: dir, signal, documents: tools })).toBe(
+      'Il contratto di locazione scade a marzo.',
+    )
+    expect(calls).toEqual([{ kind: 'text', path: join(dir, 'documenti', 'contratto.pdf'), signal }])
+    // Fuori dai Documenti: si estrae adesso, con il segnale dell'esecuzione.
+    expect(await runTool('read_file', { path: 'lettera.docx' }, { folder: dir, signal, documents: tools })).toBe('testo estratto')
+    expect(calls.slice(1)).toEqual([
+      { kind: 'text', path: join(dir, 'lettera.docx'), signal },
+      { kind: 'extract', path: join(dir, 'lettera.docx'), signal },
+    ])
+    // Valgono ancora i controlli di sempre: dentro la cartella, al massimo 1 MB.
+    expect(await code(runTool('read_file', { path: '../fuori.pdf' }, { folder: join(dir, 'documenti'), documents: tools }))).toBe('outside-folder')
+    writeFileSync(join(dir, 'grande.pdf'), Buffer.alloc(1024 * 1024 + 1))
+    expect(await code(runTool('read_file', { path: 'grande.pdf' }, { folder: dir, documents: tools }))).toBe('too-large')
+    // Un documento che non si legge lo dice.
+    const unreadable = fake(dir, { text: null, unread: 0 })
+    expect(await code(runTool('read_file', { path: 'scansione.pdf' }, { folder: dir, documents: unreadable.tools }))).toBe('not-text')
+  })
+
+  it('read_file dice quante pagine non ha letto con l\'OCR', async () => {
+    const dir = documentsFolder()
+    const { tools } = fake(dir, { text: 'Prima pagina.', unread: 3 })
+    const text = await runTool('read_file', { path: 'scansione.pdf' }, { folder: dir, documents: tools })
+    expect(text).toMatch(/^Prima pagina\./)
+    expect(text).toMatch(/OCR/)
+    expect(text).toMatch(/first 5/)
+    expect(text).toMatch(/3 more pages/)
+  })
+
+  it('search_files non apre PDF fuori dai Documenti', async () => {
+    const dir = documentsFolder()
+    const { tools, calls } = fake(dir)
+    const signal = new AbortController().signal
+    const found = await runTool('search_files', { query: 'latte' }, { folder: dir, signal, documents: tools })
+    // Il file di testo come sempre; dentro i PDF e i Word solo tramite l'archivio dei Documenti.
+    expect(found).toBe('nota.txt:1: Il latte è finito.\ndocumenti/contratto.pdf (page 2): Il latte del contratto')
+    expect(found).not.toContain('fuori.pdf')
+    expect(found).not.toContain('lettera.docx')
+    expect(calls).toEqual([{ kind: 'keyword', path: dir, query: 'latte', signal }])
+    // Senza i Documenti i PDF e i Word non si aprono affatto.
+    expect(await runTool('search_files', { query: 'latte' }, { folder: dir })).toBe('nota.txt:1: Il latte è finito.')
   })
 })
 

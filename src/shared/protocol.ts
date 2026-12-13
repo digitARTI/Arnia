@@ -3,8 +3,16 @@
 // Un messaggio non valido si scarta; una richiesta non valida riceve { ok: false, code: 'bad-message' }.
 import { z } from 'zod'
 import type { RunEvent } from './engine'
+import { isAbsolutePath } from './paths'
 
 export const PROTOCOL_VERSION = 1
+
+/**
+ * document.text: le pagine da leggere al massimo con l'OCR, e quanto il motore aspetta la risposta (l'estrazione nel
+ * principale ha già il suo limite: 60 s più 60 s per pagina).
+ */
+export const DOCUMENT_TEXT_OCR_PAGES = 5
+export const DOCUMENT_TEXT_TIMEOUT = 7 * 60_000
 
 const v = z.literal(PROTOCOL_VERSION)
 /** Numero di una richiesta: la risposta lo ripete in `re`. */
@@ -268,6 +276,11 @@ const fromEngine = z.discriminatedUnion('type', [
    * webhook, per un'automazione registrata; la chiave in chiaro non attraversa mai il motore.
    */
   z.strictObject({ v, type: z.literal('secret.get'), id, kind: z.enum(['profile', 'mcp', 'imap', 'webhook-digest']), of: code, runId: code.optional() }),
+  /**
+   * Il testo di un PDF, Word o immagine arrivato in una cartella osservata (automazione su cartella): lo estrae il
+   * processo dei documenti, dal principale, solo per un file dentro la cartella di un'automazione su cartella consentita.
+   */
+  z.strictObject({ v, type: z.literal('document.text'), id, path: z.string().min(1).max(4000).refine(isAbsolutePath) }),
   z.strictObject({
     v,
     type: z.literal('notify'),
@@ -347,6 +360,8 @@ const replies = {
     z.strictObject({ ok: z.literal(false), code, message: text(), server: text(200) }),
   ]),
   'secret.get': z.union([z.strictObject({ ok: z.literal(true), value: text(100_000) }), z.strictObject({ ok: z.literal(false) })]),
+  /** null: il testo non si è potuto leggere (documento rovinato, protetto, processo dei documenti fermo). */
+  'document.text': z.strictObject({ text: text(10_000_000).nullable() }),
   // Le automazioni (collegamenti della tappa 3): le risposte del motore che il principale passa all'interfaccia.
   'automation.save': z.union([
     z.strictObject({ ok: z.literal(true), id: code }),

@@ -79,7 +79,7 @@ describe('Conoscenza nel motore', () => {
   it('chiede i brani per la domanda e li unisce alle istruzioni del modello', async () => {
     const r = await run(project(), async () => found())
     expect(r.outcome).toBe('done')
-    expect(r.asked).toEqual([{ folder: FOLDER, query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000, path: ['documenti'], site: 'documenti#1' }])
+    expect(r.asked).toEqual([{ source: 'folder', folder: FOLDER, query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000, path: ['documenti'], site: 'documenti#1' }])
     expect(r.calls[0].messages).toEqual([
       {
         role: 'system',
@@ -178,7 +178,7 @@ describe('Conoscenza nell’interfaccia', () => {
     expect(tools).toEqual([
       {
         name: 'knowledge',
-        args: { query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000 },
+        args: { source: 'folder', query: 'Siete aperti il sabato?', mode: 'search', maxChars: 6000 },
         folder: FOLDER,
         path: ['documenti'],
         inner: false,

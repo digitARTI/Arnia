@@ -1,8 +1,11 @@
-// Modulo Conoscenza: sceglie, tra i documenti di una cartella, i brani che riguardano una domanda.
+// Modulo Conoscenza: sceglie, tra i documenti di una cartella, i brani che riguardano una domanda. Con `source:
+// 'project'` cerca invece nei Documenti del progetto, nel processo dei documenti (src/documents/search.ts).
 // Qui c'è solo la scelta, che non tocca il disco: i file li legge il processo principale (src/main/knowledge.ts).
 // La ricerca è per parole, senza modelli: funziona su qualsiasi computer e non manda nulla fuori.
 
 export interface KnowledgeRequest {
+  /** 'project': i Documenti del progetto in esecuzione (quello esterno), `folder` vuota. 'folder': la cartella. */
+  source: 'project' | 'folder'
   folder: string
   query: string
   /** 'search': solo i brani che riguardano la domanda. 'all': tutti i documenti, finché ci stanno. */
@@ -38,6 +41,9 @@ export interface KnowledgeResult {
   /** Come si è cercato per significato: con sqlite-vec, in memoria (il ripiego) o per niente (solo parole). */
   vectors?: 'sqlite-vec' | 'memoria' | 'assenti'
 }
+
+/** La fonte di un modulo Conoscenza: senza `source` (i progetti di prima) vale una cartella. */
+export const knowledgeSource = (config: Record<string, unknown>): 'project' | 'folder' => (config.source === 'project' ? 'project' : 'folder')
 
 /** Ciò che il Registro racconta di una ricerca: tutto tranne il testo. */
 export type KnowledgeSummary = Omit<KnowledgeResult, 'text'> & { mode: 'search' | 'all'; maxChars: number }

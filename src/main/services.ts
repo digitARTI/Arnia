@@ -7,12 +7,14 @@ import { join } from 'node:path'
 import type { Lang } from '../shared/modules'
 import { listModels, LlmError, streamChat, type ChatMessage, type ToolSpec } from '../shared/openai'
 import { DEFAULT_SETTINGS, fromRenderer, mergeSettings, type Settings } from '../shared/settings'
+import { DOCUMENT_TEXT_OCR_PAGES } from '../shared/protocol'
 import { Broker, type Sender } from './broker'
 import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { copyUploads, recordProjectText, sweepOrphans } from './documents-files'
+import { documentsTools, fileWatched } from './documents-access'
 import { DocumentsHost } from './documents-host'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
@@ -259,6 +261,11 @@ export function registerServices(): Services {
     hub,
     runTool,
     knowledge,
+    // I Documenti del progetto in esecuzione: `documents` (il processo) è dichiarato più sotto, si usa solo dopo.
+    documents: {
+      search: (projectId, req, signal) => documents.search(projectId, req, signal),
+      tools: (project) => documentsTools({ userData, grants, host: documents }, project),
+    },
     confirm,
     // Letta subito dopo la scelta: macOS chiede il permesso adesso, con la persona davanti, e non alla prima
     // partenza dell'automazione (C, TCC).
@@ -419,6 +426,9 @@ export function registerServices(): Services {
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('mcp:server', { projectId, server })
     },
     automations,
+    // Il testo di un documento arrivato in una cartella osservata: solo per un'automazione su cartella consentita e accesa.
+    documentText: async (path) =>
+      fileWatched(grants.activeTriggers(), path) ? documents.extract(path, DOCUMENT_TEXT_OCR_PAGES) : null,
   })
   const engine = new EngineHost({
     spawn: () =>

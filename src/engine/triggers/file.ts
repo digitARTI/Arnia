@@ -13,6 +13,8 @@
 // 7. Al massimo 30 file al minuto: gli altri aspettano in fila, e nessuno si perde.
 //
 // Il contenuto del file è un dato non fidato: arriva nell'involucro `<file>` di `wrapUntrusted` (docs/tappa-3-S.md).
+// Di un PDF o di un Word il testo lo estrae il processo dei documenti (`ctx.documentText`, cioè document.text verso il
+// principale); se non si legge, il campo `testo` lo dice, sempre dentro l'involucro.
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, lstatSync, watch, type FSWatcher, type Stats } from 'node:fs'
@@ -33,6 +35,8 @@ const BURST = 30
 const BURST_MS = 60_000
 /** Quanti file al massimo nell'elenco di base: oltre, i più lontani non si guardano all'avvio. */
 const MAX_FILES = 20_000
+/** PDF e Word: il testo lo estrae il processo dei documenti (`ctx.documentText`), con lo stesso limite di 1 MB. */
+const DOCUMENT = /\.(pdf|docx)$/i
 
 // ——— La configurazione (automations.trigger_json) ———
 
@@ -221,6 +225,7 @@ const TEXTS = {
         : `Arnia non ha il permesso di leggere ${folder}. Se è attivo l'Accesso controllato alle cartelle di Microsoft Defender, consenti Arnia.`,
     skipped: (n: number) => (n === 1 ? 'Saltato 1 file arrivato mentre Arnia era spenta.' : `Saltati ${n} file arrivati mentre Arnia era spenta.`),
     unstable: (name: string) => `Il file ${name} continua a cambiare da 10 minuti: aspetto che si fermi.`,
+    unreadable: 'Il testo di questo documento non si è potuto leggere.',
     new: 'nuovo',
     changed: 'cambiato',
     yes: 'sì',
@@ -235,6 +240,7 @@ const TEXTS = {
         : `Arnia isn't allowed to read ${folder}. If Microsoft Defender Controlled folder access is on, allow Arnia.`,
     skipped: (n: number) => (n === 1 ? 'Skipped 1 file that arrived while Arnia was off.' : `Skipped ${n} files that arrived while Arnia was off.`),
     unstable: (name: string) => `${name} has kept changing for 10 minutes: waiting for it to settle.`,
+    unreadable: 'The text of this document could not be read.',
     new: 'new',
     changed: 'changed',
     yes: 'yes',
@@ -613,11 +619,18 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
           continue
         }
         const path = join(config.folder, item.rel)
+        const name = basename(item.rel)
         let text = ''
         if (item.sig[0] <= TEXT_MAX) {
           try {
-            const decoded = decodeText(await readFile(path))
-            if (decoded !== null) text = wrapUntrusted('file', { name: basename(item.rel) }, decoded)
+            if (ctx.documentText && DOCUMENT.test(name)) {
+              // PDF, Word e immagini: il testo lo estrae il processo dei documenti, passando dal principale.
+              const extracted = await ctx.documentText(path).catch(() => null)
+              text = wrapUntrusted('file', { name }, extracted ?? texts().unreadable)
+            } else {
+              const decoded = decodeText(await readFile(path))
+              if (decoded !== null) text = wrapUntrusted('file', { name }, decoded)
+            }
           } catch {
             // Sparito o bloccato: parte lo stesso, senza testo.
           }
@@ -629,7 +642,7 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
             {
               fields: {
                 percorso: path,
-                nome: basename(item.rel),
+                nome: name,
                 cartella: dirname(path),
                 evento: words[item.event],
                 recuperata: item.recovered ? words.yes : words.no,

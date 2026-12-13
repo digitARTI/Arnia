@@ -440,6 +440,39 @@ describe('il motore raggiunge gate.begin e gate.authorize (pacchetto S)', () => 
   })
 })
 
+describe('il motore chiede il testo di un documento arrivato in una cartella osservata', () => {
+  it('document.text risponde con il testo o con null, anche se la lettura non riesce', async () => {
+    const grants = new Grants(join(dir, 'grants.json'))
+    const gate = new ToolGate({ grants, mcp: new McpStore(join(dir, 'mcp.json'), crypto), confirm: async () => true })
+    const replies: { re: number; body: unknown }[] = []
+    const engine = { alive: true, request: async () => ({ ok: true }), send: () => {}, reply: (re: number, body: unknown) => void replies.push({ re, body }) }
+    const asked: string[] = []
+    const runs = createRunHandlers({
+      tools: { 'run:begin': async () => ({ ok: false, code: 'x' }), 'tool:run': async () => ({ ok: false, code: 'x', message: '' }), 'mcp:discover': async () => ({ ok: false as const, code: 'failed' as const, message: '' }) },
+      gate,
+      broker: new Broker(),
+      running: new Map(),
+      engine,
+      secrets: { profile: () => null },
+      serverName: (id) => id,
+      documentText: async (path) => {
+        asked.push(path)
+        if (path.endsWith('rotto.pdf')) throw { code: 'timeout', message: 'testo segreto' }
+        return path.endsWith('a.pdf') ? 'Il contratto' : null
+      },
+    })
+    await runs.engineMessage({ v: 1, type: 'document.text', id: 1, path: '/osservata/a.pdf' })
+    await runs.engineMessage({ v: 1, type: 'document.text', id: 2, path: '/osservata/b.docx' })
+    await runs.engineMessage({ v: 1, type: 'document.text', id: 3, path: '/osservata/rotto.pdf' })
+    expect(replies).toEqual([
+      { re: 1, body: { text: 'Il contratto' } },
+      { re: 2, body: { text: null } },
+      { re: 3, body: { text: null } },
+    ])
+    expect(asked).toEqual(['/osservata/a.pdf', '/osservata/b.docx', '/osservata/rotto.pdf'])
+  })
+})
+
 describe('confini per la verifica 4.12 (8.4, punto 1)', () => {
   const read = (file: string) => readFileSync(join(__dirname, '..', file), 'utf8')
   const sources = (folder: string): string[] =>
