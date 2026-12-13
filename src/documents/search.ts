@@ -7,7 +7,7 @@
 //  2. Il vettore della domanda (`E5.query`, lo mette l'embedder) dà i 50 brani più vicini. I brani trovati solo per
 //     parole ricevono la loro distanza da `vectorsOf`: così l'ordine per significato li comprende tutti.
 //  3. `fuse` con `keywordWeight`; poi al posto di ogni brano il suo genitore (il testo intero della sezione), senza
-//     doppioni, finché il testo sta in `maxChars`. Ogni genitore comincia con `[<documento>, pagina <n>]`.
+//     doppioni, finché il testo sta in `maxChars`. Ogni genitore comincia con `[<documento>, pagina <n>]` (`page` con Arnia in inglese).
 // Senza embedder, o con un archivio a cui mancano vettori (`needsVectors`), solo parole: `vectors: 'assenti'`.
 // `needsVectors` si legge dallo stato della lettura (indexer.status lo calcola già): è una scansione di tutti i
 // brani, e non si rifà né qui né in `nearest`.
@@ -39,6 +39,8 @@ export interface SearchRequest {
    * Un documento di un'altra fonte non entra nel testo, nei nomi, né nei conteggi.
    */
   sources?: readonly number[]
+  /** La lingua di Arnia: l'etichetta di pagina si scrive in quella («pagina», «page»). Senza, italiano. */
+  lang?: 'it' | 'en'
 }
 
 function cosineDistance(a: Float32Array, b: Float32Array): number {
@@ -54,7 +56,9 @@ function cosineDistance(a: Float32Array, b: Float32Array): number {
   return norm === 0 ? 1 : 1 - dot / norm
 }
 
-const label = (document: string, page: number | null) => (page === null ? `[${document}]` : `[${document}, pagina ${page}]`)
+const PAGE_WORD = { it: 'pagina', en: 'page' } as const
+const labelIn = (lang: 'it' | 'en' | undefined) => (document: string, page: number | null) =>
+  page === null ? `[${document}]` : `[${document}, ${PAGE_WORD[lang ?? 'it']} ${page}]`
 
 /** Ciò che il risultato dice dell'archivio, uguale nei due modi. */
 function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResult['vectors'], sources?: readonly number[]) {
@@ -89,7 +93,12 @@ function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResu
 }
 
 /** Tutti i documenti finché ci stanno, come la Conoscenza di oggi in modo 'all'. */
-function everything(store: DocumentStore, maxChars: number, sources?: readonly number[]): Pick<KnowledgeResult, 'text' | 'passages' | 'used' | 'cut'> {
+function everything(
+  store: DocumentStore,
+  maxChars: number,
+  sources: readonly number[] | undefined,
+  label: ReturnType<typeof labelIn>,
+): Pick<KnowledgeResult, 'text' | 'passages' | 'used' | 'cut'> {
   const { parents, more } = store.readyParents(maxChars, sources)
   const docs = new Map<string, string[]>()
   for (const p of parents) docs.set(p.document, [...(docs.get(p.document) ?? []), `${label(p.document, p.page)}\n${p.text}`])
@@ -110,7 +119,8 @@ export async function searchProject(deps: SearchDeps, req: SearchRequest): Promi
   const vectors = vectorsMode(embedder !== null, status.needsVectors, store.vec)
   const semantic = vectors !== 'assenti'
   const { sources } = req
-  if (req.mode === 'all') return { ...everything(store, req.maxChars, sources), ...about(store, status, vectors, sources) }
+  const label = labelIn(req.lang)
+  if (req.mode === 'all') return { ...everything(store, req.maxChars, sources, label), ...about(store, status, vectors, sources) }
 
   // 1. Parole: prima la frase intera, poi le parole che contano.
   const q = ftsQueries(req.query)

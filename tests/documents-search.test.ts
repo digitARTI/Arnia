@@ -131,6 +131,11 @@ describe('la ricerca nei documenti di un progetto', () => {
     expect(result.text).toContain('Il verbale si firma entro dieci giorni.')
     expect(result.passages).toBe(1)
     expect(result.used).toEqual(['regolamento.pdf'])
+    // Con Arnia in inglese l'etichetta è in inglese, nei due modi.
+    const en = await searchProject({ store, embedder: fakeEmbedder({}), status: () => idle }, { ...ask('assemblee'), lang: 'en' })
+    expect(en.text).toContain('[regolamento.pdf, page 3]\nArticolo 4.')
+    const all = await searchProject({ store, embedder: fakeEmbedder({}), status: () => idle }, { ...ask(''), mode: 'all', lang: 'en' })
+    expect(all.text).toContain('[regolamento.pdf, page 3]')
   })
 
   it('lo stesso genitore trovato da due brani si passa una volta sola', async () => {

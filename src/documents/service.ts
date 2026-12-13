@@ -382,7 +382,7 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
           .filter((s) => allowed.has(resolve(s.root)))
           .map((s) => s.id)
         return project.indexer.yieldTo(() =>
-          searchProject({ store: project.store, embedder: emb, status: () => project.indexer.status() }, { query, mode, maxChars, sources }),
+          searchProject({ store: project.store, embedder: emb, status: () => project.indexer.status() }, { query, mode, maxChars, sources, lang: config?.lang }),
         )
       }
       case 'status': {
