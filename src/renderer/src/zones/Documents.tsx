@@ -122,7 +122,9 @@ export function Documents(props: {
   /** Il primo stato di un progetto: se legge già, si dice a che punto è, non che è iniziata. */
   const firstRef = useRef(true)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
-  const [live, setLive] = useState({ n: 0, text: '' })
+  const [live, setLive] = useState<{ n: number; items: { id: number; text: string }[] }>({ n: 0, items: [] })
+  /** Un annuncio è già partito in questo giro di eventi: il prossimo si aggiunge invece di sostituirlo. */
+  const sameTurn = useRef(false)
   /** Se una lettura è in corso: decide gli annunci di inizio e fine e il promemoria di ogni minuto. */
   const [reading, setReading] = useState(false)
   const readingRef = useRef(false)
@@ -137,7 +139,18 @@ export function Documents(props: {
   })
 
   /** Un annuncio nuovo: un elemento nuovo nella regione, così si sente anche se il testo è uguale al precedente. */
-  const say = useCallback((text: string) => setLive((prev) => ({ n: prev.n + 1, text })), [])
+  const say = useCallback((text: string) => {
+    // Due annunci nello stesso giro (per esempio «collegata» e «lettura iniziata») finivano nello stesso disegno e
+    // restava solo l'ultimo: VoiceOver sentiva solo quello. Ora restano tutti e due, nell'ordine; quello del giro
+    // seguente li sostituisce.
+    const append = sameTurn.current
+    sameTurn.current = true
+    setTimeout(() => (sameTurn.current = false), 0)
+    setLive((prev) => {
+      const item = { id: prev.n + 1, text }
+      return { n: item.id, items: append ? [...prev.items, item] : [item] }
+    })
+  }, [])
 
   /** Ogni stato nuovo: si annunciano solo l'inizio e la fine di una lettura. */
   const observe = useCallback(
@@ -530,7 +543,9 @@ export function Documents(props: {
       )}
       {createPortal(
         <div className="visually-hidden" aria-live="polite" aria-atomic="true" data-documents-live="">
-          {live.text && <p key={live.n}>{live.text}</p>}
+          {live.items.map((item) => (
+            <p key={item.id}>{item.text}</p>
+          ))}
         </div>,
         document.body,
       )}

@@ -387,6 +387,28 @@ describe('la sezione Documenti', () => {
     expect(said).not.toContain('0 documenti pronti')
   })
 
+  it('collegando una cartella si sentono tutti e due gli annunci: collegata e lettura iniziata', async () => {
+    // Trovato con VoiceOver: i due annunci arrivavano insieme e nella regione restava solo l'ultimo.
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    const add = docs.api.addFolder
+    docs.api.addFolder = async (file) => {
+      const reply = await add(file)
+      docs.state.status = idle({ reading: 5, total: 5 })
+      return reply
+    }
+    await show(docs)
+    const said = spoken()
+    await user.click(screen.getByRole('button', { name: 'Collega cartella' }))
+    await waitFor(() => expect(said.join(' | ')).toContain('Cartella /Documenti/Nuovi collegata'))
+    await settle()
+    expect(said.join(' | ')).toContain('Lettura dei documenti iniziata: 5 da leggere')
+    // L'annuncio dopo, da solo: nella regione non restano quelli di prima.
+    docs.emit(idle({ ready: 5, total: 5 }))
+    await settle()
+    expect(document.querySelector('[data-documents-live]')?.textContent).toBe('Documenti pronti: 5, non letti: 0')
+  })
+
   it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {
     // Trovato con NVDA e Grillo: dopo ogni Invio si sentiva «non disponibile», prima dell'annuncio del comando.
     const user = userEvent.setup()
