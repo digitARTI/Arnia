@@ -1,0 +1,352 @@
+// Il processo dei documenti: riceve i messaggi del principale (src/shared/documents-protocol.ts), tiene aperti gli
+// archivi dei progetti con la loro lettura e la loro sorveglianza, risponde alle ricerche. index.ts lo collega alla
+// porta di utilityProcess; le prove lo usano direttamente. Niente Electron, niente node:sqlite (passa dall'archivio).
+//
+// Dove stanno le cose: `<userData>/documenti/<projectId>/archivio.sqlite` e, per i caricati, la cartella
+// `<userData>/documenti/<projectId>/caricati` (la radice della fonte `uploads`).
+//
+// Regole:
+//  - L'embedder si crea una volta per processo, al primo progetto. Se non si carica lo si annota una volta e si va
+//    avanti senza: la lettura salva i brani senza vettori, la ricerca va per parole (`vectors: 'assenti'`).
+//  - sqlite-vec: se non si carica lo si annota una volta e l'archivio ripiega sulla vicinanza in memoria.
+//  - Il registro porta nomi di file e motivi, mai il contenuto dei file né il testo delle domande.
+//  - Un progetto aperto dal principale (project.open) resta aperto, con lettura e sorveglianza, fino a project.close.
+//  - Una richiesta (search, status, skipped, rebuild) per un progetto non aperto apre il suo archivio, se c'è, solo
+//    per cercare: con le fonti salvate dall'ultimo project.open, senza sorveglianza né confronto con le cartelle. Se
+//    l'archivio non c'è risponde `not-available` (il principale dirà «documenti non disponibili»). Questi archivi si
+//    chiudono dopo 10 minuti senza uso. `status` non conta come uso: un'interfaccia che chiede lo stato ogni tanto
+//    non deve tenere aperto un archivio per sempre.
+//  - Una ricerca passa da `indexer.yieldTo`: va davanti alla lettura, che si ferma al prossimo punto di sosta.
+import { existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  parseToDocuments,
+  type DocumentSource,
+  type DocumentsHello,
+  type FromDocuments,
+  type ToDocuments,
+} from '../shared/documents-protocol'
+import { createEmbedder, EMBEDDER_MODEL, type Embedder } from './embedder'
+import { extract as realExtract, kindOf } from './extract'
+import { createIndexer, MAX_BYTES, type Indexer, type IndexerDeps, type LogLevel } from './indexer'
+import { createOcr, type Ocr } from './ocr'
+import { searchProject } from './search'
+import { DocumentStore, tryLoadSqliteVec } from './store'
+import { watchSources, type SourceWatcher, type WatchFn } from './watch'
+
+/** Dopo quanto un archivio aperto solo per cercare si chiude, senza uso. */
+export const IDLE_MS = 10 * 60_000
+const MODEL_DIR = ['modelli', 'multilingual-e5-small']
+const MAX_LOG = 4000
+
+/** Il database di un archivio, senza importare node:sqlite fuori da store.ts (tests/architecture.test.ts). */
+type Database = Parameters<typeof tryLoadSqliteVec>[0]
+
+export interface DocumentsServiceDeps {
+  send(message: FromDocuments): void
+  /** Predefinito: l'embedder vero, dal modello in `<resources>/modelli`. */
+  createEmbedder?(modelDir: string): Promise<Embedder>
+  /** Predefinito: l'aiutante OCR del sistema, da `<resources>/ocr`. */
+  createOcr?(resources: string): Ocr
+  extract?: IndexerDeps['extract']
+  /** Il modello con cui aprire gli archivi quando l'embedder manca. Predefinito: quello del pacchetto. */
+  model?: { id: string; dims: number }
+  loadVec?(db: Database): { ok: boolean; error?: string }
+  clock?: IndexerDeps['clock']
+  watch?: WatchFn
+  idleMs?: number
+}
+
+export interface DocumentsService {
+  handle(raw: unknown): Promise<void>
+  /** I progetti con l'archivio aperto adesso (per le prove). */
+  openProjects(): string[]
+  /** Chiude archivi, letture, sorveglianze e OCR. */
+  close(): Promise<void>
+}
+
+interface Project {
+  store: DocumentStore
+  indexer: Indexer
+  watcher: SourceWatcher | null
+  /** Aperto dal principale (lettura e sorveglianza) o solo per cercare. */
+  full: boolean
+  sources: string
+  idle: ReturnType<typeof setTimeout> | null
+}
+
+class RequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+const messageOf = (error: unknown) => String((error as Error)?.message ?? error)
+
+export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsService {
+  const clock = deps.clock ?? { now: Date.now, setTimeout, clearTimeout }
+  const extract = deps.extract ?? realExtract
+  const idleMs = deps.idleMs ?? IDLE_MS
+  let config: DocumentsHello | null = null
+  let embedder: Promise<Embedder | null> | null = null
+  let ocr: Ocr | null = null
+  let vecLogged = false
+  let closed = false
+
+  /** Progetti aperti (o in apertura). */
+  const projects = new Map<string, Promise<Project>>()
+  /** Progetti aperti dal principale, con le loro fonti. */
+  const wanted = new Map<string, DocumentSource[]>()
+  const paused = new Set<string>()
+
+  const log = (level: LogLevel, text: string) => deps.send({ type: 'log', level, text: text.slice(0, MAX_LOG) })
+
+  function ready(): DocumentsHello {
+    if (!config) throw new RequestError('not-ready', 'Manca hello.')
+    return config
+  }
+
+  function getEmbedder(): Promise<Embedder | null> {
+    if (!embedder) {
+      const modelDir = join(ready().resources, ...MODEL_DIR)
+      const create = deps.createEmbedder ?? ((dir: string) => createEmbedder({ modelDir: dir }))
+      embedder = create(modelDir).catch((error: unknown) => {
+        log('warn', `documenti: ricerca per significato non disponibile, solo per parole: ${messageOf(error)}`)
+        return null
+      })
+    }
+    return embedder
+  }
+
+  function getOcr(): Ocr {
+    if (!ocr) {
+      const resources = ready().resources
+      ocr = deps.createOcr ? deps.createOcr(resources) : createOcr({ platform: process.platform, resources })
+    }
+    return ocr
+  }
+
+  function loadVec(db: Database): boolean {
+    const result = (deps.loadVec ?? tryLoadSqliteVec)(db)
+    if (!result.ok && !vecLogged) {
+      vecLogged = true
+      log('warn', `documenti: sqlite-vec non si carica, la vicinanza si calcola in memoria: ${result.error ?? 'motivo sconosciuto'}`)
+    }
+    return result.ok
+  }
+
+  const folderOf = (projectId: string) => join(ready().userData, 'documenti', projectId)
+  const archiveOf = (projectId: string) => join(folderOf(projectId), 'archivio.sqlite')
+  const uploadsOf = (projectId: string) => join(folderOf(projectId), 'caricati')
+
+  function scheduleIdle(projectId: string, project: Project): void {
+    if (project.full) return
+    // Un timer vero, non l'orologio della lettura: questo conta minuti di calma, non file fermi.
+    if (project.idle) clearTimeout(project.idle)
+    project.idle = setTimeout(() => {
+      project.idle = null
+      void closeProject(projectId)
+    }, idleMs)
+    ;(project.idle as unknown as { unref?: () => void })?.unref?.()
+  }
+
+  async function openProject(projectId: string, full: boolean): Promise<Project> {
+    const file = archiveOf(projectId)
+    if (!full && !existsSync(file)) throw new RequestError('not-available', 'Questo progetto non ha ancora un archivio dei documenti.')
+    const uploads = uploadsOf(projectId)
+    mkdirSync(full ? uploads : folderOf(projectId), { recursive: true })
+    const emb = await getEmbedder()
+    const store = DocumentStore.open(file, { model: emb?.model ?? deps.model ?? EMBEDDER_MODEL, loadVec })
+    try {
+      const sources = wanted.get(projectId) ?? []
+      if (full) {
+        store.setSources(sources.map((s) => (s.kind === 'uploads' ? { kind: 'uploads' as const, path: '', recursive: false } : s)))
+      }
+      const roots = new Map(store.sources().map((s) => [s.id, s.kind === 'uploads' ? uploads : s.path]))
+      const indexer = createIndexer({
+        store,
+        extract,
+        ocr: getOcr(),
+        embedder: emb,
+        roots: (id) => roots.get(id) ?? uploads,
+        clock,
+        onStatus: (status) => {
+          if (!closed) deps.send({ type: 'status.changed', projectId, status })
+        },
+        onLog: log,
+      })
+      if (paused.has(projectId)) indexer.pause()
+      let watcher: SourceWatcher | null = null
+      if (full) {
+        watcher = watchSources({ roots: [...new Set(roots.values())], onChange: () => void indexer.sync(), watch: deps.watch })
+        void indexer.sync()
+      }
+      const project: Project = { store, indexer, watcher, full, sources: JSON.stringify(sources), idle: null }
+      scheduleIdle(projectId, project)
+      return project
+    } catch (error) {
+      store.close()
+      throw error
+    }
+  }
+
+  async function closeProject(projectId: string): Promise<void> {
+    const pending = projects.get(projectId)
+    if (!pending) return
+    projects.delete(projectId)
+    let project: Project
+    try {
+      project = await pending
+    } catch {
+      return
+    }
+    if (project.idle) clearTimeout(project.idle)
+    project.watcher?.close()
+    await project.indexer.close()
+    project.store.close()
+  }
+
+  /** L'archivio del progetto, aperto se serve. `use`: la richiesta conta come uso (rimanda la chiusura). */
+  async function ensure(projectId: string, use: boolean): Promise<Project> {
+    let pending = projects.get(projectId)
+    let fresh = false
+    if (!pending) {
+      fresh = true
+      pending = openProject(projectId, wanted.has(projectId))
+      projects.set(projectId, pending)
+      pending.catch(() => {
+        if (projects.get(projectId) === pending) projects.delete(projectId)
+      })
+    }
+    const project = await pending
+    if (use && !fresh) scheduleIdle(projectId, project)
+    return project
+  }
+
+  /** Il testo di un documento (estrazione e OCR delle pagine senza testo, fino a `maxOcrPages`); null se non si legge. */
+  async function extractText(path: string, maxOcrPages: number): Promise<string | null> {
+    const got = await extract(path, { maxBytes: MAX_BYTES })
+    if (!got.ok) return null
+    const pages = got.pages.map((p) => ({ ...p }))
+    const todo = got.ocrPages.slice(0, maxOcrPages)
+    if (todo.length > 0) {
+      const image = kindOf(path) === 'image'
+      try {
+        for (const read of await getOcr().read(path, image ? null : todo)) {
+          const target = read.page === null ? pages[0] : pages.find((p) => p.page === read.page)
+          if (target && read.text.trim()) target.text = read.text
+        }
+      } catch (error) {
+        // Senza OCR si tiene il testo che c'è.
+        log('warn', `documenti: OCR non riuscito durante un'estrazione: ${messageOf(error)}`)
+      }
+    }
+    const text = pages
+      .map((p) => p.text.trim())
+      .filter(Boolean)
+      .join('\n\n')
+    return text || null
+  }
+
+  async function shutdown(): Promise<void> {
+    closed = true
+    await Promise.all([...projects.keys()].map((id) => closeProject(id)))
+    ocr?.close()
+    ocr = null
+  }
+
+  async function dispatch(message: ToDocuments): Promise<unknown> {
+    if (message.type === 'hello') {
+      config = { userData: message.userData, resources: message.resources, lang: message.lang }
+      return { ok: true }
+    }
+    if (message.type === 'shutdown') {
+      await shutdown()
+      return {}
+    }
+    ready()
+    if (closed) throw new RequestError('documents-stopped', 'Il processo dei documenti si sta chiudendo.')
+    switch (message.type) {
+      case 'project.open': {
+        const { projectId, sources } = message
+        const current = projects.get(projectId)
+        wanted.set(projectId, sources)
+        if (current) {
+          const project = await current.catch(() => null)
+          // Già aperto con le stesse fonti: basta un confronto con le cartelle.
+          if (project?.full && project.sources === JSON.stringify(sources)) {
+            void project.indexer.sync()
+            return {}
+          }
+          await closeProject(projectId)
+        }
+        await ensure(projectId, true)
+        return {}
+      }
+      case 'project.close':
+        wanted.delete(message.projectId)
+        paused.delete(message.projectId)
+        await closeProject(message.projectId)
+        return {}
+      case 'search': {
+        const project = await ensure(message.projectId, true)
+        const emb = await getEmbedder()
+        const { query, mode, maxChars } = message
+        return project.indexer.yieldTo(() =>
+          searchProject({ store: project.store, embedder: emb, status: () => project.indexer.status() }, { query, mode, maxChars }),
+        )
+      }
+      case 'status':
+        return (await ensure(message.projectId, false)).indexer.status()
+      case 'skipped':
+        return (await ensure(message.projectId, true)).indexer.skipped()
+      case 'pause': {
+        paused.add(message.projectId)
+        const project = await projects.get(message.projectId)?.catch(() => null)
+        project?.indexer.pause()
+        return {}
+      }
+      case 'resume': {
+        paused.delete(message.projectId)
+        const project = await projects.get(message.projectId)?.catch(() => null)
+        project?.indexer.resume()
+        return {}
+      }
+      case 'rebuild': {
+        const project = await ensure(message.projectId, true)
+        // Rileggere può durare: si risponde subito, gli stati diranno come va.
+        project.indexer.rebuild().catch((error: unknown) => log('error', `documenti: «Rileggi tutto» non riuscito: ${messageOf(error)}`))
+        return {}
+      }
+      case 'extract':
+        return extractText(message.path, message.maxOcrPages)
+    }
+  }
+
+  return {
+    async handle(raw) {
+      const parsed = parseToDocuments(raw)
+      if (!parsed.ok) {
+        const re = (raw as { id?: unknown } | null)?.id
+        log('warn', `documenti: richiesta non valida dal principale: ${parsed.error}`)
+        if (typeof re === 'number' && Number.isInteger(re) && re >= 0) {
+          deps.send({ type: 'reply', re, ok: false, code: 'bad-message', message: parsed.error.slice(0, MAX_LOG) })
+        }
+        return
+      }
+      const message = parsed.message
+      try {
+        const body = await dispatch(message)
+        deps.send({ type: 'reply', re: message.id, ok: true, body })
+      } catch (error) {
+        const code = error instanceof RequestError ? error.code : 'failed'
+        deps.send({ type: 'reply', re: message.id, ok: false, code, message: messageOf(error).slice(0, MAX_LOG) })
+      }
+    },
+    openProjects: () => [...projects.keys()],
+    close: shutdown,
+  }
+}

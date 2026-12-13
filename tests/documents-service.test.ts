@@ -1,0 +1,202 @@
+// @vitest-environment node
+// Il processo dei documenti dall'interno: i messaggi del principale con archivi veri in una cartella temporanea,
+// embedder e OCR finti, un orologio che corre (così l'attesa dei 2 s dei file fermi non rallenta le prove).
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Embedder } from '../src/documents/embedder'
+import type { Ocr } from '../src/documents/ocr'
+import { createDocumentsService, type DocumentsService } from '../src/documents/service'
+import type { FromDocuments } from '../src/shared/documents-protocol'
+import { cartellaTemporanea } from './fixtures/cartelle'
+
+const DIMS = 4
+
+function fakeEmbedder(): Embedder {
+  // Ogni testo punta verso una dimensione scelta dalla sua lunghezza: basta che ci siano vettori.
+  const vec = (text: string) => {
+    const v = new Float32Array(DIMS)
+    v[text.length % DIMS] = 1
+    return v
+  }
+  return {
+    model: { id: 'finto', dims: DIMS },
+    async passages(texts) {
+      return texts.map(vec)
+    },
+    async query(text) {
+      return vec(text)
+    },
+  }
+}
+
+const fakeOcr = (): Ocr => ({ read: async () => [], close() {} })
+
+const services: DocumentsService[] = []
+afterEach(async () => {
+  for (const service of services.splice(0)) await service.close()
+})
+
+function setup(opts: { embedder?: () => Promise<Embedder>; idleMs?: number; loadVec?: () => { ok: boolean; error?: string } } = {}) {
+  const userData = cartellaTemporanea('arnia-processo-documenti-')
+  const sent: FromDocuments[] = []
+  let t = 0
+  let nextId = 1
+  const service = createDocumentsService({
+    send: (m) => void sent.push(m),
+    createEmbedder: opts.embedder ?? (async () => fakeEmbedder()),
+    createOcr: fakeOcr,
+    model: { id: 'finto', dims: DIMS },
+    loadVec: opts.loadVec,
+    // Il tempo corre di un secondo a ogni lettura; i timer partono subito.
+    clock: { now: () => (t += 1000), setTimeout: ((fn: () => void) => setTimeout(fn, 0)) as typeof setTimeout, clearTimeout },
+    idleMs: opts.idleMs,
+  })
+  services.push(service)
+  /** Manda una richiesta e aspetta la sua risposta. */
+  const request = async (type: string, body: Record<string, unknown> = {}) => {
+    const id = nextId++
+    await service.handle({ type, id, ...body })
+    const reply = sent.find((m) => m.type === 'reply' && m.re === id)
+    if (!reply || reply.type !== 'reply') throw new Error(`nessuna risposta a ${type}`)
+    return reply
+  }
+  const hello = () => request('hello', { userData, resources: join(userData, 'risorse'), lang: 'it' })
+  const uploads = (projectId: string) => join(userData, 'documenti', projectId, 'caricati')
+  /** Aspetta che il progetto abbia letto tutto. */
+  const settled = async (projectId: string, ready: number) => {
+    for (let i = 0; i < 200; i++) {
+      const reply = await request('status', { projectId })
+      if (reply.ok && (reply.body as { ready: number; reading: number }).ready >= ready && (reply.body as { reading: number }).reading === 0) return
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    throw new Error('la lettura non finisce')
+  }
+  return { service, sent, request, hello, userData, uploads, settled }
+}
+
+describe('il processo dei documenti', () => {
+  it('prima di hello non risponde alle richieste', async () => {
+    const { request } = setup()
+    expect(await request('status', { projectId: 'p1' })).toMatchObject({ ok: false, code: 'not-ready' })
+  })
+
+  it('una richiesta non valida riceve bad-message', async () => {
+    const { request, hello } = setup()
+    await hello()
+    expect(await request('search', { projectId: '../fuori', query: 'x', mode: 'search', maxChars: 100 })).toMatchObject({
+      ok: false,
+      code: 'bad-message',
+    })
+  })
+
+  it('apre un progetto, legge i caricati e una cartella collegata, e cerca', async () => {
+    const { request, hello, uploads, userData, settled } = setup()
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    const folder = join(userData, 'cartella')
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'ricetta.txt'), 'Ricetta della torta di mele.')
+    const opened = await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }, { kind: 'folder', path: folder, recursive: true }] })
+    expect(opened).toMatchObject({ ok: true })
+    expect(existsSync(join(userData, 'documenti', 'p1', 'archivio.sqlite'))).toBe(true)
+    await settled('p1', 2)
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    // Il significato porta sempre i più vicini: il documento trovato per parole viene prima.
+    expect(found).toMatchObject({ ok: true, body: { files: 2, reading: 0 } })
+    expect((found as { body: { used: string[] } }).body.used[0]).toBe('contratto.txt')
+    expect((found as { body: { text: string } }).body.text).toContain('[contratto.txt]\nIl contratto di locazione scade a marzo.')
+    const torta = await request('search', { projectId: 'p1', query: 'torta', mode: 'search', maxChars: 4000 })
+    expect((torta as { body: { used: string[] } }).body.used[0]).toBe('ricetta.txt')
+  })
+
+  it('cerca in un progetto chiuso usando il suo archivio; in uno mai aperto risponde not-available', async () => {
+    const { request, hello, uploads, settled, service } = setup()
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    await settled('p1', 1)
+    await request('project.close', { projectId: 'p1' })
+    expect(service.openProjects()).toEqual([])
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    expect(found).toMatchObject({ ok: true, body: { used: ['contratto.txt'] } })
+    expect(await request('search', { projectId: 'p2', query: 'x', mode: 'search', maxChars: 100 })).toMatchObject({ ok: false, code: 'not-available' })
+  })
+
+  it('un archivio aperto su richiesta si chiude dopo un tempo senza uso', async () => {
+    const { request, hello, uploads, settled, service } = setup({ idleMs: 50 })
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    await settled('p1', 1)
+    await request('project.close', { projectId: 'p1' })
+    await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    expect(service.openProjects()).toEqual(['p1'])
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(service.openProjects()).toEqual([])
+  })
+
+  it('senza modello lo annota una volta e cerca per parole', async () => {
+    const { request, hello, uploads, settled, sent } = setup({
+      embedder: async () => {
+        throw new Error('modello mancante')
+      },
+      loadVec: () => ({ ok: false, error: 'niente sqlite-vec' }),
+    })
+    await hello()
+    for (const id of ['p1', 'p2']) {
+      mkdirSync(uploads(id), { recursive: true })
+      writeFileSync(join(uploads(id), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+      await request('project.open', { projectId: id, sources: [{ kind: 'uploads' }] })
+      await settled(id, 1)
+    }
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    expect(found).toMatchObject({ ok: true, body: { used: ['contratto.txt'], vectors: 'assenti' } })
+    const logs = sent.filter((m) => m.type === 'log')
+    expect(logs.filter((m) => m.type === 'log' && m.text.includes('modello mancante'))).toHaveLength(1)
+    expect(logs.filter((m) => m.type === 'log' && m.text.includes('niente sqlite-vec'))).toHaveLength(1)
+    // Il registro non porta mai la domanda né il contenuto dei file.
+    expect(logs.some((m) => m.type === 'log' && /locazione|marzo/.test(m.text))).toBe(false)
+  })
+
+  it('manda gli stati della lettura al principale', async () => {
+    const { request, hello, uploads, settled, sent } = setup()
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    await settled('p1', 1)
+    expect(sent.some((m) => m.type === 'status.changed' && m.projectId === 'p1')).toBe(true)
+  })
+
+  it('extract restituisce il testo di un documento senza toccare gli archivi, null se non si legge', async () => {
+    const { request, hello, userData } = setup()
+    await hello()
+    const file = join(userData, 'nota.txt')
+    writeFileSync(file, 'Una nota da leggere.')
+    expect(await request('extract', { path: file, maxOcrPages: 5 })).toMatchObject({ ok: true, body: 'Una nota da leggere.' })
+    expect(await request('extract', { path: join(userData, 'manca.pdf'), maxOcrPages: 5 })).toMatchObject({ ok: true, body: null })
+    expect(existsSync(join(userData, 'documenti'))).toBe(false)
+  })
+
+  it('pausa e ripresa arrivano alla lettura', async () => {
+    const { request, hello } = setup()
+    await hello()
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    await request('pause', { projectId: 'p1' })
+    expect(await request('status', { projectId: 'p1' })).toMatchObject({ ok: true, body: { paused: true } })
+    await request('resume', { projectId: 'p1' })
+    expect(await request('status', { projectId: 'p1' })).toMatchObject({ ok: true, body: { paused: false } })
+  })
+
+  it('shutdown chiude tutto e risponde', async () => {
+    const { request, hello, service } = setup()
+    await hello()
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    expect(await request('shutdown')).toMatchObject({ ok: true })
+    expect(service.openProjects()).toEqual([])
+  })
+})

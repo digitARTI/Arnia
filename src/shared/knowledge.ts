@@ -33,6 +33,10 @@ export interface KnowledgeResult {
   truncated: boolean
   /** Vero se non tutto il testo utile è entrato nel limite. */
   cut: boolean
+  /** Documenti di un progetto ancora in lettura: la ricerca non li vede ancora (solo i Documenti del progetto). */
+  reading?: number
+  /** Come si è cercato per significato: con sqlite-vec, in memoria (il ripiego) o per niente (solo parole). */
+  vectors?: 'sqlite-vec' | 'memoria' | 'assenti'
 }
 
 /** Ciò che il Registro racconta di una ricerca: tutto tranne il testo. */
@@ -101,7 +105,7 @@ export function stems(text: string): string[] {
 
 // Il testo di un file non deve poter chiudere il suo involucro né aprirne un altro: i segni "<document" e
 // "</document" dentro il testo perdono il "<". Il nome non può contenere virgolette né parentesi angolari.
-const wrap = (name: string, body: string, part?: string): string =>
+export const wrapDocument = (name: string, body: string, part?: string): string =>
   `<document name="${name.replace(/"/g, "'").replace(/[<>]/g, '_')}"${part ? ` part="${part}"` : ''}>\n${body.replace(/<(\/?\s*document)/gi, '‹$1')}\n</document>`
 
 /** Sceglie che cosa passare: i brani più vicini alla domanda, oppure tutti i documenti finché ci stanno. */
@@ -125,7 +129,7 @@ export function select(
         break
       }
       if (body.length > room) cut = true
-      blocks.push(wrap(doc.name, body.slice(0, room)))
+      blocks.push(wrapDocument(doc.name, body.slice(0, room)))
       used.push(doc.name)
       room -= body.length
     }
@@ -162,7 +166,7 @@ export function select(
   let room = maxChars
   for (const passage of scored) {
     if (blocks.length >= MAX_PASSAGES || (blocks.length > 0 && passage.body.length > room) || room <= 0) break
-    blocks.push(wrap(passage.doc, passage.body.slice(0, room), passage.part))
+    blocks.push(wrapDocument(passage.doc, passage.body.slice(0, room), passage.part))
     if (!used.includes(passage.doc)) used.push(passage.doc)
     room -= passage.body.length
   }

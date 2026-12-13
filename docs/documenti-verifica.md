@@ -11,7 +11,8 @@ nuove funzionano dentro un `utilityProcess` di Electron 45, in sviluppo e nell'a
 
 ## La prova
 
-Il processo dei Documenti (`src/documents/index.ts`, ingresso `out/main/documents.js`) riceve `{ type: 'verifica' }`,
+Il processo dei Documenti (`src/documents/index.ts`, ingresso `out/main/documents.js`; la prova sta in
+`src/documents/verifica.ts`, accanto al protocollo dei progetti) riceve `{ type: 'verifica' }`, senza `id`,
 apre un archivio in memoria, carica sqlite-vec, crea una tabella `vec0` da 384 dimensioni con distanza del coseno,
 calcola con e5 i vettori di `passage: Il contratto di locazione scade a marzo.` e `query: quando finisce l'affitto?`,
 inserisce il primo, cerca con il secondo e risponde `{ vec, dims, distance, ms }`.

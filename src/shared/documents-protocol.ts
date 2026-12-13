@@ -1,0 +1,119 @@
+// Il protocollo tra il processo principale e il processo dei documenti (src/documents/index.ts). Solo schemi e tipi:
+// ogni lato convalida con questi ogni messaggio in arrivo. Un messaggio non valido si scarta e si annota; una
+// richiesta non valida riceve { ok: false, code: 'bad-message' }.
+//
+//   principale → documenti (ognuno con `id`, la risposta è `reply` con `re` uguale):
+//     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract · shutdown
+//   documenti → principale: reply · status.changed · log
+import { z } from 'zod'
+
+/** Numero di una richiesta: la risposta lo ripete in `re`. */
+const id = z.number().int().nonnegative()
+/** Un progetto: lo stesso identificativo dei file di progetto, che diventa il nome di una cartella. */
+const projectId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
+const path = z.string().min(1).max(4000)
+const count = z.number().int().nonnegative()
+
+export const documentSource = z.union([
+  z.strictObject({ kind: z.literal('folder'), path, recursive: z.boolean() }),
+  z.strictObject({ kind: z.literal('uploads') }),
+])
+export type DocumentSource = z.infer<typeof documentSource>
+
+const hello = z.strictObject({ type: z.literal('hello'), id, userData: path, resources: path, lang: z.enum(['it', 'en']) })
+export type DocumentsHello = Omit<z.infer<typeof hello>, 'type' | 'id'>
+
+const project = <T extends string>(type: T) => z.strictObject({ type: z.literal(type), id, projectId })
+
+export const toDocuments = z.discriminatedUnion('type', [
+  hello,
+  z.strictObject({ type: z.literal('project.open'), id, projectId, sources: z.array(documentSource).max(100) }),
+  project('project.close'),
+  z.strictObject({
+    type: z.literal('search'),
+    id,
+    projectId,
+    query: z.string().max(10_000),
+    mode: z.enum(['search', 'all']),
+    maxChars: z.number().int().positive().max(10_000_000),
+  }),
+  project('status'),
+  project('skipped'),
+  project('pause'),
+  project('resume'),
+  project('rebuild'),
+  z.strictObject({ type: z.literal('extract'), id, path, maxOcrPages: z.number().int().nonnegative().max(10_000) }),
+  z.strictObject({ type: z.literal('shutdown'), id }),
+])
+export type ToDocuments = z.infer<typeof toDocuments>
+export type DocumentsRequestType = ToDocuments['type']
+
+export const indexStatus = z.strictObject({
+  ready: count,
+  reading: count,
+  skipped: count,
+  total: count,
+  paused: z.boolean(),
+  needsVectors: z.boolean(),
+  current: z.string().nullable(),
+  truncated: z.boolean(),
+  ocrUnavailable: z.boolean(),
+})
+
+const names = z.array(z.string())
+export const knowledgeResult = z.strictObject({
+  text: z.string(),
+  files: count,
+  passages: count,
+  used: names,
+  tooLarge: names,
+  tooLargeCount: count,
+  notText: names,
+  notTextCount: count,
+  truncated: z.boolean(),
+  cut: z.boolean(),
+  reading: count.optional(),
+  vectors: z.enum(['sqlite-vec', 'memoria', 'assenti']).optional(),
+})
+
+const empty = z.strictObject({})
+
+/** Il corpo di una risposta riuscita, per tipo di richiesta. */
+export const replyBodies = {
+  hello: z.strictObject({ ok: z.literal(true) }),
+  'project.open': empty,
+  'project.close': empty,
+  search: knowledgeResult,
+  status: indexStatus,
+  skipped: z.array(z.strictObject({ name: z.string(), reason: z.string() })),
+  pause: empty,
+  resume: empty,
+  rebuild: empty,
+  extract: z.string().nullable(),
+  shutdown: empty,
+} satisfies Record<DocumentsRequestType, z.ZodType>
+export type DocumentsReply<T extends DocumentsRequestType> = z.infer<(typeof replyBodies)[T]>
+
+/** Codici d'errore di una risposta: brevi; `message` solo per il registro, mai contenuti dei file. */
+export const fromDocuments = z.union([
+  z.strictObject({ type: z.literal('reply'), re: id, ok: z.literal(true), body: z.unknown() }),
+  z.strictObject({ type: z.literal('reply'), re: id, ok: z.literal(false), code: z.string().min(1).max(200), message: z.string().max(4000).optional() }),
+  z.strictObject({ type: z.literal('status.changed'), projectId, status: indexStatus }),
+  z.strictObject({ type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), text: z.string().max(4000) }),
+])
+export type FromDocuments = z.infer<typeof fromDocuments>
+
+type Parsed<T> = { ok: true; message: T } | { ok: false; error: string }
+
+function parse<T>(schema: z.ZodType<T>, raw: unknown): Parsed<T> {
+  const result = schema.safeParse(raw)
+  if (result.success) return { ok: true, message: result.data }
+  // Solo dove e perché: mai i valori, che potrebbero contenere testo dei documenti.
+  const issue = result.error.issues[0]
+  return { ok: false, error: issue ? `${issue.path.join('.') || '(messaggio)'}: ${issue.message}` : 'non valido' }
+}
+
+export const parseToDocuments = (raw: unknown): Parsed<ToDocuments> => parse(toDocuments, raw)
+export const parseFromDocuments = (raw: unknown): Parsed<FromDocuments> => parse(fromDocuments, raw)
+export const parseDocumentsReply = <T extends DocumentsRequestType>(type: T, raw: unknown): Parsed<DocumentsReply<T>> =>
+  parse(replyBodies[type] as unknown as z.ZodType<DocumentsReply<T>>, raw)

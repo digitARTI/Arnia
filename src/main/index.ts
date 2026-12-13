@@ -1,9 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, powerSaveBlocker, session, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, powerSaveBlocker, session, Tray, utilityProcess } from 'electron'
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { contentSecurityPolicy } from './csp'
 import { devEnv, devServerUrl } from './dev'
 import { checkDocuments } from './documents-check'
+import { DocumentsHost } from './documents-host'
+import type { EngineChild } from './engine-host'
 import { activateProva } from './prova-settimana'
 import { setEngineNotices } from './handlers/runs'
 import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState } from './lifecycle'
@@ -68,6 +70,20 @@ function start(): void {
     const platform = process.platform
     const login = createLogin({ app, platform, execPath: process.execPath })
     const background = startedInBackground(process.argv, platform, platform === 'darwin' ? app.getLoginItemSettings() : undefined)
+
+    // --- I Documenti ---------------------------------------------------------------------------------------
+    // Il processo dei documenti parte al primo uso (DocumentsHost è pigro): chi non usa i Documenti non lo paga.
+    // Si ferma con il motore, all'uscita. I canali per l'interfaccia arrivano dopo (Task 10).
+    const documents = new DocumentsHost({
+      spawn: () =>
+        utilityProcess.fork(join(__dirname, 'documents.js'), [], { serviceName: 'Arnia documenti', stdio: 'inherit' }) as unknown as EngineChild,
+      hello: () => ({
+        userData,
+        resources: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'),
+        lang: services.lang(),
+      }),
+      onStatus: () => undefined,
+    })
 
     // --- Il pannello delle automazioni -----------------------------------------------------------------------
     // La seconda finestra (decisione 11.1): stessa pagina e stesso preload, con `?view=panel&tab=…`.
@@ -229,7 +245,9 @@ function start(): void {
         }
         return BrowserWindow.getAllWindows().every((w) => w.isDestroyed())
       },
-      stopEngine: (reason) => engine.stop(reason),
+      stopEngine: async (reason) => {
+        await Promise.all([engine.stop(reason), documents.stop()])
+      },
       showWindow,
       closedNotice: () => notifier.closedToTray(),
       memory: {

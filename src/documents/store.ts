@@ -430,6 +430,27 @@ export class DocumentStore {
     return out
   }
 
+  /**
+   * I genitori dei documenti pronti, documento per documento (in ordine di nome), finché il testo letto non supera
+   * `maxChars`: per passare i documenti interi (Conoscenza in modo 'all') senza caricare tutto l'archivio.
+   * `more` dice che ne restavano altri.
+   */
+  readyParents(maxChars: number): { parents: { document: string; page: number | null; text: string }[]; more: boolean } {
+    const parents: { document: string; page: number | null; text: string }[] = []
+    let total = 0
+    const rows = this.db
+      .prepare(
+        "SELECT d.rel AS document, p.page AS page, p.text AS text FROM parents p JOIN documents d ON d.id = p.document WHERE d.state = 'ready' ORDER BY d.rel, p.id",
+      )
+      .iterate() as Iterable<{ document: string; page: number | null; text: string }>
+    for (const row of rows) {
+      if (total >= maxChars) return { parents, more: true }
+      parents.push({ document: row.document, page: row.page, text: row.text })
+      total += row.text.length
+    }
+    return { parents, more: false }
+  }
+
   close(): void {
     if (this.db.isOpen) this.db.close()
   }

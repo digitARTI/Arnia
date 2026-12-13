@@ -16,6 +16,10 @@ export const DIMS = 384
 const BATCH = 16
 const MODEL_NAME = 'multilingual-e5-small'
 
+/** Il modello incluso nel pacchetto: l'archivio si apre con questo anche quando il modello non si carica, così i
+ *  vettori già salvati non si buttano. */
+export const EMBEDDER_MODEL = { id: `${MODEL_NAME}@${modelInfo.revision}-q8`, dims: DIMS }
+
 export type Backend = 'node' | 'wasm'
 
 /** Il motore da usare: WebAssembly solo sul Mac Intel, dove onnxruntime-node non ha la libreria. */
@@ -149,7 +153,7 @@ export async function createEmbedder(opts: EmbedderOptions): Promise<Embedder> {
   }
 
   return {
-    model: { id: `${MODEL_NAME}@${modelInfo.revision}-q8`, dims: DIMS },
+    model: EMBEDDER_MODEL,
     async passages(texts, signal) {
       const out: Float32Array[] = []
       for (let i = 0; i < texts.length; i += BATCH) {
