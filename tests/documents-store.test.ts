@@ -142,8 +142,42 @@ for (const [name, loadVec, expectVec] of modes) {
       const store = open()
       store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
       const id = store.markPending(store.sources()[0].id, 'a.txt', sig)
-      expect(() => store.saveDocument(id, [parent(0, 'x')], [child(0, 'x')], [], [])).toThrow()
+      expect(() => store.saveDocument(id, [parent(0, 'x')], [child(0, 'x')], [unit(4, 0), unit(4, 1)], [])).toThrow()
       expect(store.documents()[0].state).toBe('pending')
+    })
+
+    it('senza embedder i brani si salvano senza vettori e restano da fare', () => {
+      const store = open()
+      store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+      const id = store.markPending(store.sources()[0].id, 'a.txt', sig)
+      store.saveDocument(id, [parent(0, 'delta epsilon')], [child(0, 'delta'), child(0, 'epsilon')], [], [])
+      expect(store.documents()[0].state).toBe('ready')
+      expect(store.keyword('delta', 5)).toHaveLength(1)
+      expect(store.needsVectors).toBe(true)
+      expect(store.nearest(unit(4, 0), 5)).toEqual([])
+      const todo = store.chunksForRevectoring(10)
+      expect(todo.map((t) => t.text)).toEqual(['delta', 'epsilon'])
+      store.saveVectors(todo.map((t, i) => ({ id: t.id, vector: unit(4, i) })))
+      expect(store.needsVectors).toBe(false)
+      expect(store.nearest(unit(4, 1), 1)[0].chunk).toBe(todo[1].id)
+    })
+
+    it('un documento letto in parte resta pronto con il suo motivo', () => {
+      const store = open()
+      store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+      const id = store.markPending(store.sources()[0].id, 'a.pdf', sig)
+      store.saveDocument(id, [parent(0, 'zeta')], [child(0, 'zeta')], [unit(4, 0)], [1, 2], 'ocr-limit')
+      expect(store.documents()[0]).toMatchObject({ state: 'ready', reason: 'ocr-limit', ocrPages: [1, 2] })
+    })
+
+    it('aggiornare la firma non tocca brani né stato', () => {
+      const store = open()
+      store.setSources([{ kind: 'folder', path: '/c', recursive: false }])
+      const id = store.markPending(store.sources()[0].id, 'a.txt', sig)
+      store.saveDocument(id, [parent(0, 'eta')], [child(0, 'eta')], [unit(4, 0)], [])
+      store.setSignature(id, { size: 99, mtime: 7, sha256: 'def' })
+      expect(store.documents()[0]).toMatchObject({ state: 'ready', size: 99, mtime: 7, sha256: 'def' })
+      expect(store.keyword('eta', 5)).toHaveLength(1)
     })
 
     it('cambiare modello chiede di rifare i vettori e non mescola', () => {

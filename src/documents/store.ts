@@ -275,9 +275,22 @@ export class DocumentStore {
     })
   }
 
-  /** Una sola transazione: toglie i brani di prima, mette i nuovi e solo qui il documento diventa pronto. */
-  saveDocument(id: number, parents: ParentChunk[], children: ChildChunk[], vectors: Float32Array[], ocrPages: number[]): void {
-    if (vectors.length !== children.length) throw new Error(`Servono ${children.length} vettori, ce ne sono ${vectors.length}`)
+  /**
+   * Una sola transazione: toglie i brani di prima, mette i nuovi e solo qui il documento diventa pronto.
+   * Senza embedder `vectors` è vuoto: i brani si salvano senza vettori (si trovano per parole) e `needsVectors`
+   * resta vero finché qualcuno non li rifà. `reason` dice perché un documento pronto è letto solo in parte.
+   */
+  saveDocument(
+    id: number,
+    parents: ParentChunk[],
+    children: ChildChunk[],
+    vectors: Float32Array[],
+    ocrPages: number[],
+    reason: 'ocr-language' | 'ocr-limit' | null = null,
+  ): void {
+    if (vectors.length !== 0 && vectors.length !== children.length) {
+      throw new Error(`Servono ${children.length} vettori, ce ne sono ${vectors.length}`)
+    }
     for (const v of vectors) if (v.length !== this.dims) throw new Error(`Un vettore ha ${v.length} dimensioni, ne servono ${this.dims}`)
     this.transaction(() => {
       this.dropContent(id)
@@ -293,12 +306,17 @@ export class DocumentStore {
         if (parent === undefined) throw new Error(`Il brano punta a un genitore che non c'è: ${c.parent}`)
         const chunk = Number(addChunk.run(parent, c.text).lastInsertRowid)
         addFts.run(chunk, c.text)
-        this.putVector(chunk, vectors[i])
+        if (vectors.length) this.putVector(chunk, vectors[i])
       })
       this.db
-        .prepare("UPDATE documents SET state = 'ready', reason = NULL, ocr_pages = ?, read_at = ? WHERE id = ?")
-        .run(JSON.stringify(ocrPages), Date.now(), id)
+        .prepare("UPDATE documents SET state = 'ready', reason = ?, ocr_pages = ?, read_at = ? WHERE id = ?")
+        .run(reason, JSON.stringify(ocrPages), Date.now(), id)
     })
+  }
+
+  /** Aggiorna dimensione, data e impronta senza toccare brani e stato (il contenuto non è cambiato, o sta per essere salvato). */
+  setSignature(id: number, sig: { size: number; mtime: number; sha256: string }): void {
+    this.db.prepare('UPDATE documents SET size = ?, mtime = ?, sha256 = ? WHERE id = ?').run(sig.size, sig.mtime, sig.sha256, id)
   }
 
   skip(id: number, reason: DocRow['reason']): void {
