@@ -233,6 +233,38 @@ describe('OCR del sistema: il cliente', () => {
     await expect(ocr.read('/b.png', null)).rejects.toMatchObject({ code: 'unavailable' })
   })
 
+  it('una richiesta senza risposta scade, e la seguente parte su un aiutante nuovo', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn, timeoutPerPageMs: 30 })
+    const stuck = ocr.read('/a.pdf', [1, 2])
+    const next = ocr.read('/b.png', null)
+    await nextRequest(children[0])
+    const started = Date.now()
+    const error = await stuck.catch((e: unknown) => e)
+    // 30 ms per pagina, due pagine.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(50)
+    expect(error).toBeInstanceOf(OcrError)
+    expect((error as OcrError).code).toBe('failed')
+    expect((error as OcrError).message).toMatch(/tempo/i)
+    expect(children[0].killed).toBe(true)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(children).toHaveLength(2)
+    await nextRequest(children[1])
+    expect(children[1].requests[0].file).toBe('/b.png')
+    children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'B' }] })
+    await expect(next).resolves.toEqual([{ page: null, text: 'B' }])
+    // Lo scadere non conta come caduta: un crollo vero si riavvia ancora una volta.
+    const third = ocr.read('/c.png', null)
+    await nextRequest(children[1], 2)
+    children[1].die(1)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(children).toHaveLength(3)
+    await nextRequest(children[2])
+    children[2].reply({ id: children[2].requests[0].id, pages: [{ page: null, text: 'C' }] })
+    await expect(third).resolves.toEqual([{ page: null, text: 'C' }])
+    ocr.close()
+  })
+
   it('una riga che non è JSON si ignora', async () => {
     const { spawn, children } = fakeSpawn()
     const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })

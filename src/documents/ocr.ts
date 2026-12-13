@@ -11,7 +11,9 @@
 // modelli in src/documents/index.ts.
 //
 // Una richiesta alla volta per aiutante: le altre aspettano in fila. Se l'aiutante muore si riavvia una volta e la
-// richiesta in corso si riprova; se muore di nuovo l'OCR resta `unavailable`.
+// richiesta in corso si riprova; se muore di nuovo l'OCR resta `unavailable`. Ogni richiesta ha un tempo massimo,
+// 60 s per pagina (o per l'immagine) da quando parte: se scade l'aiutante si ferma, la richiesta è `failed` e la
+// seguente avvia un aiutante nuovo (questo non conta come caduta).
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
 import { join, win32 } from 'node:path'
 
@@ -37,6 +39,7 @@ export interface Ocr {
 }
 
 export const OCR_LANGS = ['it-IT', 'en-US']
+export const OCR_TIMEOUT_PER_PAGE_MS = 60_000
 
 interface Job {
   file: string
@@ -69,8 +72,11 @@ export function createOcr(opts: {
   platform: NodeJS.Platform
   resources: string
   spawn?: typeof import('node:child_process').spawn
+  /** Tempo massimo per pagina richiesta (o per un'immagine); per le prove. */
+  timeoutPerPageMs?: number
 }): Ocr {
   const spawn = opts.spawn ?? nodeSpawn
+  const perPage = opts.timeoutPerPageMs ?? OCR_TIMEOUT_PER_PAGE_MS
   const cmd = command(opts.platform, opts.resources)
   const queue: Job[] = []
   let current: Job | null = null
@@ -79,6 +85,28 @@ export function createOcr(opts: {
   let unavailable = cmd === null
   let closed = false
   let nextId = 1
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  function stopTimer(): void {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+
+  /** La richiesta in corso non ha risposto in tempo: si ferma l'aiutante, la prossima ne avvia uno nuovo. */
+  function timedOut(): void {
+    timer = null
+    const job = current
+    const proc = child
+    current = null
+    child = null
+    proc?.kill()
+    if (job) fail(job, new OcrError('failed', `tempo scaduto dopo ${Math.round(timeoutFor(job) / 1000)} s`))
+    pump()
+  }
+
+  function timeoutFor(job: Job): number {
+    return perPage * Math.max(1, job.pages?.length ?? 1)
+  }
 
   function settle(job: Job): void {
     if (job.signal && job.onAbort) job.signal.removeEventListener('abort', job.onAbort)
@@ -92,6 +120,7 @@ export function createOcr(opts: {
   /** L'OCR non c'è più: rifiuta la richiesta in corso e quelle in fila. */
   function giveUp(): void {
     unavailable = true
+    stopTimer()
     const jobs = [...(current ? [current] : []), ...queue.splice(0)]
     current = null
     for (const job of jobs) fail(job, new OcrError('unavailable'))
@@ -108,6 +137,7 @@ export function createOcr(opts: {
     }
     const job = current
     if (!job || message.id !== job.id) return
+    stopTimer()
     current = null
     settle(job)
     if (!job.aborted) {
@@ -148,6 +178,7 @@ export function createOcr(opts: {
       gone = true
       if (child !== proc) return
       child = null
+      stopTimer()
       if (closed) return
       console.error(`[arnia] ocr: l'aiutante si è fermato (${reason})`)
       if (restarts >= 1) return giveUp()
@@ -174,6 +205,7 @@ export function createOcr(opts: {
     if (job.pages) request.pages = job.pages
     request.langs = OCR_LANGS
     child.stdin!.write(JSON.stringify(request) + '\n')
+    timer = setTimeout(timedOut, timeoutFor(job))
   }
 
   return {
