@@ -374,9 +374,12 @@ export class DocumentStore {
     return rows.map((r) => ({ chunk: Number(r.chunk), rank: r.rank }))
   }
 
-  /** I brani più vicini per distanza coseno, dal più vicino. Vuoto finché i vettori non sono rifatti dopo un cambio di modello. */
-  nearest(vector: Float32Array, limit: number): { chunk: number; distance: number }[] {
-    if (vector.length !== this.dims || limit <= 0 || this.needsVectors) return []
+  /**
+   * I brani più vicini per distanza coseno, dal più vicino. Vuoto finché i vettori non sono rifatti dopo un cambio di
+   * modello. `known.needsVectors`: chi ha già controllato (una scansione di tutti i brani) lo passa, e non si rifà.
+   */
+  nearest(vector: Float32Array, limit: number, known?: { needsVectors: boolean }): { chunk: number; distance: number }[] {
+    if (vector.length !== this.dims || limit <= 0 || (known ? known.needsVectors : this.needsVectors)) return []
     if (this.vec) {
       const rows = this.db
         .prepare('SELECT rowid AS chunk, distance FROM chunks_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance')

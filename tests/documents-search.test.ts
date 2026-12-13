@@ -191,10 +191,22 @@ describe('la ricerca nei documenti di un progetto', () => {
   it("senza vettori nell'archivio cerca solo per parole, anche con l'embedder", async () => {
     const store = archive([ricetta, contratto], loadSqliteVec, false)
     const embedder = fakeEmbedder({})
-    const result = await searchProject({ store, embedder, status: () => idle }, ask('locazione'))
+    // Lo stato della lettura (indexer.status) lo dice: needsVectors.
+    const result = await searchProject({ store, embedder, status: () => ({ ...idle, needsVectors: store.needsVectors }) }, ask('locazione'))
     expect(result.used).toEqual(['contratto.txt'])
     expect(result.vectors).toBe('assenti')
     expect(embedder.asked).toEqual([])
+  })
+
+  it("il controllo dei vettori mancanti (una scansione dell'archivio) non si rifà: lo dà lo stato", async () => {
+    for (const loadVec of [loadSqliteVec, () => false]) {
+      const store = archive([ricetta, contratto], loadVec)
+      const check = vi.spyOn(store, 'needsVectors', 'get')
+      const embedder = fakeEmbedder({ "quando finisce l'affitto?": unit(0, 0.2) })
+      const result = await searchProject({ store, embedder, status: () => idle }, ask("quando finisce l'affitto?"))
+      expect(result.used[0]).toBe('contratto.txt')
+      expect(check).not.toHaveBeenCalled()
+    }
   })
 
   it('con il ripiego in memoria trova lo stesso e lo dice', async () => {

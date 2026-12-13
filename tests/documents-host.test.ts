@@ -2,7 +2,8 @@
 // Il processo dei documenti visto dal principale, con un figlio finto (come engine-host.test.ts): avvio pigro,
 // richieste e risposte, riavvio con attesa crescente che riapre i progetti, messaggi non validi, chiusura.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DocumentsHost } from '../src/main/documents-host'
+import { DocumentsHost, extractTimeout } from '../src/main/documents-host'
+import { parseToDocuments } from '../src/shared/documents-protocol'
 import type { EngineChild } from '../src/main/engine-host'
 import type { IndexStatus } from '../src/documents/indexer'
 import type { KnowledgeResult } from '../src/shared/knowledge'
@@ -96,6 +97,9 @@ function setup(make: () => FakeChild = () => new FakeChild()) {
   return { host, children, statuses, logs }
 }
 
+/** L'errore di una richiesta, preso subito: così un rifiuto durante l'avanzare del tempo non resta senza gestore. */
+const caught = (p: Promise<unknown>) => p.then(() => null, (error: unknown) => error)
+
 const ask = { query: 'quando scade?', mode: 'search' as const, maxChars: 4000 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -185,7 +189,7 @@ describe('il processo dei documenti visto dal principale', () => {
     await expect(host.search('p1', ask)).rejects.toMatchObject({ code: 'documents-stopped' })
   })
 
-  it('oltre 5 arresti in 10 minuti smette', async () => {
+  it('oltre 5 arresti in 10 minuti smette; dopo 10 minuti una nuova richiesta riprova', async () => {
     const { host, children } = setup()
     await host.open('p1', [{ kind: 'uploads' }])
     for (let i = 0; i < 6; i++) {
@@ -193,24 +197,105 @@ describe('il processo dei documenti visto dal principale', () => {
       await vi.advanceTimersByTimeAsync(60_000)
     }
     const count = children.length
+    await expect(host.search('p1', ask)).rejects.toMatchObject({ code: 'documents-unavailable' })
+    // Da solo non riparte mai.
     await vi.advanceTimersByTimeAsync(600_000)
     expect(children).toHaveLength(count)
-    await expect(host.search('p1', ask)).rejects.toMatchObject({ code: 'documents-unavailable' })
+    // Passati i 10 minuti, la prossima richiesta lo riavvia e riapre i progetti.
+    expect(await host.search('p1', ask)).toEqual(found)
+    expect(children).toHaveLength(count + 1)
+    expect(children.at(-1)!.types()).toEqual(['hello', 'project.open', 'search'])
+  })
+
+  it('un figlio bloccato: dopo 3 richieste scadute di fila si termina e riparte', async () => {
+    const { host, children, logs } = setup()
+    await host.open('p1', [{ kind: 'uploads' }])
+    children[0].answers.status = undefined
+    const first = caught(host.status('p1'))
+    const second = caught(host.status('p1'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await first).toMatchObject({ code: 'timeout' })
+    expect(await second).toMatchObject({ code: 'timeout' })
+    expect(children[0].killed).toBe(false)
+    // Una risposta in mezzo azzera il conto.
+    expect(await host.search('p1', ask)).toEqual(found)
+    const third = caught(host.status('p1'))
+    const fourth = caught(host.status('p1'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await third).toMatchObject({ code: 'timeout' })
+    expect(await fourth).toMatchObject({ code: 'timeout' })
+    expect(children[0].killed).toBe(false)
+    const fifth = caught(host.status('p1'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await fifth).toMatchObject({ code: 'timeout' })
+    expect(children[0].killed).toBe(true)
+    expect(logs.some((l) => l.text.includes('non risponde'))).toBe(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(children).toHaveLength(2)
+    expect(children[1].types()).toEqual(['hello', 'project.open'])
+  })
+
+  it('extract ha un limite di tempo anche senza segnale: 60 s più 60 s per pagina, al massimo 30 minuti', async () => {
+    expect(extractTimeout(0)).toBe(60_000)
+    expect(extractTimeout(4)).toBe(300_000)
+    expect(extractTimeout(1000)).toBe(30 * 60_000)
+    const { host, children } = setup()
+    await host.open('p1', [{ kind: 'uploads' }])
+    children[0].answers.extract = undefined
+    const pending = host.extract('/cartella/a.pdf', 2)
+    let settled = false
+    pending.catch(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(179_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(pending).rejects.toMatchObject({ code: 'timeout' })
   })
 
   it('un messaggio non valido del figlio si ignora e si annota', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { host, children, statuses } = setup()
+    const { host, children, statuses, logs } = setup()
     await host.open('p1', [{ kind: 'uploads' }])
-    children[0].emit({ type: 'status.changed', projectId: 'p1', status: { ready: 'tanti' } })
-    children[0].emit({ type: 'boh' })
-    children[0].emit('testo')
+    children[0].emit({ type: 'status.changed', projectId: 'p1', status: { ...status, current: 7, segreto: 'SEGRETO' } })
+    children[0].emit({ type: 'boh', testo: 'SEGRETO' })
+    children[0].emit('SEGRETO')
+    children[0].emit({ type: 'log', level: 'forte', text: 'SEGRETO' })
     expect(statuses).toEqual([])
-    expect(error).toHaveBeenCalledTimes(3)
-    expect(String(error.mock.calls[0][0])).toContain('messaggio non valido dal processo dei documenti')
+    const invalid = logs.filter((l) => l.text.includes('messaggio non valido dal processo dei documenti'))
+    expect(invalid).toHaveLength(4)
+    expect(invalid.every((l) => l.level === 'error')).toBe(true)
+    // Si dice dove e perché, mai i valori.
+    expect(logs.some((l) => l.text.includes('SEGRETO'))).toBe(false)
     // Una risposta di forma sbagliata fa fallire la richiesta, non passa.
-    children[0].answers.status = { ready: 'tanti' }
+    children[0].answers.status = { ready: 'SEGRETO' }
     await expect(host.status('p1')).rejects.toMatchObject({ code: 'bad-message' })
+    expect(logs.some((l) => l.text.includes('SEGRETO'))).toBe(false)
+  })
+
+  it('senza onLog i messaggi non validi vanno sulla console', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const children: FakeChild[] = []
+    const host = new DocumentsHost({
+      spawn: () => {
+        const child = new FakeChild()
+        children.push(child)
+        return child
+      },
+      hello: () => ({ userData: '/dati', resources: '/risorse', lang: 'it' }),
+      onStatus: () => undefined,
+    })
+    await host.open('p1', [{ kind: 'uploads' }])
+    children[0].emit({ type: 'boh' })
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(String(error.mock.calls[0][0])).toContain('messaggio non valido dal processo dei documenti')
+  })
+
+  it('una fonte con un percorso relativo non passa il protocollo', () => {
+    const open = (path: string) => parseToDocuments({ type: 'project.open', id: 1, projectId: 'p1', sources: [{ kind: 'folder', path, recursive: true }] })
+    expect(open('/Users/io/Documenti').ok).toBe(true)
+    expect(open('C:\\Users\\io\\Documenti').ok).toBe(true)
+    expect(open('\\\\server\\condivisa').ok).toBe(true)
+    expect(open('Documenti').ok).toBe(false)
+    expect(open('../fuori').ok).toBe(false)
+    expect(open('C:relativo').ok).toBe(false)
   })
 
   it('una ricerca annullata non aspetta la risposta', async () => {

@@ -14,8 +14,16 @@ const projectId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
 const path = z.string().min(1).max(4000)
 const count = z.number().int().nonnegative()
 
+/**
+ * Un percorso assoluto, su Mac o su Windows: `/…`, `C:\…` o `C:/…`, `\\server\…`. Scritto a mano invece di
+ * path.isAbsolute perché questo file non importa Node, e perché deve valere per entrambi i sistemi.
+ */
+export function isAbsolutePath(value: string): boolean {
+  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || /^[\\/]{2}[^\\/]/.test(value)
+}
+
 export const documentSource = z.union([
-  z.strictObject({ kind: z.literal('folder'), path, recursive: z.boolean() }),
+  z.strictObject({ kind: z.literal('folder'), path: path.refine(isAbsolutePath, 'Il percorso deve essere assoluto'), recursive: z.boolean() }),
   z.strictObject({ kind: z.literal('uploads') }),
 ])
 export type DocumentSource = z.infer<typeof documentSource>

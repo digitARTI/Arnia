@@ -9,6 +9,8 @@
 //  3. `fuse` con `keywordWeight`; poi al posto di ogni brano il suo genitore (il testo intero della sezione), senza
 //     doppioni, finché il testo sta in `maxChars`. Ogni genitore comincia con `[<documento>, pagina <n>]`.
 // Senza embedder, o con un archivio a cui mancano vettori (`needsVectors`), solo parole: `vectors: 'assenti'`.
+// `needsVectors` si legge dallo stato della lettura (indexer.status lo calcola già): è una scansione di tutti i
+// brani, e non si rifà né qui né in `nearest`.
 import { ftsQueries, fuse, keywordWeight } from '../shared/documents'
 import { select, wrapDocument, type Doc, type KnowledgeResult } from '../shared/knowledge'
 import type { Embedder } from './embedder'
@@ -24,6 +26,7 @@ export interface SearchDeps {
   store: DocumentStore
   /** null se il modello non si carica: si cerca solo per parole. */
   embedder: Embedder | null
+  /** Lo stato della lettura, calcolato adesso (indexer.status): ne servono `reading`, `ready` e `needsVectors`. */
   status(): IndexStatus
 }
 
@@ -82,7 +85,7 @@ function everything(store: DocumentStore, maxChars: number): Pick<KnowledgeResul
 export async function searchProject(deps: SearchDeps, req: SearchRequest): Promise<KnowledgeResult> {
   const { store, embedder } = deps
   const status = deps.status()
-  const semantic = embedder !== null && !store.needsVectors
+  const semantic = embedder !== null && !status.needsVectors
   const vectors: KnowledgeResult['vectors'] = semantic ? (store.vec ? 'sqlite-vec' : 'memoria') : 'assenti'
   if (req.mode === 'all') return { ...everything(store, req.maxChars), ...about(store, status, vectors) }
 
@@ -106,7 +109,7 @@ export async function searchProject(deps: SearchDeps, req: SearchRequest): Promi
   let byMeaning: number[] = []
   if (semantic && embedder) {
     const vector = await embedder.query(req.query)
-    const near = store.nearest(vector, CANDIDATES)
+    const near = store.nearest(vector, CANDIDATES, { needsVectors: false })
     const seen = new Set(near.map((n) => n.chunk))
     const onlyWords = byWords.filter((id) => !seen.has(id))
     const extra = [...store.vectorsOf(onlyWords)].map(([chunk, v]) => ({ chunk, distance: cosineDistance(vector, v) }))

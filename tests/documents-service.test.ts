@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Embedder } from '../src/documents/embedder'
+import { extract as realExtract } from '../src/documents/extract'
 import type { Ocr } from '../src/documents/ocr'
 import { createDocumentsService, type DocumentsService } from '../src/documents/service'
 import type { FromDocuments } from '../src/shared/documents-protocol'
@@ -37,7 +38,9 @@ afterEach(async () => {
   for (const service of services.splice(0)) await service.close()
 })
 
-function setup(opts: { embedder?: () => Promise<Embedder>; idleMs?: number; loadVec?: () => { ok: boolean; error?: string } } = {}) {
+function setup(
+  opts: { embedder?: () => Promise<Embedder>; idleMs?: number; loadVec?: () => { ok: boolean; error?: string }; extract?: typeof realExtract } = {},
+) {
   const userData = cartellaTemporanea('arnia-processo-documenti-')
   const sent: FromDocuments[] = []
   let t = 0
@@ -46,6 +49,7 @@ function setup(opts: { embedder?: () => Promise<Embedder>; idleMs?: number; load
     send: (m) => void sent.push(m),
     createEmbedder: opts.embedder ?? (async () => fakeEmbedder()),
     createOcr: fakeOcr,
+    extract: opts.extract,
     model: { id: 'finto', dims: DIMS },
     loadVec: opts.loadVec,
     // Il tempo corre di un secondo a ogni lettura; i timer partono subito.
@@ -136,6 +140,33 @@ describe('il processo dei documenti', () => {
     await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
     expect(service.openProjects()).toEqual(['p1'])
     await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(service.openProjects()).toEqual([])
+  })
+
+  it('un archivio aperto su richiesta non si chiude mentre sta leggendo: aspetta la fine', async () => {
+    let gate: (() => void) | null = null
+    let held = false
+    const extract: typeof realExtract = async (path, opts) => {
+      // Al secondo giro (Rileggi tutto) la lettura resta ferma finché la prova non la lascia andare.
+      if (held) await new Promise<void>((resolve) => (gate = resolve))
+      return realExtract(path, opts)
+    }
+    const { request, hello, uploads, settled, service } = setup({ idleMs: 30, extract })
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    await settled('p1', 1)
+    await request('project.close', { projectId: 'p1' })
+    held = true
+    // Su richiesta, solo per cercare; poi «Rileggi tutto» lo rimette in lettura.
+    expect(await request('rebuild', { projectId: 'p1' })).toMatchObject({ ok: true })
+    for (let i = 0; i < 100 && !gate; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(gate).not.toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(service.openProjects()).toEqual(['p1'])
+    gate!()
+    for (let i = 0; i < 100 && service.openProjects().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 10))
     expect(service.openProjects()).toEqual([])
   })
 

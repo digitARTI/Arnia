@@ -14,8 +14,8 @@
 //  - Una richiesta (search, status, skipped, rebuild) per un progetto non aperto apre il suo archivio, se c'è, solo
 //    per cercare: con le fonti salvate dall'ultimo project.open, senza sorveglianza né confronto con le cartelle. Se
 //    l'archivio non c'è risponde `not-available` (il principale dirà «documenti non disponibili»). Questi archivi si
-//    chiudono dopo 10 minuti senza uso. `status` non conta come uso: un'interfaccia che chiede lo stato ogni tanto
-//    non deve tenere aperto un archivio per sempre.
+//    chiudono dopo 10 minuti senza uso, ma non mentre leggono (allora si rimanda di altri 10 minuti). `status`
+//    non conta come uso: un'interfaccia che chiede lo stato ogni tanto non deve tenere aperto un archivio per sempre.
 //  - Una ricerca passa da `indexer.yieldTo`: va davanti alla lettura, che si ferma al prossimo punto di sosta.
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -148,6 +148,9 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     if (project.idle) clearTimeout(project.idle)
     project.idle = setTimeout(() => {
       project.idle = null
+      // Mentre legge (anche dopo «Rileggi tutto») non si chiude: si riprova più tardi. In pausa non legge, e si chiude.
+      const s = project.indexer.status()
+      if (s.current !== null || (s.reading > 0 && !s.paused)) return scheduleIdle(projectId, project)
       void closeProject(projectId)
     }, idleMs)
     ;(project.idle as unknown as { unref?: () => void })?.unref?.()
