@@ -99,6 +99,46 @@ Cose che renderebbero il lavoro un fallimento anche se funzionasse:
   comunque qualcosa che disegni le pagine dei PDF. Scartato.
 - **Un modello che vede le immagini.** I documenti uscirebbero dal computer, salvo modelli locali pesanti. Scartato.
 
+## Cosa fanno gli altri (analisi del 2026-12-13)
+
+Sono stati guardati il codice e la documentazione di tredici programmi. Per ognuno: cosa fa, che parte prendiamo, che
+cosa evitiamo.
+
+| Programma | Embedder | Indice | Parole + significato | OCR |
+|---|---|---|---|---|
+| AnythingLLM (desktop) | incluso, transformers.js; predefinito inglese, e5 multilingue a scelta | LanceDB per spazio di lavoro | no, solo significato; riordino inglese facoltativo | tesseract.js |
+| GPT4All LocalDocs | incluso, nomic-embed (inglese) | un SQLite unico + usearch | **sì: FTS5 + vettori, RRF k=60** | no |
+| Msty | locale (inglese) o OpenAI | non detto | sì, secondo il piano; riordino solo in rete | non detto |
+| Jan | llama.cpp (inglese) | **sqlite-vec, un file per raccolta**, con ripiego senza | no | no |
+| LM Studio | incluso, nomic-embed | per chat, non un archivio | no | no |
+| Open WebUI | SentenceTransformers (inglese) o servizio | Chroma e altri | sì, ma rifà l'indice per parole a ogni domanda: lento | facoltativo, con aggiunte |
+| Dify | da un servizio | scelto da chi lo installa | sì, pesato o con riordino in rete | solo con aggiunte |
+| Flowise / n8n | da un servizio | a scelta | solo dove il database lo offre | no |
+| Langflow | da un elenco fisso | **SQLite + sqlite-vec** | no | con Docling, facoltativo |
+| Khoj | incluso, gte-small (inglese) | pgvector | no, solo filtri | no |
+| Smart Connections | incluso, transformers.js (inglese) | file JSON | separate | no |
+| Reor (archiviato) | incluso, transformers.js | LanceDB | no; riordino locale | no |
+
+Che cosa ne viene fuori:
+
+- **Nessuno mette insieme le tre cose** che questo progetto prevede: ricerca per parole e per significato, un
+  embedder multilingue incluso, e OCR sul computer. Quasi tutti quelli con un modello incluso usano un modello inglese.
+- **Le lamentele più frequenti** sono: «non trova la parola esatta» (chi cerca solo per significato), l'interfaccia che
+  si blocca durante la lettura (Smart Connections), la lentezza su archivi grandi (Open WebUI), le scansioni lette
+  vuote (Dify, GPT4All, Jan). Il progetto le evita tutte e quattro: ricerca ibrida, processo a parte, indice per parole
+  salvato, OCR.
+- **Dagli altri prendiamo**: la fusione di GPT4All, adattata all'italiano; il ripiego di Jan quando `sqlite-vec` non si
+  carica; i brani su due livelli di Dify; il controllo della lettura di Msty (pausa, ripresa, errori per fonte); il
+  modello registrato nell'archivio (GPT4All, Langflow, Khoj).
+- **Riordino dei risultati con un modello** (come Reor, AnythingLLM, Dify). Aiuterebbe con le domande vaghe, ma quelli
+  inclusi negli altri programmi sono inglesi, e uno multilingue (classe bge-reranker-v2-m3) pesa centinaia di MB. Per
+  ora non si fa; si potrà aggiungere dopo, solo multilingue.
+
+Fonti principali: il codice di GPT4All (`gpt4all-chat/src/database.cpp`), di AnythingLLM
+(`server/utils/EmbeddingEngines/native`, `collector/utils/OCRLoader`), di Jan (`tauri-plugin-vector-db/src/db.rs`),
+di Open WebUI (`backend/open_webui/retrieval/utils.py`), e la documentazione di Langflow (docs.langflow.org/knowledge),
+Dify (docs.dify.ai, metodi di indicizzazione e divisione in brani) e Msty (docs.msty.ai, Knowledge Stacks).
+
 ## Le parti già decise
 
 ### La sezione Documenti
@@ -113,6 +153,8 @@ Cose che renderebbero il lavoro un fallimento anche se funzionasse:
 - Durante la lettura, lo screen reader sente **un annuncio all'inizio e uno alla fine**, più uno ogni tanto se la
   lettura dura molto; non uno per file. Il riepilogo resta consultabile in qualsiasi momento.
 - Un pulsante **Rileggi tutto** ricostruisce l'archivio da zero.
+- La lettura si può **mettere in pausa e riprendere** (come in Msty). Gli errori restano per fonte e per documento,
+  finché il documento non si legge bene.
 
 ### I file caricati (deciso dalla persona: restano su questo computer)
 
@@ -152,7 +194,13 @@ Cose che renderebbero il lavoro un fallimento anche se funzionasse:
 - Un indice FTS5 sul testo dei brani, per la ricerca per parole.
 - Una tabella `vec0` di `sqlite-vec` con un vettore per brano, per la ricerca per significato. La dimensione dei
   vettori dipende dal modello: se il modello cambia, la tabella si ricrea.
-- Un documento si rilegge solo se cambia l'impronta. Se cambia il modello di embedding, si rifanno solo i vettori.
+- Un documento si rilegge solo se cambia: prima si guardano dimensione e data, che costano poco, e se sono cambiate
+  si confronta l'impronta. Solo la data non basta: molti programmi la cambiano senza cambiare il contenuto.
+- L'archivio registra il **modello di embedding e la dimensione dei vettori** con cui è stato fatto. Se non coincidono
+  con quelli di Arnia (per esempio dopo un aggiornamento che cambia modello), lo stato dice «da rifare» e si rifanno
+  solo i vettori. Vettori di modelli diversi non si mescolano mai.
+- Se `sqlite-vec` non si carica, la ricerca per significato confronta i vettori uno per uno, in memoria (come fa Jan).
+  È più lenta ma funziona, e il Registro lo dice.
 
 ### La lettura
 
@@ -160,16 +208,32 @@ Cose che renderebbero il lavoro un fallimento anche se funzionasse:
 - Word `.docx`: si estrae il testo.
 - Immagini caricate come documenti: OCR.
 - Formati di testo: come oggi (`decodeText`, e il testo delle pagine HTML).
-- I brani si fanno come oggi (`passagesOf`, circa 800 caratteri, senza spezzare i paragrafi), tenendo la pagina.
+- **Brani su due livelli** (come il «parent-child» di Dify). Si cerca su brani piccoli, di circa 1000–1500
+  caratteri, con una piccola sovrapposizione, divisi su paragrafi e pagine, così da stare nei 512 token di e5. Ogni
+  brano piccolo comincia con il nome del documento e, se c'è, il titolo della sezione. Al modello però si passa il
+  brano **genitore**, cioè la sezione o la pagina intera, finché ci sta nel limite di caratteri. Con domande vaghe
+  su archivi grandi il contesto attorno conta più della precisione del brano.
+- Ogni brano tiene la pagina e il titolo della sezione, per dire da dove viene.
+- Il testo che arriva dall'OCR è segnato come tale, nel brano e nello stato del documento.
 - Il limite di 1 MB vale ancora per i file di testo; per PDF e Word il limite è più alto (vedi «lasciato a chi costruisce»).
 - Il testo estratto resta un **dato non fidato**: dove arriva a un modello passa per `wrapUntrusted`, come oggi.
 
 ### La ricerca
 
 - Ogni domanda cerca per parole (BM25 su FTS5) e per significato (i vicini più prossimi nella tabella `vec0`,
-  distanza del coseno). I due elenchi
-  si fondono per posizione (Reciprocal Rank Fusion), poi si scelgono i brani finché ci stanno nel limite di caratteri,
-  come fa oggi `select`.
+  distanza del coseno). I due elenchi si fondono per posizione (Reciprocal Rank Fusion, k = 60), poi si scelgono i
+  brani genitore finché ci stanno nel limite di caratteri, come fa oggi `select`. Il modello è quello di GPT4All, il
+  più vicino a questo progetto tra quelli analizzati.
+- **Parole in italiano.** FTS5 usa il tokenizzatore `unicode61` con `remove_diacritics 2` (così «perché» e «perche»
+  coincidono), non `porter`, che è fatto per l'inglese. Dalla domanda si tolgono le parole vuote italiane (il, di,
+  che, per…). Si prova prima la frase esatta e, se non trova nulla, le parole in OR. Il peso delle parole nella
+  fusione cresce quando la frase esatta trova qualcosa (nomi, codici, numeri di pratica).
+- I brani trovati solo per parole ricevono anche il punteggio per significato prima della fusione, così non entrano
+  solo perché contengono una parola.
+- **Prefissi di e5**: i brani si trasformano in vettori con `passage: ` davanti, le domande con `query: `. Senza, e5
+  rende molto peggio.
+- Conoscenza mantiene la modalità «Tutti i documenti, finché ci stanno»: con pochi documenti è ancora la scelta
+  migliore, come fanno LM Studio e Jan.
 - Il Registro racconta, come oggi, quanti documenti, quanti brani, quali documenti sono stati usati e quanti non letti.
 
 ### Chi usa l'archivio
@@ -186,7 +250,8 @@ Cose che renderebbero il lavoro un fallimento anche se funzionasse:
 
 - Un modello multilingue piccolo, quantizzato, che gira con onnxruntime tramite transformers.js
   (`@huggingface/transformers`, che porta con sé `onnxruntime-node`). Candidato: `multilingual-e5-small`.
-- Il modello sta **dentro il pacchetto** di Arnia, non si scarica al primo uso.
+- Il modello sta **dentro il pacchetto** di Arnia, non si scarica al primo uso. Va usata la versione quantizzata
+  (int8): quella completa di `multilingual-e5-small` pesa circa 470 MB.
 - Lettura, OCR ed embedding girano in un processo a parte (come il motore, con `utilityProcess`), uno alla volta per
   computer, a bassa priorità, così l'interfaccia e le esecuzioni non rallentano.
 
@@ -255,4 +320,6 @@ Gli aiutanti OCR sono programmi nostri, senza librerie esterne.
 Il progetto successivo. La persona lo vuole come **un modulo da inserire nel progetto**, così da costruire agenti che
 ricordano le proprie azioni da un'esecuzione all'altra, invece di partire ogni volta da zero. Note scritte e collegate
 tra loro, in stile Obsidian. Userà lo stesso tipo di archivio, la stessa ricerca ibrida e lo stesso embedder di
-questo progetto. Va progettato a parte, dopo che i Documenti funzionano.
+questo progetto, ma **un archivio separato**: le memorie non si mescolano ai documenti. Dall'analisi: Langflow
+tiene una memoria per flusso nello stesso tipo di archivio; Khoj ricava dei fatti dalle conversazioni e la persona
+li può vedere, correggere e cancellare. Va progettato a parte, dopo che i Documenti funzionano.
