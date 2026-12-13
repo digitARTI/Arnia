@@ -655,11 +655,11 @@ describe('la sezione Documenti', () => {
     await waitFor(() => expect(docs.calls).toContain('removeUpload nota.txt'))
   })
 
-  it('sotto File caricati c’è sempre la frase che restano su questo computer', async () => {
+  it('sotto File caricati c’è sempre la frase che restano sul computer dove sono stati caricati', async () => {
     const docs = fakeDocs()
     await show(docs)
     expect(screen.getByRole('heading', { name: 'File caricati: 0' })).toBeTruthy()
-    expect(screen.getByText('I file caricati restano su questo computer.')).toBeTruthy()
+    expect(screen.getByText('I file caricati restano sul computer dove sono stati caricati: non viaggiano con il file del progetto. Su un altro computer qui non ci sono.')).toBeTruthy()
   })
 
   it('una cartella da autorizzare ha «Autorizza», che autorizza proprio quella', async () => {
