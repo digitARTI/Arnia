@@ -1,6 +1,8 @@
 // Un finto servizio compatibile OpenAI, per le prove end-to-end: risponde da solo, in streaming,
 // senza rete né modelli veri. Se la richiesta offre lo strumento write_file e non c'è ancora
 // un risultato di strumento, chiede di scrivere un file; altrimenti risponde con un testo fisso.
+// Con `eco` ripete invece tutto ciò che ha ricevuto (istruzioni e domanda): così una prova legge nella risposta
+// ciò che i moduli prima del Modello gli hanno passato.
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -24,7 +26,11 @@ const body = (req: IncomingMessage): Promise<string> =>
     req.on('error', reject)
   })
 
-export async function avviaFintoModello(): Promise<FintoModello> {
+/** Il testo di tutti i messaggi ricevuti, uno per riga. */
+const ricevuto = (richiesta: Richiesta): string =>
+  richiesta.messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? ''))).join('\n')
+
+export async function avviaFintoModello(opzioni: { eco?: boolean } = {}): Promise<FintoModello> {
   const richieste: Richiesta[] = []
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -57,7 +63,8 @@ export async function avviaFintoModello(): Promise<FintoModello> {
         })
       } else {
         // A pezzi, come un modello vero.
-        for (const piece of RISPOSTA.match(/.{1,8}/g) ?? []) send({ choices: [{ delta: { content: piece } }] })
+        const testo = opzioni.eco ? ricevuto(richiesta) : RISPOSTA
+        for (const piece of testo.match(/[\s\S]{1,8}/g) ?? []) send({ choices: [{ delta: { content: piece } }] })
       }
       send({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 8 } })
       res.end('data: [DONE]\n\n')

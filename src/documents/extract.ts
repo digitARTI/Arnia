@@ -28,8 +28,19 @@ const fail = (reason: Skip): Extracted => ({ ok: false, reason })
 const plain = (text: string): Extracted =>
   text.trim() ? { ok: true, pages: [{ page: null, text, ocr: false }], ocrPages: [] } : fail('empty')
 
+/**
+ * pdf.js in Node lavora con un «worker finto» nello stesso processo, che importa `./pdf.worker.mjs` accanto a sé.
+ * Nel bundle (out/main/chunks, anche dentro l'asar) quel file non c'è e ogni PDF risultava `damaged`: il gestore
+ * del worker si importa qui, così il bundle lo contiene, e pdf.js lo trova in `globalThis.pdfjsWorker`.
+ */
+async function loadPdfjs() {
+  const scope = globalThis as { pdfjsWorker?: unknown }
+  scope.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
+  return import('pdfjs-dist/legacy/build/pdf.mjs')
+}
+
 async function readPdf(path: string): Promise<Extracted> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const pdfjs = await loadPdfjs()
   let task: ReturnType<typeof pdfjs.getDocument> | undefined
   try {
     const buf = await readFile(path)

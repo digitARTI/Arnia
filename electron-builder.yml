@@ -36,6 +36,8 @@ extraResources:
     to: node_modules/sqlite-vec
     filter: [package.json, index.cjs]
 publish: null
+# Toglie dal pacchetto Mac arm64 il motore WebAssembly, che serve solo al Mac Intel.
+afterPack: scripts/dopo-pacchetto.cjs
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 mac:
@@ -56,14 +58,27 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
   # Su Mac basta libonnxruntime.1.dylib (quella che onnxruntime_binding.node chiede): l'altra è una copia identica.
-  # Per x64 onnxruntime-node 1.30 non ha la libreria (né npm installa sqlite-vec-darwin-x64 su un Mac arm64): lì i
-  # Documenti non funzionano ancora (docs/documenti-verifica.md).
+  # Per x64 onnxruntime-node 1.30 non ha la libreria: lì l'embedder usa onnxruntime-web (WebAssembly, src/documents/
+  # embedder.ts), che si copia qui sotto con il suo onnxruntime-common e che scripts/dopo-pacchetto.cjs toglie dal
+  # pacchetto arm64. sqlite-vec-darwin-x64 c'è solo se npm l'ha installato (su un Mac Intel): altrimenti i vettori si
+  # cercano in memoria (docs/documenti-verifica.md).
   extraResources:
     - from: node_modules/onnxruntime-node/bin/napi-v6/darwin/${arch}
       to: node_modules/onnxruntime-node/bin/napi-v6/darwin/${arch}
       filter: [onnxruntime_binding.node, libonnxruntime.1.dylib]
     - from: node_modules/sqlite-vec-darwin-${arch}
       to: node_modules/sqlite-vec-darwin-${arch}
+    # Solo i file del motore WebAssembly per Node: il caricatore, la colla .mjs e il .wasm che importa.
+    - from: node_modules/onnxruntime-web
+      to: node_modules/onnxruntime-web
+      filter:
+        - package.json
+        - dist/ort.node.min.js
+        - dist/ort-wasm-simd-threaded.mjs
+        - dist/ort-wasm-simd-threaded.wasm
+        - node_modules/onnxruntime-common/package.json
+        - 'node_modules/onnxruntime-common/dist/cjs/*.js'
+        - node_modules/onnxruntime-common/dist/cjs/package.json
     # L'aiutante OCR (src/documents/ocr.ts), universale: lo compila build/ocr/mac/compila.sh in prepacchetto:mac.
     # Resources/ocr/mac come build/ocr/mac in sviluppo.
     - from: build/ocr/mac/arnia-ocr
