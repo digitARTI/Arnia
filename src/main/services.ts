@@ -12,7 +12,7 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
-import { copyUploads, recordProjectText, sweepOrphans } from './documents-files'
+import { copyUploads, liveAtDeletion, markTrashed, recordProjectText, sweepOrphans, systemTrashDirs } from './documents-files'
 import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
 import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
@@ -171,6 +171,8 @@ export function registerServices(): Services {
     setSettings: (patch) => void applySettings(patch, null),
     copyDocuments: (fromId, toId) => copyUploads(userData, fromId, toId),
     recorded: recordProject,
+    // Nel cestino il progetto tiene i suoi caricati: si cerca il file nel cestino e lo si registra (documents-files.ts).
+    trashed: (projectId, path, trashDirs) => markTrashed(userData, projectId, path, trashDirs ?? systemTrashDirs(path)),
   })
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
@@ -377,7 +379,8 @@ export function registerServices(): Services {
           await documents.close(id)
         },
         // Subito prima di cancellare: aperto nel frattempo, o tornato nella cartella dei progetti.
-        async (id) => documentsHandlers.openIds().includes(id) || follow.ids().includes(id) || (await projectStore.liveIds()).ids.has(id),
+        // Una cartella dei progetti che ora non si legge tutta vale come «vivo»: nel dubbio non si cancella.
+        async (id) => documentsHandlers.openIds().includes(id) || follow.ids().includes(id) || (await liveAtDeletion(() => projectStore.liveIds(), id)),
       )
     } catch {
       // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.

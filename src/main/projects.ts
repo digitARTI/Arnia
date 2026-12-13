@@ -26,6 +26,8 @@ export function registerProjects(ctx: {
   copyDocuments?: (fromId: string, toId: string) => Promise<void>
   /** Un file di progetto aperto, scritto o duplicato: i Documenti ricordano dove sta. */
   recorded?: (path: string, text: string) => void
+  /** Un progetto spostato nel cestino: i Documenti lo cercano lì (`trashDirs`, null: il cestino del sistema). */
+  trashed?: (projectId: string, path: string, trashDirs: string[] | null) => Promise<void>
 }) {
   const defaultDir = () => join(app.getPath('documents'), 'Arnia')
   // Solo in sviluppo: una cartella fissa per le prove, e una cartella al posto del cestino.
@@ -44,6 +46,7 @@ export function registerProjects(ctx: {
     approve: ctx.approve,
     ...(ctx.copyDocuments ? { copyDocuments: ctx.copyDocuments } : {}),
     ...(ctx.recorded ? { recorded: ctx.recorded } : {}),
+    ...(ctx.trashed ? { trashed: (id: string, path: string) => ctx.trashed!(id, path, fakeTrash ? [fakeTrash] : null) } : {}),
   })
 
   // Una migrazione alla volta: due richieste insieme (la pagina montata due volte) non copiano due volte.

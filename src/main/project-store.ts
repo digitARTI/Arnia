@@ -25,6 +25,8 @@ export function createProjectStore(opts: {
    * (documents-files.ts, recordProjectText) per riconoscere gli archivi orfani. Non deve fallire.
    */
   recorded?: (path: string, text: string) => void
+  /** Un progetto appena spostato nel cestino, con il percorso da cui è partito: i Documenti tengono i suoi caricati. */
+  trashed?: (projectId: string, path: string) => void | Promise<void>
 }) {
   const pathOf = (file: string) => join(opts.dir(), file)
   const exists = (path: string) =>
@@ -183,8 +185,11 @@ export function createProjectStore(opts: {
 
     async trash(file: string): Promise<{ ok: boolean }> {
       if (!isProjectFile(file)) return { ok: false }
+      const path = pathOf(file)
+      const project = opts.trashed ? await readProject(path) : null
       try {
-        await opts.trash(pathOf(file))
+        await opts.trash(path)
+        if (project) await Promise.resolve(opts.trashed?.(project.id, path)).catch(() => undefined)
         return { ok: true }
       } catch {
         return { ok: false }

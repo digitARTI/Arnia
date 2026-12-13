@@ -176,6 +176,24 @@ describe('la cartella dei progetti', () => {
     expect(existsSync(join(dir, 'prova.arnia.json'))).toBe(false)
   })
 
+  it('dopo il cestino dice ai Documenti quale progetto e da dove; se il cestino rifiuta, nulla', async () => {
+    const trashed: [string, string][] = []
+    const withDocs = (trash?: (path: string) => Promise<void>) =>
+      createProjectStore({
+        dir: () => dir,
+        isDefaultDir: () => true,
+        trash: trash ?? (async (path) => rmSync(path)),
+        origins,
+        approve: () => {},
+        trashed: (id, path) => void trashed.push([id, path]),
+      })
+    const { file } = await withDocs().create({ ...emptyProject('Cestino'), id: 'da-cestinare' })
+    expect(await withDocs(() => Promise.reject(new Error('no'))).trash(file)).toEqual({ ok: false })
+    expect(trashed).toEqual([])
+    expect(await withDocs().trash(file)).toEqual({ ok: true })
+    expect(trashed).toEqual([['da-cestinare', join(dir, file)]])
+  })
+
   it('importa una copia con un id nuovo e la provenienza dell’originale', async () => {
     const s = store()
     await s.list()

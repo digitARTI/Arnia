@@ -6,7 +6,19 @@ import { join } from 'node:path'
 import { Grants } from '../src/main/grants'
 import { automationFingerprint } from '../src/main/handlers/automations'
 import { createDocumentsHandlers } from '../src/main/handlers/documents'
-import { addUploads, projectDir, recordProjectFile, recordProjectText, removeUpload, sweepOrphans, uniqueUploadName, validUploadName } from '../src/main/documents-files'
+import {
+  addUploads,
+  liveAtDeletion,
+  markTrashed,
+  projectDir,
+  recordProjectFile,
+  recordProjectText,
+  removeUpload,
+  sweepOrphans,
+  systemTrashDirs,
+  uniqueUploadName,
+  validUploadName,
+} from '../src/main/documents-files'
 import { Origins } from '../src/main/origins'
 import { texts } from '../src/main/texts'
 import { createProjectStore } from '../src/main/project-store'
@@ -330,8 +342,11 @@ describe('la sezione Documenti nel principale', () => {
 describe('i file caricati', () => {
   it('upload rifiuta nomi con separatori o ..', () => {
     const reserved = ['CON', 'prn.txt', 'Aux.pdf', 'nul', 'COM1', 'com9.tar.gz', 'LPT1.doc', 'lpt9']
-    for (const bad of ['', 'a/b.pdf', 'a\\b.pdf', '..', '.', '../a.pdf', 'a..b/c', 'nul\0.pdf', '..\\x', 'a..b.txt', 'C:a.pdf', 'a:b', ...reserved]) expect(validUploadName(bad), bad).toBe(false)
-    for (const good of ['nota.pdf', 'Fattura 2026.PDF', 'a.b.txt', '.nascosto', 'console.txt', 'COM10.txt', 'conto.pdf', 'lpt.txt']) expect(validUploadName(good), good).toBe(true)
+    // Windows toglie i punti e gli spazi in fondo, e tratta «CON .txt» come CON.
+    const windows = ['nota.', 'nota ', 'nota.pdf.', 'nota.pdf ', 'CON .txt', 'nul..pdf', 'aux .', 'Com1 .tar.gz']
+    for (const bad of ['', 'a/b.pdf', 'a\\b.pdf', '..', '.', '../a.pdf', 'a..b/c', 'nul\0.pdf', '..\\x', 'C:a.pdf', 'a:b', ...reserved, ...windows]) expect(validUploadName(bad), bad).toBe(false)
+    // «..» dentro un nome non fa danni: i separatori sono già esclusi.
+    for (const good of ['nota.pdf', 'Fattura 2026.PDF', 'a.b.txt', '.nascosto', 'console.txt', 'COM10.txt', 'conto.pdf', 'lpt.txt', 'a..b.txt', 'bilancio..2025.pdf', 'connessione .txt']) expect(validUploadName(good), good).toBe(true)
   })
 
   it('due file con lo stesso nome diventano nome (2).pdf, nome (3).pdf', () => {
@@ -543,6 +558,101 @@ describe('gli archivi dei progetti eliminati', () => {
     archive(userData, 'grosso', big)
     expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
     expect(await sweepOrphans(userData, new Set(), t0 + 30 * DAY)).toEqual(['grosso'])
+  })
+
+  describe('un progetto spostato nel cestino', () => {
+    /** Il cestino finto: una cartella in cui il file arriva, magari con un altro nome. */
+    const trashed = (root: string, id: string, name = 'p.arnia.json') => {
+      const original = join(root, 'progetti', 'p.arnia.json')
+      mkdirSync(join(root, 'progetti'), { recursive: true })
+      const bin = join(root, 'cestino')
+      projectFile(join(bin, name), id)
+      // Nel cestino anche un altro progetto con un nome simile: non va confuso.
+      projectFile(join(bin, 'p 2.arnia.json'), 'estraneo')
+      return { original, bin, inBin: join(bin, name) }
+    }
+
+    it('tiene caricati e archivio finché il file è nel cestino; ripristinato, li ritrova', async () => {
+      const root = cartellaTemporanea('arnia-documenti-cestino-')
+      const userData = join(root, 'dati')
+      const t0 = Date.UTC(2026, 11, 1)
+      const dir = archive(userData, 'cestinato', join(root, 'progetti', 'p.arnia.json'))
+      writeFileSync(join(dir, 'caricati', 'unica-copia.pdf'), 'x')
+      const { original, bin, inBin } = trashed(root, 'cestinato')
+      await markTrashed(userData, 'cestinato', original, [bin])
+      // Il file nel cestino è registrato: il progetto vale vivo, per mesi.
+      for (const days of [0, 31, 200]) expect(await sweepOrphans(userData, new Set(), t0 + days * DAY)).toEqual([])
+      expect(existsSync(join(dir, 'caricati', 'unica-copia.pdf'))).toBe(true)
+      expect(existsSync(join(dir, 'orfano'))).toBe(false)
+      // Ripristinato: torna nella cartella dei progetti (vivo), il segno del cestino si toglie.
+      projectFile(original, 'cestinato')
+      rmSync(inBin)
+      expect(await sweepOrphans(userData, new Set(['cestinato']), t0 + 300 * DAY)).toEqual([])
+      expect(existsSync(join(dir, 'cestino'))).toBe(false)
+      expect(existsSync(join(dir, 'caricati', 'unica-copia.pdf'))).toBe(true)
+    })
+
+    it('svuotato il cestino, dopo 30 giorni si cancella tutto', async () => {
+      const root = cartellaTemporanea('arnia-documenti-cestino-vuoto-')
+      const userData = join(root, 'dati')
+      const t0 = Date.UTC(2026, 11, 1)
+      const dir = archive(userData, 'cestinato', join(root, 'progetti', 'p.arnia.json'))
+      const { original, bin, inBin } = trashed(root, 'cestinato', 'p 14.03.22.arnia.json')
+      await markTrashed(userData, 'cestinato', original, [bin])
+      expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
+      rmSync(inBin)
+      expect(await sweepOrphans(userData, new Set(), t0 + 10 * DAY)).toEqual([])
+      expect(await sweepOrphans(userData, new Set(), t0 + 39 * DAY)).toEqual([])
+      expect(await sweepOrphans(userData, new Set(), t0 + 40 * DAY)).toEqual(['cestinato'])
+      expect(existsSync(dir)).toBe(false)
+    })
+
+    it('se il file nel cestino non si trova, i caricati restano: dopo 90 giorni si toglie solo l’archivio', async () => {
+      const root = cartellaTemporanea('arnia-documenti-cestino-ignoto-')
+      const userData = join(root, 'dati')
+      const t0 = Date.UTC(2026, 11, 1)
+      mkdirSync(join(root, 'progetti'), { recursive: true })
+      const dir = archive(userData, 'perso', join(root, 'progetti', 'p.arnia.json'))
+      writeFileSync(join(dir, 'archivio.sqlite-wal'), 'x')
+      writeFileSync(join(dir, 'caricati', 'unica-copia.pdf'), 'x')
+      // Un cestino che non si legge (sul Mac serve un permesso), o in cui il file non c'è.
+      await markTrashed(userData, 'perso', join(root, 'progetti', 'p.arnia.json'), [join(root, 'non-esiste')])
+      expect(existsSync(join(dir, 'cestino'))).toBe(true)
+      expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
+      expect(await sweepOrphans(userData, new Set(), t0 + 89 * DAY)).toEqual([])
+      expect(await sweepOrphans(userData, new Set(), t0 + 400 * DAY)).toEqual([])
+      expect(existsSync(join(dir, 'archivio.sqlite'))).toBe(false)
+      expect(existsSync(join(dir, 'archivio.sqlite-wal'))).toBe(false)
+      expect(existsSync(join(dir, 'caricati', 'unica-copia.pdf'))).toBe(true)
+    })
+
+    it('il cestino del sistema: quello dell’utente sul Mac, quello del disco del file su Windows', () => {
+      expect(systemTrashDirs('/Users/io/Documents/Arnia/p.arnia.json', 'darwin', '/Users/io')).toEqual(['/Users/io/.Trash'])
+      expect(systemTrashDirs('D:\\Progetti\\p.arnia.json', 'win32', 'C:\\Users\\io')).toEqual(['D:\\$Recycle.Bin'])
+      expect(systemTrashDirs('/home/io/p.arnia.json', 'linux', '/home/io')).toEqual(['/home/io/.local/share/Trash/files'])
+    })
+
+    it('un progetto senza cartella dei Documenti non ne riceve una', async () => {
+      const root = cartellaTemporanea('arnia-documenti-cestino-senza-')
+      const userData = join(root, 'dati')
+      await markTrashed(userData, 'senza', join(root, 'progetti', 'p.arnia.json'), [join(root, 'cestino')])
+      expect(existsSync(projectDir(userData, 'senza'))).toBe(false)
+    })
+  })
+
+  it('il file dei percorsi registrati si scrive tutto o niente', async () => {
+    const userData = cartellaTemporanea('arnia-documenti-registro-atomico-')
+    await recordProjectFile(userData, 'reg', '/progetti/p.arnia.json', true)
+    await recordProjectFile(userData, 'reg', '/altrove/p.arnia.json')
+    // Nessun file temporaneo resta accanto all'archivio.
+    expect(readdirSync(projectDir(userData, 'reg')).sort()).toEqual(['progetto'])
+  })
+
+  it('subito prima di cancellare, una cartella dei progetti letta solo in parte vale come «vivo»', async () => {
+    expect(await liveAtDeletion(async () => ({ ids: new Set(['a']), complete: true }), 'a')).toBe(true)
+    expect(await liveAtDeletion(async () => ({ ids: new Set(['a']), complete: true }), 'b')).toBe(false)
+    expect(await liveAtDeletion(async () => ({ ids: new Set(), complete: false }), 'b')).toBe(true)
+    expect(await liveAtDeletion(async () => Promise.reject(new Error('illeggibile')), 'b')).toBe(true)
   })
 
   it('un progetto tornato vivo durante la pulizia non si cancella', async () => {

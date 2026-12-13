@@ -10,16 +10,28 @@
 // manca la cartella di uno dei file registrati (un disco staccato, una cartella spostata), non si sa: 90 giorni. Se il progetto torna (ripristinato dal cestino) la data si toglie.
 // I caricati possono essere l'unica copia di un file: nel dubbio si tiene.
 //
+// Un progetto spostato nel cestino da Arnia (markTrashed) tiene caricati e archivio finché il cestino non si svuota:
+// si cerca il file nel cestino e lo si registra come gli altri percorsi, quindi finché c'è il progetto vale vivo, e
+// ripristinato ritrova tutto. Accanto all'archivio resta il segno `cestino`. Se il file nel cestino non si trova (un
+// cestino che non si legge, come quello del Mac senza permesso), non si sa quando si svuota: i caricati restano
+// sempre, e dopo 90 giorni si toglie solo l'archivio, che si ricostruisce rileggendo.
+//
 // I caricati si copiano sempre, mai si spostano. Un file più grande dei limiti si copia comunque: lo segna il processo
 // dei documenti tra i non letti («troppo grande»), con il nome, e la persona lo vede lì.
 import { constants } from 'node:fs'
-import { copyFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join } from 'node:path'
+import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, extname, isAbsolute, join, win32 } from 'node:path'
 
 /** Il codice di un progetto, come in src/shared/project.ts: solo così diventa il nome di una cartella. */
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ORPHAN_FILE = 'orfano'
 const RECORD_FILE = 'progetto'
+const TRASH_FILE = 'cestino'
+/** I file dell'archivio, che si ricostruisce rileggendo le fonti: si possono togliere senza perdere nulla. */
+const ARCHIVE_FILES = ['archivio.sqlite', 'archivio.sqlite-wal', 'archivio.sqlite-shm']
+/** Quanti file del cestino si guardano al massimo per ritrovare un progetto. */
+const MAX_TRASH_CANDIDATES = 200
 /** Quanti percorsi del file del progetto si ricordano. */
 const MAX_RECORDED = 20
 /** Un file più grande non è un progetto (project-store.ts, MAX_FILE_BYTES): non si legge. */
@@ -41,15 +53,19 @@ export function uploadsDir(userData: string, projectId: string): string {
   return join(projectDir(userData, projectId), 'caricati')
 }
 
-/** I nomi riservati di Windows, con qualsiasi estensione (CON, CON.txt, com1.tar.gz). */
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+/**
+ * I nomi riservati di Windows, con qualsiasi estensione (CON, CON.txt, com1.tar.gz), anche con spazi o punti prima
+ * dell'estensione («CON .txt»): Windows li toglie e il nome resta un dispositivo.
+ */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])[ .]*(\..*)?$/i
 
 /**
- * Un nome di file caricato: niente separatori, niente `:` (le unità e i flussi di Windows), niente `..`, niente NUL,
- * non vuoto, non `.`, non un nome riservato di Windows.
+ * Un nome di file caricato: niente separatori, niente `:` (le unità e i flussi di Windows), niente NUL, non vuoto,
+ * non `.` né `..`, non un nome riservato di Windows, e senza punti o spazi in fondo (Windows li toglie da solo, e il
+ * file avrebbe un altro nome). `..` dentro un nome non fa danni: i separatori sono già esclusi.
  */
 export function validUploadName(name: string): boolean {
-  return name !== '' && name !== '.' && !/[/\\:\0]/.test(name) && !name.includes('..') && !RESERVED.test(name)
+  return name !== '' && name !== '.' && name !== '..' && !/[/\\:\0]/.test(name) && !/[. ]$/.test(name) && !RESERVED.test(name)
 }
 
 /** Un nome libero tra quelli presi (senza badare alle maiuscole): `nome.pdf`, poi `nome (2).pdf`, `nome (3).pdf`… */
@@ -156,7 +172,22 @@ export async function recordProjectFile(userData: string, projectId: string, pat
   const before = await recordedPaths(dir)
   if (before[0] === path) return
   const paths = [path, ...before.filter((p) => p !== path)].slice(0, MAX_RECORDED)
-  await writeFile(record, `${paths.join('\n')}\n`, 'utf8')
+  await writeAtomic(record, `${paths.join('\n')}\n`)
+}
+
+/**
+ * Scrive un file tutto o niente: prima un file temporaneo accanto, poi lo si rinomina. Un `progetto` scritto a metà
+ * darebbe un percorso troncato la cui cartella c'è, cioè un progetto «andato» e i caricati sull'orologio dei 30 giorni.
+ */
+async function writeAtomic(path: string, text: string): Promise<void> {
+  const temp = `${path}.${process.pid}.${Date.now().toString(36)}.tmp`
+  try {
+    await writeFile(temp, text, 'utf8')
+    await rename(temp, path)
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined)
+    throw error
+  }
 }
 
 /** I percorsi registrati accanto all'archivio, il più recente per primo (solo quelli assoluti). */
@@ -215,6 +246,81 @@ async function recordedState(dir: string, projectId: string): Promise<RecordedSt
   return states.includes('unknown') ? 'unknown' : 'gone'
 }
 
+/** Le cartelle del cestino del sistema in cui può finire `path` (quella del disco del file, su Windows). */
+export function systemTrashDirs(path: string, platform: NodeJS.Platform = process.platform, home = homedir()): string[] {
+  if (platform === 'darwin') return [join(home, '.Trash')]
+  if (platform === 'win32') return [win32.join(win32.parse(path).root, '$Recycle.Bin')]
+  return [join(home, '.local', 'share', 'Trash', 'files')]
+}
+
+/** Il file nel cestino che è il progetto `projectId`, il più recente; null se non si trova o non si legge. */
+async function findInTrash(dirs: readonly string[], original: string, projectId: string): Promise<string | null> {
+  const name = basename(original)
+  const stem = name.includes('.') && name.indexOf('.') > 0 ? name.slice(0, name.indexOf('.')) : name
+  const candidates: string[] = []
+  const look = async (dir: string, depth: number) => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    for (const e of entries) {
+      if (candidates.length >= MAX_TRASH_CANDIDATES) return
+      // Il cestino di Windows ha una cartella per utente, e rinomina i file in $R…: si guarda un livello più giù.
+      if (e.isDirectory() && depth > 0) await look(join(dir, e.name), depth - 1)
+      else if (e.isFile() && (e.name.startsWith(stem) || e.name.startsWith('$R'))) candidates.push(join(dir, e.name))
+    }
+  }
+  for (const dir of dirs) await look(dir, 1)
+  let best: { path: string; at: number } | null = null
+  for (const path of candidates) {
+    const info = await stat(path).catch(() => null)
+    if (!info || info.size > MAX_PROJECT_BYTES) continue
+    const text = await readFile(path, 'utf8').catch(() => '')
+    if (idOfText(text) === projectId && (!best || info.mtimeMs > best.at)) best = { path, at: info.mtimeMs }
+  }
+  return best?.path ?? null
+}
+
+/**
+ * Arnia ha spostato nel cestino il file del progetto (`original`): se il progetto ha una cartella dei Documenti, si
+ * cerca il file nel cestino (`trashDirs`) e lo si registra, e si lascia il segno `cestino` (vedi in cima). Mai un
+ * errore: è solo un promemoria.
+ */
+export async function markTrashed(userData: string, projectId: string, original: string, trashDirs: readonly string[]): Promise<void> {
+  try {
+    if (!PROJECT_ID.test(projectId)) return
+    const dir = projectDir(userData, projectId)
+    if (!(await stat(dir).then((info) => info.isDirectory(), () => false))) return
+    const found = await findInTrash(trashDirs, original, projectId)
+    if (found) await recordProjectFile(userData, projectId, found)
+    await writeAtomic(join(dir, TRASH_FILE), `${JSON.stringify({ path: found })}\n`)
+  } catch {
+    // Nulla: al peggio vale la regola dei 30 giorni.
+  }
+}
+
+/** Il segno del cestino: null se il progetto non ci è passato; `path` il file nel cestino, se si è trovato. */
+async function trashMark(dir: string): Promise<{ path: string | null } | null> {
+  const text = await readFile(join(dir, TRASH_FILE), 'utf8').catch(() => null)
+  if (text === null) return null
+  try {
+    const path = (JSON.parse(text) as { path?: unknown } | null)?.path
+    return { path: typeof path === 'string' && isAbsolute(path) ? path : null }
+  } catch {
+    return { path: null }
+  }
+}
+
+/**
+ * Il ricontrollo subito prima di cancellare: vivo se il progetto è nella cartella dei progetti, e anche se la
+ * cartella non si legge tutta (un file illeggibile potrebbe essere proprio lui) o non si legge affatto.
+ */
+export async function liveAtDeletion(liveIds: () => Promise<{ ids: ReadonlySet<string>; complete: boolean }>, projectId: string): Promise<boolean> {
+  try {
+    const { ids, complete } = await liveIds()
+    return !complete || ids.has(projectId)
+  } catch {
+    return true
+  }
+}
+
 /**
  * Gli archivi dei progetti che non ci sono più (vedi in cima): la prima volta si scrive la data in `orfano`, dopo 30
  * giorni (90 se non si sa dove stava il file) si chiude l'archivio nel processo (`beforeDelete`) e si cancella la
@@ -241,11 +347,18 @@ export async function sweepOrphans(
     if (!PROJECT_ID.test(id)) continue
     const dir = projectDir(userData, id)
     const marker = join(dir, ORPHAN_FILE)
-    const state = liveIds.has(id) ? 'alive' : await recordedState(dir, id)
-    if (state === 'alive') {
+    const recorded = liveIds.has(id) ? 'alive' : await recordedState(dir, id)
+    if (recorded === 'alive') {
       await rm(marker, { force: true }).catch(() => undefined)
+      // Tornato nella cartella dei progetti (ripristinato): il segno del cestino non serve più.
+      if (liveIds.has(id)) await rm(join(dir, TRASH_FILE), { force: true }).catch(() => undefined)
       continue
     }
+    // Passato dal cestino: i caricati si cancellano solo se il file nel cestino si era trovato e ora non c'è più (il
+    // cestino è stato svuotato). Altrimenti non si sa: dopo 90 giorni si toglie solo l'archivio.
+    const trash = await trashMark(dir)
+    const keepUploads = trash !== null && (trash.path === null || (await fileState(trash.path, id)) !== 'gone')
+    const state = keepUploads ? 'unknown' : recorded
     const since = await readFile(marker, 'utf8').then(
       (text) => Date.parse(text.trim()),
       () => NaN,
@@ -255,6 +368,8 @@ export async function sweepOrphans(
       continue
     }
     if (now - since < (state === 'gone' ? ORPHAN_DAYS : UNKNOWN_ORPHAN_DAYS) * DAY_MS) continue
+    // Già tolto l'archivio di un progetto nel cestino: nient'altro da fare.
+    if (keepUploads && !(await Promise.all(ARCHIVE_FILES.map((f) => stat(join(dir, f)).then(() => true, () => false)))).includes(true)) continue
     try {
       await beforeDelete?.(id)
     } catch {
@@ -263,6 +378,10 @@ export async function sweepOrphans(
     }
     // Subito prima di cancellare: il progetto può essere stato aperto o ripristinato durante la pulizia.
     if ((isLive ? await isLive(id).catch(() => true) : false) || (await recordedState(dir, id)) === 'alive') continue
+    if (keepUploads) {
+      for (const file of ARCHIVE_FILES) await rm(join(dir, file), { force: true }).catch(() => undefined)
+      continue
+    }
     try {
       await rm(projectDir(userData, id), { recursive: true, force: true, maxRetries: 3 })
       deleted.push(id)
