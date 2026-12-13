@@ -1,5 +1,5 @@
 // Le impostazioni: lingua, modalità, aspetto, quanto parlano gli annunci, diagramma.
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ProjectsApi } from '../../../shared/project-files'
 import type { Lang } from '../../../shared/modules'
 import type { Settings } from '../../../shared/settings'
@@ -7,6 +7,7 @@ import type { AutomationServices } from '../automations/api'
 import { AutomationSettings } from '../automations/AutomationSettings'
 import { MailAccounts } from '../automations/MailAccounts'
 import { Dialog } from '../Dialog'
+import { Tabs } from '../Tabs'
 import { translator, type Translate } from '../i18n'
 import type { Announce } from './common'
 
@@ -63,7 +64,6 @@ export function SettingsDialog(props: {
     remembered.group = group
   }, [group])
   const narrow = useNarrow()
-  const tabs = useRef<Partial<Record<SettingsGroup, HTMLButtonElement | null>>>({})
   useEffect(() => {
     let alive = true
     void props.projects?.dir().then((d) => alive && setDir(d)).catch(() => {})
@@ -78,44 +78,20 @@ export function SettingsDialog(props: {
     props.announce?.(t('projects.dirChanged', { dir: chosen }))
     props.onProjectsDir?.()
   }
-  const choose = (next: SettingsGroup, focus = false) => {
-    setGroup(next)
-    if (focus) tabs.current[next]?.focus()
-  }
-  const onTabKey = (event: KeyboardEvent) => {
-    const at = shown.indexOf(group)
-    const to: Record<string, number> = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: shown.length - 1 }
-    if (!(event.key in to)) return
-    event.preventDefault()
-    choose(shown[(to[event.key] + shown.length) % shown.length], true)
-  }
-  const tabId = (g: SettingsGroup) => `${id}-tab-${g}`
   return (
     <Dialog title={t('settings.title')} onClose={props.onClose}>
       <p className="hint">{t('settings.hint')}</p>
       <div className="settings-layout">
-        <div className="settings-tabs" role="tablist" aria-label={t('settings.title')} aria-orientation={narrow ? 'horizontal' : 'vertical'}>
-          {shown.map((g) => (
-            <button
-              key={g}
-              type="button"
-              role="tab"
-              id={tabId(g)}
-              ref={(el) => {
-                tabs.current[g] = el
-              }}
-              aria-selected={group === g}
-              aria-controls={group === g ? `${id}-panel` : undefined}
-              tabIndex={group === g ? 0 : -1}
-              data-autofocus={group === g ? true : undefined}
-              onClick={() => choose(g)}
-              onKeyDown={onTabKey}
-            >
-              {t(`settings.group.${g}`)}
-            </button>
-          ))}
-        </div>
-        <div className="settings-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={tabId(group)}>
+        <Tabs
+          label={t('settings.title')}
+          orientation={narrow ? 'horizontal' : 'vertical'}
+          listClassName="settings-tabs"
+          panelClassName="settings-panel"
+          autofocus
+          tabs={shown.map((g) => ({ id: g, label: t(`settings.group.${g}`) }))}
+          selected={group}
+          onSelect={setGroup}
+        >
           {group === 'general' && (
             <>
           <label htmlFor={`${id}-lang`}>{t('settings.lang')}</label>
@@ -248,7 +224,7 @@ export function SettingsDialog(props: {
               <MailAccounts t={t} automations={props.automations.services} announce={props.automations.announce} />
             </>
           )}
-        </div>
+        </Tabs>
       </div>
       <div className="dialog-actions">
         <button type="button" className="is-primary" onClick={props.onClose}>

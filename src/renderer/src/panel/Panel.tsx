@@ -2,7 +2,7 @@
 // con un titolo di primo livello e tre schede. Stesso codice dell'interfaccia: main.tsx sceglie la vista.
 // Accessibilità: schede con il comportamento nativo (frecce, Inizio, Fine), tabelle vere, fuoco prevedibile,
 // un solo annunciatore con due canali, F6 tra schede, comandi e contenuto.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { COMMANDS, matchesCommand, menuHandles, shortcutText, type CommandId } from '../../../shared/commands'
 import { builtinModules, type Lang } from '../../../shared/modules'
 import { loadProject, type Project } from '../../../shared/project'
@@ -12,6 +12,7 @@ import type { AutomationItem, AutomationList, AutomationServices, ConfirmItem, P
 import { stateText, stoppedText, whyText } from '../automations/words'
 import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { Dialog, DialogTexts, PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
+import { Tabs } from '../Tabs'
 import { innerAsking, moduleAsk, type AskingModule } from '../dialogs/ModuleHeader'
 import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
@@ -117,7 +118,6 @@ export function Panel(props: {
   }, [])
   const errorsSaid = useRef(new Set<string>())
   const headingId = useId()
-  const tabsId = useId()
 
   const ctx: PanelContext | null = useMemo(
     () => (automations ? { t, lang, now, timeZone, announce, automations } : null),
@@ -189,14 +189,6 @@ export function Panel(props: {
   const go = (next: PanelTab, focus = true) => {
     setTab(next)
     if (focus) setTimeout(() => tabRefs.current[next]?.focus(), 0)
-  }
-
-  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const at = PANEL_TABS.indexOf(tab)
-    const moves: Record<string, number> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: PANEL_TABS.length - 1 }
-    if (!(event.key in moves)) return
-    event.preventDefault()
-    go(PANEL_TABS[(moves[event.key] + PANEL_TABS.length) % PANEL_TABS.length])
   }
 
   // Azioni.
@@ -538,27 +530,19 @@ export function Panel(props: {
           <p className="visually-hidden">{t('auto.panel.hint')}</p>
           <p className="visually-hidden">{keysText}</p>
         </header>
-        <div className="panel-tabs" role="tablist" aria-label={t('auto.panel.tabs')} data-region="tabs">
-          {PANEL_TABS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`${tabsId}-${id}`}
-              ref={(el) => {
-                tabRefs.current[id] = el
-              }}
-              aria-selected={tab === id}
-              aria-controls={tab === id ? `${tabsId}-panel` : undefined}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => go(id)}
-              onKeyDown={onTabKey}
-            >
-              {tabLabel(id)}
-            </button>
-          ))}
-        </div>
-        <div className="panel-body" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${tab}`}>
+        <Tabs
+          label={t('auto.panel.tabs')}
+          orientation="horizontal"
+          listClassName="panel-tabs"
+          panelClassName="panel-body"
+          listProps={{ 'data-region': 'tabs' }}
+          tabs={PANEL_TABS.map((id) => ({ id, label: tabLabel(id) }))}
+          selected={tab}
+          onSelect={(id) => go(id, false)}
+          tabRef={(id, el) => {
+            tabRefs.current[id] = el
+          }}
+        >
           {tab === 'automations' && (
             <AutomationsTab
               ctx={ctx}
@@ -576,7 +560,7 @@ export function Panel(props: {
           )}
           {tab === 'history' && <HistoryTab key={historyFocus?.seq ?? 0} ctx={ctx} items={list?.items ?? []} focus={historyFocus} />}
           {tab === 'pending' && <PendingTab ctx={ctx} items={list?.items ?? []} rows={rows} headingId={headingId} onAnswer={(row) => void answer(row)} />}
-        </div>
+        </Tabs>
       </main>
       {renderDialog()}
       <div className="visually-hidden" aria-live="assertive" aria-atomic="true" data-channel="urgent">
