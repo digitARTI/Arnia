@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chooseBackend, createEmbedder } from '../src/documents/embedder'
+import { createEmbedder } from '../src/documents/embedder'
 
 const modelDir = join(__dirname, '..', 'build', 'modelli', 'multilingual-e5-small')
 const present = existsSync(join(modelDir, 'onnx', 'model_quantized.onnx'))
