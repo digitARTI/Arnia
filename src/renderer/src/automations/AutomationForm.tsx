@@ -122,6 +122,8 @@ export function AutomationForm(props: {
   const focusField = (field: string) => document.getElementById(`${id}-${field}`)?.focus()
 
   const submit = async () => {
+    // Mentre salva il pulsante resta raggiungibile (aria-disabled, non disabled: non perde il fuoco), ma non rifà niente.
+    if (saving) return
     const found: typeof errors = {}
     if (!name.trim()) found.name = t('form.required', { field: t('auto.form.name') })
     if (config === null || empty) found.trigger = t('auto.form.triggerError')
@@ -139,7 +141,7 @@ export function AutomationForm(props: {
       focusField(first === 'trigger' ? `kind-${kind}` : first)
       return
     }
-    if (saving || day === 'invalid' || month === 'invalid') return
+    if (day === 'invalid' || month === 'invalid') return
     setSaving(true)
     try {
       await save({ day, month, pendingHours })
@@ -430,7 +432,7 @@ export function AutomationForm(props: {
         </p>
 
         <div className="dialog-actions">
-          <button type="submit" id={`${id}-save`} className="primary" aria-describedby={`${id}-summary`} disabled={saving}>
+          <button type="submit" id={`${id}-save`} className="primary" aria-describedby={`${id}-summary`} aria-disabled={saving || undefined}>
             {t(item ? 'auto.form.saveEdit' : 'auto.form.save')}
           </button>
           <button type="button" onClick={props.onClose}>

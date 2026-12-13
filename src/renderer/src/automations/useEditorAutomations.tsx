@@ -38,14 +38,26 @@ export function useEditorAutomations(ctx: {
     live.current = ctx
   })
 
-  // Un'approvazione nuova si dice una volta, con il tasto per raggiungerla; un conteggio che scende tace.
+  // Un'approvazione nuova di un'automazione si dice una volta, con il tasto per raggiungerla; un conteggio che scende
+  // tace. Le domande delle esecuzioni a mano contano nel numero ma non si annunciano: sono già aperte nella finestra
+  // (prima si sentiva "Un'approvazione aspetta" a ogni modulo Domanda).
   useEffect(() => {
     if (!automations) return
-    let last = 0
-    return automations.onPendingCount((count) => {
-      const { t: tr, announce: say, approvalsKeys } = live.current
-      if (count > last) say(count === 1 ? tr('auto.app.approvalWaiting', { keys: approvalsKeys }) : tr('auto.app.approvalsWaiting', { n: String(count), keys: approvalsKeys }), true)
-      last = count
+    let seen = new Set<string>()
+    let latest = 0
+    return automations.onPendingCount(() => {
+      const asked = ++latest
+      void Promise.all([automations.listPending().catch(() => []), automations.listConfirms().catch(() => [])]).then(([pending, confirms]) => {
+        // Solo l'ultima lettura conta: due conteggi vicini non si annunciano due volte.
+        if (asked !== latest) return
+        const away = [...pending, ...confirms].filter((item) => item.automationId).map((item) => item.id)
+        const fresh = away.some((id) => !seen.has(id))
+        seen = new Set(away)
+        if (!fresh) return
+        const { t: tr, announce: say, approvalsKeys } = live.current
+        const n = away.length
+        say(n === 1 ? tr('auto.app.approvalWaiting', { keys: approvalsKeys }) : tr('auto.app.approvalsWaiting', { n: String(n), keys: approvalsKeys }), true)
+      })
     })
   }, [automations])
 

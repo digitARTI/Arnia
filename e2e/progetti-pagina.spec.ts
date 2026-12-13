@@ -141,3 +141,38 @@ test('una cartella vuota invita a cominciare; al 200% di zoom i comandi restano 
   await esempio.click()
   await expect(page.locator('.project-name')).toHaveText('Assistente')
 })
+
+test('un nome di 200 caratteri a 1024 pixel: niente scorrimento di lato, i comandi restano raggiungibili', async () => {
+  const { page } = arnia
+  const lungo = 'Agente che legge le email del negozio e prepara le risposte '.repeat(4).slice(0, 200).trim()
+  writeFileSync(join(arnia.dati, 'Progetti', 'lungo.arnia.json'), progetto('p-lungo000001', lungo))
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.reload()
+  const tabella = page.getByRole('table', { name: 'Progetti' })
+  await expect(tabella.getByRole('row')).toHaveCount(4)
+  await finiteLeAnimazioni(page)
+  const largo = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(await largo()).toBeLessThanOrEqual(0)
+  // Le azioni della riga lunga stanno nella finestra.
+  const riga = tabella.getByRole('row').filter({ has: page.getByRole('button', { name: lungo }) })
+  for (const azione of await riga.getByRole('button').all()) {
+    const box = await azione.boundingBox()
+    expect(box && box.x + box.width).toBeLessThanOrEqual(1024)
+  }
+  await page.screenshot({ path: join(SCHERMATE, 'progetti-nome-lungo-1024.png'), fullPage: true })
+
+  // Nell'editor il nome sta nella barra in alto senza spingere fuori i comandi.
+  await page.getByRole('button', { name: lungo }).click()
+  await expect(page.getByRole('tree')).toBeVisible()
+  // Il file l'ha messo la prova: prima Arnia dice che cosa può fare.
+  await page.getByRole('dialog', { name: `Che cosa può fare ${lungo}` }).getByRole('button', { name: 'Ho capito' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await finiteLeAnimazioni(page)
+  await expect(page.locator('.project-name')).toBeVisible()
+  expect(await largo()).toBeLessThanOrEqual(0)
+  const esegui = await page.getByRole('button', { name: /^Esegui/ }).boundingBox()
+  expect(esegui && esegui.x + esegui.width).toBeLessThanOrEqual(1024)
+  await page.locator('.project-name').scrollIntoViewIfNeeded()
+  await page.mouse.move(0, 0)
+  await page.screenshot({ path: join(SCHERMATE, 'editor-nome-lungo-1024.png') })
+})

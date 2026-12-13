@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import type { PendingItem } from '../src/renderer/src/automations/api'
 import { fakeAutomations, type FakeState } from './fixtures/automazioni-finte'
 import { fuoco, urgente } from './fixtures/pagina'
 
@@ -69,9 +70,25 @@ describe('automazioni dalla finestra del progetto', () => {
     await waitFor(() => expect(polite()).toBe('Automazioni in pausa.'))
   })
 
+  const item = (over: Partial<PendingItem>): PendingItem => ({ id: 'q1', runId: 'r1', automationId: 'a1', site: 'm#review', kind: 'review', question: {}, createdAt: 0, expiresAt: null, ...over })
+
+  it('la domanda di un’esecuzione a mano non si annuncia come approvazione: è già aperta nella finestra', async () => {
+    const { state } = setup()
+    await waitFor(() => expect(state.emit.count).toBeTruthy())
+    state.pending = [item({ automationId: null, kind: 'input', site: 'm#input' })]
+    act(() => state.emit.count?.(1))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(polite()).not.toMatch(/approvazione/)
+    // Poi arriva quella di un'automazione: questa sì.
+    state.pending = [...state.pending, item({ id: 'q2' })]
+    act(() => state.emit.count?.(2))
+    await waitFor(() => expect(polite()).toBe('Un’approvazione aspetta. Ctrl+Maiusc+J apre la coda.'))
+  })
+
   it('un’approvazione nuova si annuncia una volta, con il tasto', async () => {
     const { state } = setup()
     await waitFor(() => expect(state.emit.count).toBeTruthy())
+    state.pending = [item({})]
     act(() => state.emit.count?.(1))
     await waitFor(() => expect(polite()).toBe('Un’approvazione aspetta. Ctrl+Maiusc+J apre la coda.'))
     act(() => state.emit.count?.(0))

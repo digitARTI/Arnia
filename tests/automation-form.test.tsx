@@ -134,6 +134,24 @@ describe('modulo di un’automazione', () => {
     expect(fuoco()).toBe(screen.getByRole('button', { name: 'Salva e attiva' }))
   })
 
+  it('mentre salva il pulsante tiene il fuoco e una seconda pressione non fa niente', async () => {
+    let release: (value: unknown) => void = () => {}
+    const { user, state, announced } = setup(undefined, { answers: { activate: new Promise((resolve) => (release = resolve)) } })
+    const save = screen.getByRole('button', { name: 'Salva e attiva' })
+    await user.click(save)
+    await waitFor(() => expect(callsOf(state, 'activate')).toHaveLength(1))
+    // Disattivato davvero, il pulsante perderebbe il fuoco: è solo segnato come occupato.
+    expect(save.hasAttribute('disabled')).toBe(false)
+    expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(fuoco()).toBe(save)
+    await user.keyboard('{Enter}')
+    expect(callsOf(state, 'activate')).toHaveLength(1)
+    release({ ok: false, code: 'refused' })
+    await waitFor(() => expect(announced.at(-1)).toMatch(/non l’hai consentita/))
+    expect(fuoco()).toBe(save)
+    expect(save.getAttribute('aria-disabled')).toBe(null)
+  })
+
   it('la prima automazione propone l’avvio all’accesso', async () => {
     const { user, announced } = setup(undefined, {}, true)
     await user.click(screen.getByRole('button', { name: 'Salva e attiva' }))

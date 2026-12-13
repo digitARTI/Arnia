@@ -157,8 +157,9 @@ export function EmailFields(props: TriggerFieldsProps & { mail?: MailApi | null 
         : t('auto.email.test.ok.other', { n: String(result.folders.length) })
       : t(`auto.email.error.${result.code}` as MessageKey)
 
+  // Mentre prova o salva, i pulsanti restano raggiungibili (aria-disabled: non perdono il fuoco) ma non ripartono.
   const runTest = async (target: string) => {
-    if (!mail) return
+    if (!mail || status?.busy) return
     setStatus({ busy: true, text: t('auto.email.testing') })
     let result: MailTestResult
     try {
@@ -171,7 +172,7 @@ export function EmailFields(props: TriggerFieldsProps & { mail?: MailApi | null 
   }
 
   const saveAccount = async () => {
-    if (!mail) return
+    if (!mail || status?.busy) return
     const microsoft = isMicrosoft(draft.address) || (draft.kind === 'other' && isMicrosoft(draft.host))
     if (microsoft) {
       setFieldError({ field: draft.kind === 'other' && isMicrosoft(draft.host) ? 'host' : 'address', key: 'auto.email.error.microsoft' })
@@ -314,7 +315,7 @@ export function EmailFields(props: TriggerFieldsProps & { mail?: MailApi | null 
 
       {accounts !== null && accountId !== '' && accountId !== NEW && (
         <div>
-          <button type="button" disabled={status?.busy === true} onClick={() => void runTest(accountId)}>
+          <button type="button" aria-disabled={status?.busy === true || undefined} onClick={() => void runTest(accountId)}>
             {t('auto.email.test')}
           </button>
         </div>
@@ -372,7 +373,7 @@ export function EmailFields(props: TriggerFieldsProps & { mail?: MailApi | null 
             </>
           )}
           <div>
-            <button type="button" disabled={status?.busy === true} onClick={() => void saveAccount()}>
+            <button type="button" aria-disabled={status?.busy === true || undefined} onClick={() => void saveAccount()}>
               {t('auto.email.save')}
             </button>
           </div>

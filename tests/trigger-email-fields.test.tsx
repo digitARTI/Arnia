@@ -1,7 +1,7 @@
 // I campi dell'innesco "Nuova email" (docs/tappa-3.md 5.4 e 7.1): etichette visibili, errori legati al campo,
 // la prova del collegamento con un esito che si legge, Microsoft spiegato subito, la password mai nella regola,
 // italiano e inglese, axe senza violazioni nelle due esperienze.
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { useState } from 'react'
@@ -89,6 +89,31 @@ describe('campi dell’innesco email', () => {
     expect(status()).toBe('Collegamento riuscito. Ho trovato 3 cartelle.')
     await user.selectOptions(screen.getByRole('combobox', { name: 'Cartella' }), 'Fatture')
     expect(last(seen)).toEqual({ accountId: 'acc2', folder: 'Fatture', from: '', subject: '', check: 'idle' })
+  })
+
+  it('mentre prova il collegamento il pulsante tiene il fuoco e non riparte', async () => {
+    const user = userEvent.setup()
+    let release: (r: MailTestResult) => void = () => {}
+    const tested: string[] = []
+    const api: MailApi = {
+      listMailAccounts: async () => [GMAIL],
+      saveMailAccount: async (): Promise<SaveMailAccountResult> => ({ ok: true, account: GMAIL }),
+      testMailAccount: (id) => {
+        tested.push(id)
+        return new Promise((resolve) => (release = resolve))
+      },
+    }
+    render(<Harness mail={api} seen={[]} initial={{ accountId: 'acc1', folder: 'INBOX', from: '', subject: '', check: 'idle' }} />)
+    const prova = await screen.findByRole('button', { name: 'Prova il collegamento' })
+    await user.click(prova)
+    expect(prova.hasAttribute('disabled')).toBe(false)
+    expect(prova.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(prova)
+    await user.click(prova)
+    expect(tested).toEqual(['acc1'])
+    await act(async () => release({ ok: false, code: 'auth' }))
+    expect(prova.getAttribute('aria-disabled')).toBe(null)
+    expect(document.activeElement).toBe(prova)
   })
 
   it('un collegamento che non va dice perché, con parole chiare', async () => {
