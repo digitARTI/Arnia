@@ -250,19 +250,22 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
    * Il testo di un documento (estrazione e OCR delle pagine senza testo, fino a `maxOcrPages`); null se non si legge.
    * `unread`: le pagine da leggere con l'OCR rimaste oltre il limite.
    */
-  async function extractText(path: string, maxOcrPages: number): Promise<{ text: string | null; unread: number }> {
+  async function extractText(path: string, maxOcrPages: number, signal: AbortSignal): Promise<{ text: string | null; unread: number }> {
+    const stopped = () => new RequestError('aborted', 'Estrazione annullata da chi l\'aveva chiesta.')
     const got = await extract(path, { maxBytes: MAX_BYTES })
+    if (signal.aborted) throw stopped()
     if (!got.ok) return { text: null, unread: 0 }
     const pages = got.pages.map((p) => ({ ...p }))
     const todo = got.ocrPages.slice(0, maxOcrPages)
     if (todo.length > 0) {
       const image = kindOf(path) === 'image'
       try {
-        for (const read of await getOcr().read(path, image ? null : todo)) {
+        for (const read of await getOcr().read(path, image ? null : todo, signal)) {
           const target = read.page === null ? pages[0] : pages.find((p) => p.page === read.page)
           if (target && read.text.trim()) target.text = read.text
         }
       } catch (error) {
+        if (signal.aborted) throw stopped()
         // Senza OCR si tiene il testo che c'è.
         log('warn', `documenti: OCR non riuscito durante un'estrazione: ${messageOf(error)}`)
       }
@@ -332,6 +335,9 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     ocr?.close()
     ocr = null
   }
+
+  /** Le estrazioni in corso, per numero di richiesta: `cancel` le ferma. */
+  const extracting = new Map<number, AbortController>()
 
   async function dispatch(message: ToDocuments): Promise<unknown> {
     if (message.type === 'hello') {
@@ -409,8 +415,18 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
           .finally(() => (project.rebuilding = false))
         return {}
       }
-      case 'extract':
-        return extractText(message.path, message.maxOcrPages)
+      case 'extract': {
+        const controller = new AbortController()
+        extracting.set(message.id, controller)
+        try {
+          return await extractText(message.path, message.maxOcrPages, controller.signal)
+        } finally {
+          extracting.delete(message.id)
+        }
+      }
+      case 'cancel':
+        extracting.get(message.re)?.abort()
+        return {}
       case 'documentText':
         return documentText(message.projectId, message.path)
       case 'keywordIn':

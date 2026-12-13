@@ -41,7 +41,13 @@ afterEach(async () => {
 })
 
 function setup(
-  opts: { embedder?: () => Promise<Embedder>; idleMs?: number; loadVec?: () => { ok: boolean; error?: string }; extract?: typeof realExtract } = {},
+  opts: {
+    embedder?: () => Promise<Embedder>
+    idleMs?: number
+    loadVec?: () => { ok: boolean; error?: string }
+    extract?: typeof realExtract
+    ocr?: Ocr
+  } = {},
 ) {
   const userData = cartellaTemporanea('arnia-processo-documenti-')
   const sent: FromDocuments[] = []
@@ -50,7 +56,7 @@ function setup(
   const service = createDocumentsService({
     send: (m) => void sent.push(m),
     createEmbedder: opts.embedder ?? (async () => fakeEmbedder()),
-    createOcr: fakeOcr,
+    createOcr: opts.ocr ? () => opts.ocr! : fakeOcr,
     extract: opts.extract,
     model: { id: 'finto', dims: DIMS },
     loadVec: opts.loadVec,
@@ -329,6 +335,33 @@ describe('il processo dei documenti', () => {
       ok: true,
       body: { text: 'Prima pagina con testo.', unread: 2 },
     })
+  })
+
+  it('cancel ferma l\'OCR di un\'estrazione in corso', async () => {
+    const extract: typeof realExtract = async () => ({ ok: true, pages: [{ page: 1, text: '', ocr: true }], ocrPages: [1] })
+    let signal: AbortSignal | undefined
+    let started!: () => void
+    const reading = new Promise<void>((resolve) => (started = resolve))
+    const ocr: Ocr = {
+      read: (_file, _pages, s) =>
+        new Promise((_resolve, reject) => {
+          signal = s
+          started()
+          s?.addEventListener('abort', () => reject(new DOMException('annullata', 'AbortError')))
+        }),
+      close() {},
+    }
+    const { service, sent, request, hello, userData } = setup({ extract, ocr })
+    await hello()
+    const pending = service.handle({ type: 'extract', id: 900, path: join(userData, 'scansione.pdf'), maxOcrPages: 5 })
+    await reading
+    expect(signal?.aborted).toBe(false)
+    expect(await request('cancel', { re: 900 })).toMatchObject({ ok: true })
+    expect(signal?.aborted).toBe(true)
+    await pending
+    expect(sent.find((m) => m.type === 'reply' && m.re === 900)).toMatchObject({ ok: false, code: 'aborted' })
+    // Annullare una richiesta che non c'è (o già finita) non fa niente.
+    expect(await request('cancel', { re: 12345 })).toMatchObject({ ok: true })
   })
 
   it('documentText dà il testo di un documento pronto dei Documenti; null per uno fuori, mancante o non pronto', async () => {

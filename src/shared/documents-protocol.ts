@@ -4,7 +4,7 @@
 //
 //   principale → documenti (ognuno con `id`, la risposta è `reply` con `re` uguale):
 //     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract ·
-//     documentText · keywordIn · shutdown
+//     documentText · keywordIn · cancel · shutdown
 //   documenti → principale: reply · status.changed · log
 import { z } from 'zod'
 import { isAbsolutePath } from './paths'
@@ -64,6 +64,8 @@ export const toDocuments = z.discriminatedUnion('type', [
     pathPrefix: absolute,
     limit: z.number().int().positive().max(1000),
   }),
+  /** Ferma l'estrazione `re` (chi l'ha chiesta ha rinunciato): l'OCR in corso si interrompe. */
+  z.strictObject({ type: z.literal('cancel'), id, re: id }),
   z.strictObject({ type: z.literal('shutdown'), id }),
 ])
 export type ToDocuments = z.infer<typeof toDocuments>
@@ -123,6 +125,7 @@ export const replyBodies = {
   extract: z.strictObject({ text: z.string().nullable(), unread: count }),
   documentText: z.string().nullable(),
   keywordIn: z.array(z.strictObject({ path: z.string(), page: z.number().int().nullable(), text: z.string() })).max(1000),
+  cancel: empty,
   shutdown: empty,
 } satisfies Record<DocumentsRequestType, z.ZodType>
 export type DocumentsReply<T extends DocumentsRequestType> = z.infer<(typeof replyBodies)[T]>

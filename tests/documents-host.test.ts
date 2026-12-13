@@ -49,6 +49,7 @@ class FakeChild implements EngineChild {
     extract: { text: 'testo estratto', unread: 0 },
     documentText: 'testo dall\'archivio',
     keywordIn: [{ path: '/cartella/a.pdf', page: 2, text: 'quando scade il contratto' }],
+    cancel: {},
     pause: {},
     resume: {},
     rebuild: {},
@@ -163,6 +164,19 @@ describe('il processo dei documenti visto dal principale', () => {
     const late = caught(host.keywordIn('p1', { query: 'x', pathPrefix: '/cartella', limit: 5 }))
     await vi.advanceTimersByTimeAsync(120_000)
     expect(await late).toMatchObject({ code: 'timeout' })
+  })
+
+  it('un\'estrazione annullata si ferma anche nel processo dei documenti', async () => {
+    const { host, children } = setup()
+    await host.open('p1', [{ kind: 'uploads' }])
+    children[0].answers.extract = undefined
+    const controller = new AbortController()
+    const pending = caught(host.extractPages('/cartella/a.pdf', 5, controller.signal))
+    const asked = children[0].sent.at(-1) as { type: string; id: number }
+    expect(asked.type).toBe('extract')
+    controller.abort()
+    expect(await pending).toMatchObject({ code: 'aborted' })
+    expect(children[0].sent.at(-1)).toMatchObject({ type: 'cancel', re: asked.id })
   })
 
   it('una risposta di errore del figlio fa fallire la richiesta con il suo codice', async () => {

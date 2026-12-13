@@ -64,6 +64,7 @@ const TIMEOUTS: Record<DocumentsRequestType, number> = {
   extract: 30 * 60_000,
   documentText: 60_000,
   keywordIn: 60_000,
+  cancel: 10_000,
   shutdown: SHUTDOWN_TIMEOUT,
 }
 
@@ -241,6 +242,8 @@ export class DocumentsHost {
           if (!this.waiting.delete(id)) return
           if (entry.timer) clearTimeout(entry.timer)
           reject({ code: 'aborted' })
+          // Un'estrazione tiene l'OCR occupato per minuti: si ferma anche di là, non solo l'attesa di qua.
+          if (type === 'extract' && this.child === child) this.send('cancel', { re: id }).catch(() => {})
         }
         signal.addEventListener('abort', onAbort, { once: true })
         const settle = () => signal.removeEventListener('abort', onAbort)
