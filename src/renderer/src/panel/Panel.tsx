@@ -12,7 +12,7 @@ import type { AutomationItem, AutomationList, AutomationServices, ConfirmItem, P
 import { stateText, stoppedText, whyText } from '../automations/words'
 import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { Dialog, DialogTexts, PromptDialog, ReviewDialog, StepDialog } from '../Dialog'
-import { moduleAsk, type AskingModule } from '../dialogs/ModuleHeader'
+import { innerAsking, moduleAsk, type AskingModule } from '../dialogs/ModuleHeader'
 import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
 import { translator } from '../i18n'
@@ -448,9 +448,10 @@ export function Panel(props: {
     if (dialog.kind === 'review') {
       const request = isObject(q.request) ? q.request : {}
       const message = str(request.message) || t('review.default')
-      const via = str(request.via)
       // Da un progetto incluso l'intestazione è del modulo interno che chiede, "in" quello esterno.
-      const who: AskingModule | null = asked && via ? { name: via.split(' › ').pop() ?? via, type: str(request.viaType) || 'approval', inside: asked.name } : asked
+      const who: AskingModule | null = asked
+        ? innerAsking(asked, { via: str(request.via), viaType: str(request.viaType), viaName: str(request.viaName), viaPath: str(request.viaPath) })
+        : null
       return (
         <ReviewDialog
           {...(who ? moduleAsk(t, lang, who) : {})}

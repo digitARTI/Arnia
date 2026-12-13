@@ -77,6 +77,8 @@ const reviewRequest = z.strictObject({
   notify: z.boolean(),
   via: text(2000).optional(),
   viaType: text(200).optional(),
+  viaName: text(2000).optional(),
+  viaPath: text(2000).optional(),
 })
 
 /** Nome e tipo del modulo che chiede: per l'intestazione delle finestre, anche nella coda del pannello. */

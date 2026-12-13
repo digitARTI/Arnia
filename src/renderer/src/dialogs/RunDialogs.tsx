@@ -11,7 +11,7 @@ import type { InputRequest, ReviewAsk, RunSession, StepAsk, UnknownAsk } from '.
 import { UnknownEffectDialog } from '../automations/UnknownEffectDialog'
 import { clip } from '../util'
 import type { Announce } from './common'
-import { moduleAsk, type AskingModule } from './ModuleHeader'
+import { innerAsking, moduleAsk, type AskingModule } from './ModuleHeader'
 
 /** Senza domande aperte restituisce undefined: decide chi chiama. */
 export function runDialog(ctx: {
@@ -79,10 +79,7 @@ export function runDialog(ctx: {
   if (review) {
     // Da un progetto incluso l'intestazione è del modulo interno che chiede, "in" quello esterno.
     const outer = asking(review.moduleId)
-    const who: AskingModule | null =
-      outer && review.via
-        ? { name: review.via.split(' › ').pop() ?? review.via, type: review.viaType ?? 'approval', inside: outer.name }
-        : outer
+    const who: AskingModule | null = outer ? innerAsking(outer, review) : null
     return (
       <ReviewDialog
         key={`review-${review.turn}`}

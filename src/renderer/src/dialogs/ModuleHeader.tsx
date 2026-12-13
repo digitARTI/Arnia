@@ -41,6 +41,18 @@ export function fromText(t: Translate, lang: Lang, module: AskingModule): string
   return module.inside ? t('dialog.from.inner', { name: module.name, kind, inside: module.inside }) : t('dialog.from', { name: module.name, kind })
 }
 
+/**
+ * Il modulo che chiede davvero, quando la richiesta arriva da un progetto incluso: il modulo interno,
+ * "in" quello esterno più il percorso (giro del ciclo, Sotto-agenti di mezzo). Le richieste di prima,
+ * senza `viaName`, ricavano il nome dall'ultimo pezzo di `via`.
+ */
+export function innerAsking(outer: AskingModule, request: { via?: string; viaType?: string; viaName?: string; viaPath?: string }): AskingModule {
+  if (!request.via) return outer
+  const name = request.viaName || (request.via.split(' › ').pop() ?? request.via)
+  const path = request.viaName ? request.viaPath : request.via.split(' › ').slice(0, -1).join(' › ')
+  return { name, type: request.viaType || 'approval', inside: [outer.name, path].filter(Boolean).join(' › ') }
+}
+
 /** L'intestazione e la descrizione da dare a una finestra aperta da questo modulo. */
 export function moduleAsk(t: Translate, lang: Lang, module: AskingModule): { header: ReactNode; description: string } {
   return { header: <ModuleHeader t={t} lang={lang} module={module} />, description: fromText(t, lang, module) }

@@ -57,6 +57,8 @@ describe('di che cosa è fatto un progetto', () => {
     // La descrizione è la descrizione del pulsante del nome, non parte del nome.
     const open = within(row).getByRole('button', { name: 'Bozza' })
     expect(document.getElementById(open.getAttribute('aria-describedby')!)?.textContent).toBe('Scrive una bozza')
+    // L'intestazione della riga è solo il nome: la descrizione non si ripete in ogni cella.
+    expect(within(row).getByRole('rowheader', { name: 'Bozza' })).toBeTruthy()
     // Un file che non si legge: la colonna lo dice, senza icone.
     const broken = within(table).getByRole('row', { name: /^rotto/ })
     const brokenMade = within(broken).getAllByRole('cell')[0]

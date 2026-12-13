@@ -423,6 +423,21 @@ describe('coda delle approvazioni', () => {
     await waitFor(() => expect(state.calls.find((c) => c.name === 'answerPending')?.args).toEqual(['p4', 'Note']))
   })
 
+  it('un’approvazione dentro un ciclo dice anche il giro, e un nome con “›” resta intero', async () => {
+    const inner = {
+      ...review,
+      question: {
+        moduleId: 'ciclo',
+        name: 'Per ogni frutto',
+        type: 'loop',
+        request: { ...review.question.request, via: '3 › Prima › poi', viaName: 'Prima › poi', viaPath: '3', viaType: 'approval' },
+      },
+    }
+    const { user } = setup({ pending: [inner] }, { target: { view: 'pending' } })
+    await user.click(await screen.findByRole('button', { name: /^Rispondi/ }))
+    expect(screen.getByRole('dialog', { description: 'Da Prima › poi, Approvazione umana, in Per ogni frutto › 3.' })).toBeTruthy()
+  })
+
   it('senza domande dice che non c’è niente, e axe è contento', async () => {
     setup({}, { target: { view: 'pending' } })
     expect(await screen.findByRole('heading', { name: 'Nessuna approvazione in attesa' })).toBeTruthy()

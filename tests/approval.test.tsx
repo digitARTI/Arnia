@@ -279,7 +279,7 @@ describe('Approvazione umana nell’interfaccia', () => {
     const user = await start(looped(true), 'uno, due')
     const seen: string[] = []
     for (let i = 0; i < 2; i++) {
-      const dialog = await screen.findByRole('dialog', { name: 'Controlla questo testo prima che il progetto vada avanti.', description: 'Da Controllo, Approvazione umana, in Per ogni riga.' })
+      const dialog = await screen.findByRole('dialog', { name: 'Controlla questo testo prima che il progetto vada avanti.', description: /^Da Controllo, Approvazione umana, in Per ogni riga › [12]\.$/ })
       expect(screen.getAllByRole('dialog')).toHaveLength(1)
       const box = within(dialog).getByRole('textbox') as HTMLTextAreaElement
       seen.push(box.value)

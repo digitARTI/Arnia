@@ -215,6 +215,10 @@ export interface ReviewRequest {
   via?: string
   /** Il tipo del modulo interno che chiede, quando c'è `via`: per l'intestazione della finestra. */
   viaType?: string
+  /** Il nome del modulo interno che chiede, a parte: `via` unisce i nomi con " › ", che può stare anche in un nome. */
+  viaName?: string
+  /** Dove sta quel modulo, dal modulo esterno in giù (giro del ciclo, Sotto-agenti di mezzo); vuoto se è subito dentro. */
+  viaPath?: string
   /** Identificativo deterministico della domanda, come `site` in ToolRequest: serve alla coda delle approvazioni. */
   site?: string
 }
@@ -514,6 +518,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
                     via: via({ moduleId: innerId, via: request.via }),
                     // Il tipo del modulo che chiede davvero: quello più interno.
                     viaType: request.via ? request.viaType : sub.modules.find((m) => m.id === innerId)?.type,
+                    viaName: request.via ? request.viaName : (sub.modules.find((m) => m.id === innerId)?.name ?? innerId),
+                    viaPath: [prefix, request.via ? sub.modules.find((m) => m.id === innerId)?.name : '', request.via ? request.viaPath : ''].filter(Boolean).join(' › '),
                     site: outerSite(request.site),
                   },
                   signal,

@@ -67,7 +67,7 @@ export function powersDialog(ctx: {
   const reads: Line[] = pick('read').map((p) => of(p, t('powers.read', { module: p.module, folder: folder(p.folder) })))
   const changes: Line[] = [
     ...writes.map((p) => of(p, t(p.asks ? 'powers.write.asks' : 'powers.write.free', { module: p.module, folder: folder(p.folder) }))),
-    ...moves.map((p) => of(p, t('powers.move', { module: p.module, folder: folder(p.folder) }))),
+    ...moves.map((p) => of(p, t(p.asks ? 'powers.move' : 'powers.move.free', { module: p.module, folder: folder(p.folder) }))),
   ]
   // La nota sulle cartelle chiude l'ultimo gruppo di file che c'è.
   const note: Line = { text: t('powers.files.note') }
@@ -77,7 +77,7 @@ export function powersDialog(ctx: {
     { id: 'models' as const, lines: models },
     { id: 'read' as const, lines: reads },
     { id: 'write' as const, lines: changes },
-    { id: 'mail' as const, lines: drafts.map((p) => of(p, t('powers.draft', { module: p.module }))) },
+    { id: 'mail' as const, lines: drafts.map((p) => of(p, t(p.asks ? 'powers.draft' : 'powers.draft.free', { module: p.module }))) },
     { id: 'web' as const, lines: pick('web').map((p) => of(p, t('powers.web', { module: p.module }))) },
     { id: 'servers' as const, lines: servers },
     { id: 'review' as const, lines: pick('review').map((p) => of(p, t('powers.review', { module: p.module }))) },

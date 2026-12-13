@@ -170,6 +170,39 @@ describe('Sotto-agente', () => {
     expect(asked[0][1].viaType).toBe('approval')
   })
 
+  it('un’approvazione due livelli sotto o dentro un ciclo manda il nome interno e il percorso a parte', async () => {
+    const approving = shell(
+      [
+        { id: 'domanda', type: 'input', name: 'Domanda', config: { question: '?' } },
+        { id: 'controllo', type: 'approval', name: 'Prima › poi', config: { message: 'Va bene?', allowEdit: false } },
+        { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+      ],
+      [link('domanda.text', 'controllo.text'), link('controllo.approved', 'risposta.text')],
+    )
+    const middle = shell(
+      [
+        { id: 'domanda', type: 'input', name: 'Domanda', config: { question: '?' } },
+        { id: 'mezzo', type: 'subagent', name: 'Mezzo', config: { project: approving } },
+        { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+      ],
+      [link('domanda.text', 'mezzo.domanda'), link('mezzo.risposta', 'risposta.text')],
+    )
+    const asked: ReviewRequest[] = []
+    const review = async (_moduleId: string, request: ReviewRequest) => {
+      asked.push(request)
+      return { approved: true, text: request.text }
+    }
+    await run(withSub(middle), 'Testo', { review })
+    expect(asked[0]).toMatchObject({ viaName: 'Prima › poi', viaPath: 'Mezzo', viaType: 'approval' })
+
+    asked.length = 0
+    await run(withLoop({ project: approving }), 'mela\npera', { review })
+    expect(asked.map((r) => [r.viaName, r.viaPath])).toEqual([
+      ['Prima › poi', '1'],
+      ['Prima › poi', '2'],
+    ])
+  })
+
   it('rifiuta troppi progetti uno dentro l’altro', async () => {
     let p = withSub(assistant())
     for (let i = 0; i < 6; i++) {

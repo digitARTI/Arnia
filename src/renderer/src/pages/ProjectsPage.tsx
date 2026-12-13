@@ -345,7 +345,8 @@ export function ProjectsPage(props: {
                       {entry.name}
                     </button>
                     {entry.description && (
-                      <span className="project-desc" id={`${descId}-${entry.file}`}>
+                      // Nascosta all'albero: la si sente come descrizione del pulsante, non in ogni cella della riga.
+                      <span className="project-desc" id={`${descId}-${entry.file}`} aria-hidden="true">
                         {entry.description}
                       </span>
                     )}

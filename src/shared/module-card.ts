@@ -182,6 +182,9 @@ export function signsOf(
     if (type === 'agent' && config.writeFiles === true && config.confirmWrites !== 'always') signs.add('asks')
     return sorted(signs)
   }
+  // Salva in un file, Sposta file e Salva bozza email: con "senza chiedere" (confirmWrites 'always',
+  // anche solo in un file ricevuto) il segno non promette di chiedere: è la stessa regola del motore.
+  if (config.confirmWrites === 'always') return signsOfType(type).filter((s) => s !== 'asks')
   return signsOfType(type)
 }
 

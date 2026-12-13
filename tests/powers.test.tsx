@@ -345,6 +345,23 @@ describe('il riepilogo nell’interfaccia', () => {
     expect(asks.signs).toBe('Chiede il permesso. Resta sul computer.')
   })
 
+  it('Sposta file e Salva bozza email "senza chiedere" non promettono di chiedere', async () => {
+    const project = make(
+      'Sposta',
+      [
+        { id: 'domanda', type: 'input', name: 'Domanda', config: { question: 'Domanda?' } },
+        { id: 'sposta', type: 'moveFile', name: 'Sposta', config: { folder: 'C:\\L', confirmWrites: 'always' } },
+        { id: 'bozza', type: 'emailDraft', name: 'Bozza', config: { confirmWrites: 'always' } },
+      ],
+      [link('domanda.text', 'sposta.text'), link('domanda.text', 'bozza.text')],
+    )
+    const { lines, signs } = await open(project)
+    expect(signs).not.toContain('Chiede il permesso')
+    expect(lines('write').join(' ')).not.toContain('Chiede il permesso')
+    expect(lines('write')[0]).toContain('senza chiedere')
+    expect(lines('mail')[0]).toContain('senza chiedere')
+  })
+
   it('chi scrive senza chiedere non ha il segno', async () => {
     const free = await open(single({ writeFiles: true, folder: 'C:\\L', confirmWrites: 'always' }))
     expect(free.signs).toBe('Resta sul computer.')

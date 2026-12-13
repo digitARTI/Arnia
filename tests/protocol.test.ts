@@ -88,6 +88,7 @@ describe('dal motore al principale', () => {
     { v, type: 'run.ask', runId: 'r1', askId: 'a2', kind: 'review', payload: { moduleId: 'm', request: { message: 'ok?', text: 't', allowEdit: true, notify: false } } },
     { v, type: 'run.ask', runId: 'r1', askId: 'a3', kind: 'step', payload: { moduleId: 'm', received: ['x'] }, automationId: 'a' },
     { v, type: 'run.ask', runId: 'r1', askId: 'a4', kind: 'review', payload: { moduleId: 'm', name: 'Controllo', type: 'approval', request: { message: 'ok?', text: 't', allowEdit: true, notify: false, via: 'Dentro', viaType: 'approval' } } },
+    { v, type: 'run.ask', runId: 'r1', askId: 'a5', kind: 'review', payload: { moduleId: 'm', name: 'Ciclo', type: 'loop', request: { message: 'ok?', text: 't', allowEdit: true, notify: false, via: '2 › A › B', viaType: 'approval', viaName: 'A › B', viaPath: '2' } } },
     { v, type: 'run.ask', runId: 'r1', askId: 'a5', kind: 'input', payload: { moduleId: 'm', name: 'Domanda', type: 'input', question: 'Che cosa?' } },
     { v, type: 'run.ended', runId: 'r1', outcome: 'done', summary: '' },
     { v, type: 'gate.begin', id: 1, runId: 'r1', project: {}, automationId: 'a', trigger: { kind: 'schedule', config: {} } },

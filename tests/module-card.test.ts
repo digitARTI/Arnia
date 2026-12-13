@@ -52,6 +52,12 @@ describe('i segni del modulo configurato, per le Proprietà', () => {
     expect(signsOf({ type: 'agent', config: { profile: 'ollama', writeFiles: true, confirmWrites: 'always' } }, { localProfile: local })).not.toContain('asks')
     expect(signsOf({ type: 'agent', config: { profile: 'ollama', writeFiles: true, confirmWrites: 'ask' } }, { localProfile: local })).toContain('asks')
   })
+  it('Salva in un file, Sposta file e Salva bozza email con "senza chiedere" non promettono di chiedere', () => {
+    for (const type of ['saveFile', 'moveFile', 'emailDraft']) {
+      expect(signsOf({ type, config: { confirmWrites: 'always' } }, { localProfile: local })).not.toContain('asks')
+      expect(signsOf({ type, config: {} }, { localProfile: local })).toContain('asks')
+    }
+  })
   it('un Sotto-agente mostra i segni del progetto incluso', () => {
     const inner = addModule(emptyProject('Dentro'), builtinModules.get('saveFile')!, 'Salva').project
     const signs = signsOf({ type: 'subagent', config: { project: inner } }, { localProfile: local })
