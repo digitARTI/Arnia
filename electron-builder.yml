@@ -76,9 +76,11 @@ mac:
         - dist/ort.node.min.js
         - dist/ort-wasm-simd-threaded.mjs
         - dist/ort-wasm-simd-threaded.wasm
-        - node_modules/onnxruntime-common/package.json
-        - 'node_modules/onnxruntime-common/dist/cjs/*.js'
-        - node_modules/onnxruntime-common/dist/cjs/package.json
+    # Il suo onnxruntime-common (una versione diversa da quello di onnxruntime-node): a parte, perché il filtro qui
+    # sopra non copia le cartelle node_modules annidate.
+    - from: node_modules/onnxruntime-web/node_modules/onnxruntime-common
+      to: node_modules/onnxruntime-web/node_modules/onnxruntime-common
+      filter: [package.json, 'dist/cjs/*.js', dist/cjs/package.json]
     # L'aiutante OCR (src/documents/ocr.ts), universale: lo compila build/ocr/mac/compila.sh in prepacchetto:mac.
     # Resources/ocr/mac come build/ocr/mac in sviluppo.
     - from: build/ocr/mac/arnia-ocr
