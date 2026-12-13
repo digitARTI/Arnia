@@ -21,6 +21,7 @@ import { createReadStream } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chunkDocument, DOCUMENT_MAX_BYTES, type PageText } from '../shared/documents'
+import { isInsideFolder } from '../shared/paths'
 import { EmbedderUnavailableError, type Embedder } from './embedder'
 import { kindOf, type extract as extractFn } from './extract'
 import { OcrError, type Ocr } from './ocr'
@@ -96,6 +97,8 @@ export interface IndexerDeps {
   /** Nomi di file e motivi, mai il contenuto. */
   onLog?(level: LogLevel, text: string): void
   limits?: Partial<IndexLimits>
+  /** Cartelle in cui non si entra mai, anche se stanno dentro una fonte: quella dei dati di Arnia. */
+  exclude?: string[]
 }
 
 interface Item {
@@ -537,6 +540,9 @@ export function createIndexer(deps: IndexerDeps): Indexer {
   }
 
   async function walk(root: string, recursive: boolean, found: Map<string, Sig>, budget: { left: number }): Promise<Walk> {
+    // Una fonte che sta già dentro una cartella esclusa (i caricati) si legge tutta.
+    const skip = (deps.exclude ?? []).filter((folder) => !isInsideFolder(folder, root))
+    const excluded = (dir: string) => skip.some((folder) => isInsideFolder(folder, dir))
     const dirs: { dir: string; rel: string; depth: number }[] = [{ dir: root, rel: '', depth: 0 }]
     let complete = true
     for (let entry = dirs.shift(); entry; entry = dirs.shift()) {
@@ -558,6 +564,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
         const rel = entry.rel ? `${entry.rel}/${d.name}` : d.name
         if (d.isDirectory()) {
           if (!recursive) continue
+          if (excluded(join(entry.dir, d.name))) continue
           if (entry.depth + 1 > limits.depth) {
             truncated = true
             complete = false

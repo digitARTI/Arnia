@@ -105,6 +105,7 @@ interface Setup {
   recursive?: boolean
   clock?: ReturnType<typeof fakeClock>
   roots?: (source: number) => string
+  exclude?: string[]
 }
 
 function setup(opts: Setup) {
@@ -127,6 +128,7 @@ function setup(opts: Setup) {
     onStatus: (status) => statuses.push({ at: clock.now(), status }),
     onLog: (level, text) => logs.push({ level, text }),
     limits: opts.limits,
+    ...(opts.exclude ? { exclude: opts.exclude } : {}),
   })
   const entry = { store, indexer }
   opened.push(entry)
@@ -302,6 +304,14 @@ describe('indicizzatore: lettura delle fonti', () => {
     expect(docs['foto.heic']).toMatchObject({ state: 'skipped', reason: 'no-codec' })
     expect(t.indexer.skipped()).toContainEqual({ name: 'foto.heic', reason: 'no-codec', folder: root })
     expect(t.indexer.status()).toMatchObject({ skipped: 2, ocrUnavailable: false })
+  })
+
+  it('non entra nella cartella dei dati di Arnia, anche se sta dentro una fonte', async () => {
+    const root = folder({ 'nota.txt': 'una nota', 'Arnia/documenti/p1/archivio.sqlite': 'x', 'Arnia/altro.txt': 'dati' })
+    const t = setup({ root, exclude: [join(root, 'Arnia')] })
+    await t.indexer.sync()
+    await t.indexer.idle()
+    expect(Object.keys(byRel(t.store))).toEqual(['nota.txt'])
   })
 
   it('senza lingua OCR segna ocr-language e prosegue', async () => {
@@ -797,6 +807,46 @@ describe('sorveglianza delle cartelle', () => {
     vi.advanceTimersByTime(60_000)
     expect(onChange).toHaveBeenCalledTimes(1)
     watcher.close()
+  })
+
+  it('una cartella che cambia di continuo si ricontrolla al più una volta ogni 30 s', () => {
+    vi.useFakeTimers()
+    const w = fakeWatch()
+    const onChange = vi.fn()
+    const watcher = watchSources({ roots: ['/a'], onChange, watch: w.watch })
+    w.emit('uno.txt')
+    vi.advanceTimersByTime(500)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    // Un cambiamento al secondo per un minuto: uno solo ogni 30 s, e l'ultimo non si perde.
+    for (let i = 0; i < 60; i++) {
+      w.emit(`f${i}.txt`)
+      vi.advanceTimersByTime(1000)
+    }
+    // Partiti a 0,5 s, 30,5 s e 60,5 s: mai due a meno di 30 s.
+    expect(onChange).toHaveBeenCalledTimes(3)
+    vi.advanceTimersByTime(120_000)
+    expect(onChange).toHaveBeenCalledTimes(3)
+    watcher.close()
+  })
+
+  it('i cambiamenti nella cartella dei dati di Arnia non contano (l\'archivio stesso scrive lì)', () => {
+    vi.useFakeTimers()
+    const w = fakeWatch()
+    const onChange = vi.fn()
+    const watcher = watchSources({ roots: ['/casa'], onChange, watch: w.watch, exclude: ['/casa/Library/Application Support/Arnia'] })
+    w.emit(join('Library', 'Application Support', 'Arnia', 'documenti', 'p1', 'archivio.sqlite-wal'))
+    vi.advanceTimersByTime(1000)
+    expect(onChange).not.toHaveBeenCalled()
+    w.emit(join('Documenti', 'nota.txt'))
+    vi.advanceTimersByTime(500)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    watcher.close()
+    // I caricati stanno dentro la cartella dei dati: la loro sorveglianza conta tutto.
+    const uploads = watchSources({ roots: ['/casa/Library/Application Support/Arnia/documenti/p1/caricati'], onChange, watch: w.watch, exclude: ['/casa/Library/Application Support/Arnia'] })
+    w.emit('nota.txt')
+    vi.advanceTimersByTime(30_000)
+    expect(onChange).toHaveBeenCalledTimes(2)
+    uploads.close()
   })
 
   it('chiudere ferma l\'attesa e le sorveglianze', () => {

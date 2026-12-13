@@ -4,10 +4,14 @@
 // sparita) o si rompe dopo ('error'), si ripiega su un controllo ogni 60 s. Il sync all'apertura del progetto e al
 // risveglio del computer lo fa chi apre il progetto, non questo file.
 import { watch as fsWatch } from 'node:fs'
+import { join } from 'node:path'
+import { isInsideFolder } from '../shared/paths'
 import { ignoredName } from './indexer'
 
 export const DEBOUNCE_MS = 500
 export const POLL_MS = 60_000
+/** Tra due ricontrolli dovuti a cambiamenti, almeno questo: una cartella che cambia di continuo non si rilegge sempre. */
+export const MIN_GAP_MS = 30_000
 
 type Listener = (event: string, filename: string | Buffer | null) => void
 interface WatchHandle {
@@ -30,20 +34,39 @@ function ignored(filename: string | Buffer | null): boolean {
     .some((part) => part !== '' && ignoredName(part))
 }
 
-export function watchSources(opts: { roots: string[]; onChange(): void; watch?: WatchFn }): SourceWatcher {
+/**
+ * `exclude`: cartelle i cui cambiamenti non contano (la cartella dei dati di Arnia: se sta dentro una fonte, ogni
+ * scrittura dell'archivio farebbe ripartire la lettura, che scrive nell'archivio…).
+ */
+export function watchSources(opts: { roots: string[]; onChange(): void; watch?: WatchFn; exclude?: string[] }): SourceWatcher {
   const watch: WatchFn = opts.watch ?? ((root, options, listener) => fsWatch(root, options, listener))
+  const exclude = opts.exclude ?? []
   const handles: WatchHandle[] = []
   let debounce: ReturnType<typeof setTimeout> | null = null
   let poll: ReturnType<typeof setInterval> | null = null
   let closed = false
+  /** Quando è partito l'ultimo ricontrollo dovuto a un cambiamento. */
+  let lastRun = Number.NEGATIVE_INFINITY
+
+  const fire = () => {
+    debounce = null
+    if (closed) return
+    // Troppo presto dall'ultimo: si rimanda, e i cambiamenti di questo intervallo si guardano tutti insieme.
+    const wait = lastRun + MIN_GAP_MS - Date.now()
+    if (wait > 0) {
+      debounce = setTimeout(fire, wait)
+      return
+    }
+    lastRun = Date.now()
+    opts.onChange()
+  }
 
   const changed = () => {
     if (closed) return
+    // Un ricontrollo già rimandato per l'intervallo minimo resta com'è; altrimenti si aspettano 500 ms di calma.
+    if (debounce && lastRun + MIN_GAP_MS > Date.now()) return
     if (debounce) clearTimeout(debounce)
-    debounce = setTimeout(() => {
-      debounce = null
-      if (!closed) opts.onChange()
-    }, DEBOUNCE_MS)
+    debounce = setTimeout(fire, DEBOUNCE_MS)
   }
 
   const startPolling = () => {
@@ -55,9 +78,13 @@ export function watchSources(opts: { roots: string[]; onChange(): void; watch?: 
   }
 
   for (const root of opts.roots) {
+    // Una fonte che sta già dentro la cartella esclusa (i caricati) si sorveglia tutta.
+    const skip = exclude.filter((folder) => !isInsideFolder(folder, root))
     try {
       const handle = watch(root, { recursive: true }, (_event, filename) => {
-        if (!ignored(filename)) changed()
+        if (ignored(filename)) return
+        if (filename !== null && skip.some((folder) => isInsideFolder(folder, join(root, String(filename))))) return
+        changed()
       })
       handle.on('error', () => {
         try {

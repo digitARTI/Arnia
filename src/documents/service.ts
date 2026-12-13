@@ -190,11 +190,18 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
           if (!closed) deps.send({ type: 'status.changed', projectId, status: { ...status, vectors: vectorsMode(emb !== null, status.needsVectors, store.vec) } })
         },
         onLog: log,
+        // La cartella dei dati di Arnia (l'archivio stesso, i caricati degli altri progetti) non è mai una fonte.
+        exclude: [ready().userData],
       })
       if (paused.has(projectId)) indexer.pause()
       let watcher: SourceWatcher | null = null
       if (full) {
-        watcher = watchSources({ roots: [...new Set(roots.values())], onChange: () => void indexer.sync(), watch: deps.watch })
+        watcher = watchSources({
+          roots: [...new Set(roots.values())],
+          onChange: () => void indexer.sync(),
+          watch: deps.watch,
+          exclude: [ready().userData],
+        })
         void indexer.sync()
       }
       const project: Project = { store, indexer, watcher, full, sources: JSON.stringify(sources), idle: null, rebuilding: false }
