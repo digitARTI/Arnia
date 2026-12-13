@@ -1,7 +1,7 @@
 // Operazioni sul grafo del progetto: validazione, struttura ad albero, modifiche.
 import { compatible, type ModuleDefinition, type PortDef, type Registry } from './modules'
 import { badFieldNames, fieldNames, references, slotOf } from './variables'
-import { definitionOf, embedded, fieldNeeded } from './modules'
+import { definitionOf, embedded, fieldNeeded, fieldShown, UNKNOWN_CONTEXT, type FieldContext } from './modules'
 import type { Project, ProjectModule } from './project'
 
 export type ProblemCode =
@@ -70,7 +70,7 @@ export function hasCycle(project: Project): boolean {
   return project.modules.some((m) => visit(m.id))
 }
 
-export function validate(project: Project, registry: Registry, depth = 0): Problem[] {
+export function validate(project: Project, registry: Registry, depth = 0, ctx: FieldContext = UNKNOWN_CONTEXT): Problem[] {
   const problems: Problem[] = []
   const byId = new Map<string, ProjectModule>()
   for (const m of project.modules) {
@@ -84,7 +84,8 @@ export function validate(project: Project, registry: Registry, depth = 0): Probl
       continue
     }
     for (const f of def.fields) {
-      if (fieldNeeded(f, m.config) && isEmpty(m.config[f.id])) {
+      // Un campo che con questa configurazione non ha effetto non si mostra, e quindi non è mai richiesto.
+      if (fieldShown(f, m.config, ctx) && fieldNeeded(f, m.config) && isEmpty(m.config[f.id])) {
         problems.push({ code: 'missing-field', moduleId: m.id, fieldId: f.id })
       }
     }
@@ -117,7 +118,7 @@ export function validate(project: Project, registry: Registry, depth = 0): Probl
         depth < MAX_DEPTH &&
         count('output') >= 1 &&
         (m.type !== 'loop' || count('input') === 1) &&
-        validate(sub, registry, depth + 1).length === 0
+        validate(sub, registry, depth + 1, ctx).length === 0
       if (!usable) problems.push({ code: 'sub-invalid', moduleId: m.id, fieldId: 'project' })
     }
     for (const port of def.inputs) {

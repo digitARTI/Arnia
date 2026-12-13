@@ -34,6 +34,10 @@ export interface FieldDef {
   requiredUnless?: { field: string; values: string[] }
   /** Mostrato solo in modalità avanzata. */
   advanced?: boolean
+  /** La scheda delle Proprietà in cui sta, nei moduli a schede. Senza: la principale. */
+  tab?: FieldTab
+  /** Vero se, con questa configurazione, il campo ha effetto. Senza: sempre. Un campo che non ha effetto non si mostra. */
+  shownWhen?: (config: Record<string, unknown>, ctx: FieldContext) => boolean
   options?: { value: string; label: Localized }[]
   /** Per una scelta da elenco le cui voci arrivano dal sistema: servizi disponibili o modelli installati. */
   source?: 'profiles' | 'models'
@@ -64,6 +68,8 @@ export interface ModuleDefinition {
   dataMayLeaveDevice: boolean
   /** Per i moduli le cui porte dipendono dalla configurazione: sostituiscono inputs e outputs. */
   ports?(config: Record<string, unknown>): { inputs: PortDef[]; outputs: PortDef[] }
+  /** Il nome della scheda principale: c'è solo nei moduli le cui Proprietà si dividono in schede. */
+  mainTab?: Localized
   /** Riassunto di una riga della configurazione, per la vista struttura. */
   summarize(config: Record<string, unknown>, lang: Lang): string
 }
@@ -91,6 +97,48 @@ export function fieldNeeded(field: FieldDef, config: Record<string, unknown>): b
   if (field.requiredWhen?.some((other) => config[other] === true || (typeof config[other] === 'string' && config[other] !== ''))) return true
   const unless = field.requiredUnless
   return unless !== undefined && !unless.values.includes(String(config[unless.field] ?? ''))
+}
+
+/** Le schede delle Proprietà, nell'ordine in cui compaiono. */
+export type FieldTab = 'main' | 'tools' | 'costs' | 'failure'
+
+/** Che cosa serve sapere del computer per decidere se un campo ha effetto. */
+export interface FieldContext {
+  /** Vero se il servizio è su questo computer, falso se è in rete, `undefined` se non si sa: nel dubbio, a vista. */
+  localProfile: (id: string) => boolean | undefined
+}
+
+/** Il contesto di chi non conosce i servizi: ogni campo che dipende da loro resta a vista. */
+export const UNKNOWN_CONTEXT: FieldContext = { localProfile: () => undefined }
+
+/** I nomi delle schede. Quello della principale cambia con il modulo (`mainTab`). */
+export const FIELD_TABS: { id: FieldTab; label: Localized }[] = [
+  { id: 'main', label: { it: 'Impostazioni', en: 'Settings' } },
+  { id: 'tools', label: { it: 'Cosa può usare', en: 'What it can use' } },
+  { id: 'costs', label: { it: 'Costi e riserva', en: 'Costs and backup' } },
+  { id: 'failure', label: { it: 'Se non riesce', en: 'If it fails' } },
+]
+
+/** Vero se, con questa configurazione, il campo ha effetto e quindi si mostra. */
+export function fieldShown(field: FieldDef, config: Record<string, unknown>, ctx: FieldContext): boolean {
+  return field.shownWhen ? field.shownWhen(config, ctx) : true
+}
+
+/** I campi da mostrare: quelli che hanno effetto, e gli avanzati solo se richiesti. */
+export function visibleFields(
+  def: ModuleDefinition,
+  config: Record<string, unknown>,
+  ctx: FieldContext,
+  opts: { advanced: boolean },
+): FieldDef[] {
+  return def.fields.filter((f) => (opts.advanced || !f.advanced) && fieldShown(f, config, ctx))
+}
+
+/** Le schede che hanno almeno uno di questi campi; nessuna per un modulo che non si divide in schede. */
+export function tabsOf(def: ModuleDefinition, fields: FieldDef[]): FieldTab[] {
+  if (!def.mainTab) return []
+  const used = new Set(fields.map((f) => f.tab ?? 'main'))
+  return FIELD_TABS.map((t) => t.id).filter((id) => used.has(id))
 }
 
 export function compatible(from: PortType, to: PortType): boolean {
@@ -224,6 +272,8 @@ const model: ModuleDefinition = {
     },
     {
       id: 'priceIn',
+      tab: 'costs',
+      shownWhen: (c, ctx) => ctx.localProfile(str(c.profile)) !== true,
       label: { it: 'Prezzo del testo inviato, in dollari per milione di token', en: 'Price of the text sent, in dollars per million tokens' },
       help: {
         it: 'Lo trovi nel listino del servizio a chiave e serve a calcolare la spesa. Se lo lasci vuoto, la spesa di questo modulo non viene calcolata. Per un modello sul computer non serve, perché non costa nulla.',
@@ -234,6 +284,8 @@ const model: ModuleDefinition = {
     },
     {
       id: 'priceOut',
+      tab: 'costs',
+      shownWhen: (c, ctx) => ctx.localProfile(str(c.profile)) !== true,
       label: { it: 'Prezzo del testo ricevuto, in dollari per milione di token', en: 'Price of the text received, in dollars per million tokens' },
       help: {
         it: 'Di solito è più alto del prezzo del testo inviato. Lo trovi nello stesso listino.',
@@ -244,6 +296,7 @@ const model: ModuleDefinition = {
     },
     {
       id: 'backupProfile',
+      tab: 'costs',
       label: { it: 'Servizio di riserva', en: 'Backup service' },
       help: {
         it: 'Se il servizio principale non risponde, anche dopo i tentativi, Arnia passa a questo. Va bene un programma sul computer, che non costa nulla.',
@@ -256,6 +309,8 @@ const model: ModuleDefinition = {
     },
     {
       id: 'backupModel',
+      tab: 'costs',
+      shownWhen: (c) => str(c.backupProfile) !== '',
       label: { it: 'Modello di riserva', en: 'Backup model' },
       help: {
         it: 'Uno dei modelli installati nel servizio di riserva.',
@@ -269,6 +324,8 @@ const model: ModuleDefinition = {
     },
     {
       id: 'backupPriceIn',
+      tab: 'costs',
+      shownWhen: (c, ctx) => str(c.backupProfile) !== '' && ctx.localProfile(str(c.backupProfile)) !== true,
       label: { it: 'Prezzo della riserva per il testo inviato, in dollari per milione di token', en: 'Backup price of the text sent, in dollars per million tokens' },
       help: {
         it: 'Lo trovi nel listino del servizio di riserva e serve a calcolare la spesa quando si passa alla riserva. Se lo lasci vuoto, una riserva in rete non parte quando c’è un limite di spesa. Per una riserva sul computer non serve, perché non costa nulla.',
@@ -279,6 +336,8 @@ const model: ModuleDefinition = {
     },
     {
       id: 'backupPriceOut',
+      tab: 'costs',
+      shownWhen: (c, ctx) => str(c.backupProfile) !== '' && ctx.localProfile(str(c.backupProfile)) !== true,
       label: { it: 'Prezzo della riserva per il testo ricevuto, in dollari per milione di token', en: 'Backup price of the text received, in dollars per million tokens' },
       help: {
         it: 'Di solito è più alto del prezzo del testo inviato. Lo trovi nello stesso listino della riserva.',
@@ -289,6 +348,8 @@ const model: ModuleDefinition = {
     },
     {
       id: 'backupOnCap',
+      tab: 'costs',
+      shownWhen: (c) => str(c.backupProfile) !== '',
       label: { it: 'Usa la riserva anche quando il limite di spesa è raggiunto', en: 'Use the backup also when the spending limit is reached' },
       help: {
         it: 'Invece di fermarsi al limite, continua con la riserva. Ha senso con una riserva sul computer: una riserva in rete senza prezzo non parte mai, se c’è un limite.',
@@ -299,6 +360,7 @@ const model: ModuleDefinition = {
     },
     {
       id: 'fields',
+      tab: 'failure',
       label: { it: 'Campi della risposta', en: 'Fields of the answer' },
       help: {
         it: 'Se lo lasci vuoto, il modello risponde con un testo libero. Se scrivi dei nomi separati da virgola, per esempio "categoria, urgenza, riassunto", il modello deve rispondere con quei campi, e ogni campo diventa un’uscita del modulo da collegare ad altri moduli. I nomi non hanno spazi.',
@@ -316,6 +378,7 @@ const model: ModuleDefinition = {
   permissions: ['network', 'secrets'],
   sideEffects: false,
   dataMayLeaveDevice: true,
+  mainTab: { it: 'Modello', en: 'Model' },
   summarize: (c) => [str(c.model), str(c.profile)].filter(Boolean).join(', '),
 }
 
@@ -347,6 +410,7 @@ const agent: ModuleDefinition = {
     ...modelFields(model),
     {
       id: 'readFiles',
+      tab: 'tools',
       label: { it: 'Può leggere i file della cartella di lavoro', en: 'Can read the files of the working folder' },
       help: {
         it: 'Elenca, legge e cerca nei file di testo della cartella scelta qui sotto, e solo di quella.',
@@ -357,6 +421,7 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'writeFiles',
+      tab: 'tools',
       label: { it: 'Può scrivere file nella cartella di lavoro', en: 'Can write files in the working folder' },
       help: {
         it: 'Crea o sostituisce file di testo nella cartella scelta. Prima di ogni scrittura ti chiede il permesso.',
@@ -367,6 +432,8 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'folder',
+      tab: 'tools',
+      shownWhen: (c) => c.readFiles === true || c.writeFiles === true,
       label: { it: 'Cartella di lavoro', en: 'Working folder' },
       help: {
         it: "L'unica cartella che l'agente può toccare. La scegli tu, con la finestra di sistema.",
@@ -377,6 +444,7 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'web',
+      tab: 'tools',
       label: { it: 'Può leggere pagine web', en: 'Can read web pages' },
       help: {
         it: 'Legge il testo di pagine web pubbliche. Gli indirizzi che apre escono dal computer. Non può raggiungere questo computer né la rete locale.',
@@ -387,6 +455,8 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'sourcesTitle',
+      tab: 'tools',
+      shownWhen: (c) => c.web === true,
       label: { it: 'Titolo dell’elenco delle pagine lette', en: 'Title of the list of pages read' },
       help: {
         it: 'Se scrivi un titolo, per esempio "Fonti:", Arnia aggiunge in fondo alla risposta gli indirizzi delle pagine web lette davvero. L’elenco lo scrive Arnia, non il modello. Se lo lasci vuoto, non c’è nessun elenco.',
@@ -397,6 +467,7 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'servers',
+      tab: 'tools',
       label: { it: 'Server MCP', en: 'MCP servers' },
       help: {
         it: "L'agente può usare gli strumenti dei server scelti. I server si aggiungono con il comando Server MCP, nel menu Agente. Lì decidi anche quali strumenti chiedono il permesso.",
@@ -406,6 +477,8 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'confirmWrites',
+      tab: 'tools',
+      shownWhen: (c) => c.writeFiles === true,
       label: { it: 'Scrittura dei file', en: 'Writing files' },
       help: {
         it: 'Se chiederti il permesso prima di ogni scrittura.',
@@ -421,6 +494,7 @@ const agent: ModuleDefinition = {
     },
     {
       id: 'maxTurns',
+      tab: 'failure',
       label: { it: 'Numero massimo di giri', en: 'Maximum number of turns' },
       help: {
         it: "Quante volte l'agente può interrogare il modello prima di fermarsi.",
@@ -435,6 +509,7 @@ const agent: ModuleDefinition = {
   permissions: ['network', 'secrets', 'files.read', 'files.write'],
   sideEffects: true,
   dataMayLeaveDevice: true,
+  mainTab: { it: 'Modello', en: 'Model' },
   summarize: (c, lang) =>
     [
       str(c.model),
@@ -497,6 +572,7 @@ const knowledge: ModuleDefinition = {
   permissions: ['files.read'],
   sideEffects: false,
   dataMayLeaveDevice: false,
+  mainTab: { it: 'Impostazioni', en: 'Settings' },
   summarize: (c) => short(str(c.folder)),
 }
 
@@ -714,6 +790,7 @@ const condition: ModuleDefinition = {
     },
     {
       id: 'value',
+      shownWhen: (c) => !['empty', 'notEmpty'].includes(str(c.test)),
       label: { it: 'Parole', en: 'Words' },
       help: {
         it: 'Una parola o una frase. Più alternative si separano con una virgola: ne basta una. Le maiuscole non contano.',
@@ -996,6 +1073,7 @@ const loop: ModuleDefinition = {
     },
   ],
   ...subEffects,
+  mainTab: { it: 'Impostazioni', en: 'Settings' },
   summarize: subName,
 }
 
@@ -1005,6 +1083,7 @@ export const ERROR_PORT: PortDef = { id: 'error', label: { it: 'Non riesce', en:
 const errorFields: FieldDef[] = [
   {
     id: 'retries',
+    tab: 'failure',
     label: { it: 'Quante volte riprovare se non riesce', en: 'How many times to retry if it fails' },
     help: {
       it: 'Da 0 a 5. Riprova solo dopo errori che possono passare da soli, come un servizio che non risponde o è troppo occupato. Tra un tentativo e l’altro aspetta qualche secondo.',
@@ -1016,6 +1095,7 @@ const errorFields: FieldDef[] = [
   },
   {
     id: 'onError',
+    tab: 'failure',
     label: { it: 'Se alla fine non riesce', en: 'If in the end it fails' },
     help: {
       it: 'Con la strada Non riesce il modulo consegna anche su una strada in più ciò che aveva ricevuto: collegala a un altro modulo, per esempio un secondo Modello.',
