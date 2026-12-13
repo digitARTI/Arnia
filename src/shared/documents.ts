@@ -22,7 +22,7 @@ export const DOCUMENT_MAX_BYTES: Readonly<Record<'text' | 'pdf' | 'docx' | 'imag
 export function documentKind(name: string): 'pdf' | 'docx' | 'image' | null {
   if (/\.pdf$/i.test(name)) return 'pdf'
   if (/\.docx$/i.test(name)) return 'docx'
-  if (/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(name)) return 'image'
+  if (/\.(png|jpe?g|webp|tiff?|bmp|gif|heic|heif)$/i.test(name)) return 'image'
   return null
 }
 

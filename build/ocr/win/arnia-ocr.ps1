@@ -1,7 +1,8 @@
 # L'aiutante OCR di Arnia per Windows (src/documents/ocr.ts). PowerShell 5.1, già presente in Windows 10 e 11: niente
 # da installare. Legge da stdin una richiesta JSON per riga e risponde con una riga JSON su stdout:
 #   { "id", "file", "pages"?, "langs" } -> { "id", "pages": [{ "page", "text" }] }
-#   oppure { "id", "error": "no-language" | "unreadable" | "failed", "detail" }
+#   oppure { "id", "error": "no-language" | "no-codec" | "unreadable" | "failed", "detail" }
+# `no-codec`: una foto HEIC o HEIF senza il decodificatore del sistema (l'estensione «Estensioni immagini HEIF»).
 # Usa Windows.Media.Ocr e Windows.Data.Pdf (le API WinRT del sistema). Niente rete. Su stdout va solo il protocollo;
 # i messaggi per chi legge i log vanno su stderr.
 # Si avvia con: powershell.exe -NoProfile -ExecutionPolicy Bypass -File arnia-ocr.ps1
@@ -109,6 +110,17 @@ function Read-Bitmap($stream) {
   return Wait-Operation $operation ([Windows.Graphics.Imaging.SoftwareBitmap])
 }
 
+# Vero se Windows ha il decodificatore HEIF (l'estensione del Microsoft Store): senza, le foto HEIC non si leggono.
+function Test-HeifDecoder {
+  try {
+    $heif = [Windows.Graphics.Imaging.BitmapDecoder]::HeifDecoderId
+    foreach ($codec in [Windows.Graphics.Imaging.BitmapDecoder]::GetDecoderInformationEnumerator()) {
+      if ($codec.CodecId -eq $heif) { return $true }
+    }
+  } catch { }
+  return $false
+}
+
 function Read-Text($engine, $bitmap) {
   try {
     $result = Wait-Operation ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
@@ -162,11 +174,17 @@ function Invoke-Request($request) {
     return , $pages.ToArray()
   }
 
+  $heic = ([string] $request.file) -match '\.(heic|heif)$'
+  if ($heic -and -not (Test-HeifDecoder)) { throw [OcrFailure]::new('no-codec', 'manca il decodificatore HEIF di Windows') }
   try {
     $stream = Wait-Operation ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
   } catch { throw [OcrFailure]::new('unreadable', (Get-Detail $_.Exception)) }
   try {
-    try { $bitmap = Read-Bitmap $stream } catch { throw [OcrFailure]::new('unreadable', (Get-Detail $_.Exception)) }
+    try { $bitmap = Read-Bitmap $stream } catch {
+      # Una HEIC che il decodificatore non apre (per esempio senza le estensioni HEVC): lo stesso motivo.
+      if ($heic) { throw [OcrFailure]::new('no-codec', (Get-Detail $_.Exception)) }
+      throw [OcrFailure]::new('unreadable', (Get-Detail $_.Exception))
+    }
     $pages.Add([ordered] @{ page = $null; text = (Read-Text $engine $bitmap) })
     $bitmap.Dispose()
   } finally { $stream.Dispose() }

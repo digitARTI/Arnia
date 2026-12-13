@@ -59,6 +59,12 @@ describe.skipIf(process.platform !== 'darwin')('OCR del sistema: l\'aiutante del
     expect(pages[0].text).toContain('marzo')
   }, 60_000)
 
+  it('legge una foto HEIC del telefono', async () => {
+    const pages = await ocr.read(fx('foto.heic'), null)
+    expect(pages[0].text).toContain('contratto')
+    expect(pages[0].text).toContain('marzo')
+  }, 60_000)
+
   it('una pagina enorme si legge a meno di 300 dpi invece di rinunciare', async () => {
     const dir = cartellaTemporanea('arnia-ocr-')
     const file = join(dir, 'grande.pdf')

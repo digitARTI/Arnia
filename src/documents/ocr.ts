@@ -2,7 +2,7 @@
 // aperti e parlano a righe JSON su stdin/stdout:
 //   richiesta  { "id": 1, "file": "/percorso", "pages": [3, 4], "langs": ["it-IT", "en-US"] }   (niente pages per un'immagine)
 //   risposta   { "id": 1, "pages": [{ "page": 3, "text": "…" }] }
-//          o   { "id": 1, "error": "no-language" | "unreadable" | "failed", "detail": "…" }
+//          o   { "id": 1, "error": "no-language" | "no-codec" | "unreadable" | "failed", "detail": "…" }
 // Mac: build/ocr/mac/arnia-ocr (Vision, compilato da build/ocr/mac/compila.sh). Windows: build/ocr/win/arnia-ocr.ps1
 // (Windows.Media.Ocr con PowerShell 5.1, già presente nel sistema). Nessuno dei due usa la rete.
 //
@@ -18,7 +18,8 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
 import { join, win32 } from 'node:path'
 
-export type OcrCode = 'no-language' | 'unreadable' | 'failed' | 'unavailable'
+/** `no-codec`: il sistema non sa decodificare quel formato d'immagine (HEIC su un Windows senza l'estensione HEIF). */
+export type OcrCode = 'no-language' | 'no-codec' | 'unreadable' | 'failed' | 'unavailable'
 
 export class OcrError extends Error {
   code: OcrCode
@@ -54,7 +55,7 @@ interface Job {
   id?: number
 }
 
-const CODES = new Set<OcrCode>(['no-language', 'unreadable', 'failed'])
+const CODES = new Set<OcrCode>(['no-language', 'no-codec', 'unreadable', 'failed'])
 
 function abortError(): DOMException {
   return new DOMException('Lettura annullata', 'AbortError')

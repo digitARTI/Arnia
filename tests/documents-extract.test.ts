@@ -22,6 +22,9 @@ describe('estrazione del testo', () => {
     expect(kindOf('a.pdf')).toBe('pdf')
     expect(kindOf('a.docx')).toBe('docx')
     expect(kindOf('a.jpeg')).toBe('image')
+    // Le foto del telefono: HEIC e HEIF si leggono con l'OCR del sistema.
+    expect(kindOf('IMG_0001.HEIC')).toBe('image')
+    expect(kindOf('a.heif')).toBe('image')
     expect(kindOf('a.doc')).toBeNull()
     expect(kindOf('a.odt')).toBeNull()
     expect(kindOf('a.rtf')).toBeNull()

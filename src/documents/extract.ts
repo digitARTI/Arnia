@@ -12,7 +12,8 @@ type Kind = 'text' | 'html' | 'pdf' | 'docx' | 'image'
 const MIN_PAGE_CHARS = 20
 
 const TEXT = new Set(['.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.log', '.xml', '.yml', '.yaml', '.ini', '.srt'])
-const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff', '.bmp', '.gif'])
+/** Le immagini si leggono con l'OCR del sistema; HEIC e HEIF sono le foto del telefono (Mac: ImageIO; Windows: l'estensione HEIF). */
+const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff', '.bmp', '.gif', '.heic', '.heif'])
 
 export function kindOf(name: string): Kind | null {
   const ext = extname(name).toLowerCase()

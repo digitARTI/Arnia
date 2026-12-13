@@ -109,7 +109,8 @@ interface Sig {
   mtime: number
 }
 
-type Reason = 'ocr-language' | 'ocr-limit'
+/** Perché un documento è letto in parte (ocr-language, ocr-limit) o, per un'immagine, non letto (no-codec). */
+type Reason = 'ocr-language' | 'ocr-limit' | 'no-codec'
 
 function abortError(): Error {
   const error = new Error('Lettura fermata')
@@ -417,6 +418,12 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       } catch (error) {
         if (closed || isAbort(error)) throw abortError()
         const code = error instanceof OcrError ? error.code : 'failed'
+        if (code === 'no-codec') {
+          // Il sistema non sa leggere quel formato (HEIC su un Windows senza l'estensione HEIF): non letto, con il motivo.
+          reason = 'no-codec'
+          log('warn', `«${item.rel}»: formato d'immagine che il sistema non sa leggere`)
+          break
+        }
         if (code === 'no-language' || code === 'unavailable') {
           reason = 'ocr-language'
           if (code === 'unavailable') ocrUnavailable = true
@@ -456,7 +463,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     release()
     if (!(await unchanged(path, before))) return requeue(item)
     store.setSignature(item.id, before)
-    store.saveDocument(item.id, parents, children, vectors, done, reason)
+    store.saveDocument(item.id, parents, children, vectors, done, reason === 'no-codec' ? null : reason)
   }
 
   /** Rifà un gruppo di vettori mancanti (cambio di modello, o documenti letti senza embedder). Vero se ne ha fatti. */

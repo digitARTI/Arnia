@@ -14,7 +14,7 @@ import type { MessageKey, Translate } from '../i18n'
 import type { DocumentFolderInfo, DocumentsApi, DocumentsIndexStatus, DocumentsStatusReply, SkippedDocument } from '../services'
 
 /** I motivi per cui un documento resta non letto, come li scrive il processo dei documenti. */
-export const SKIP_REASONS = ['too-large', 'unsupported', 'protected', 'damaged', 'empty', 'unreadable', 'ocr-language', 'ocr-limit'] as const
+export const SKIP_REASONS = ['too-large', 'unsupported', 'protected', 'damaged', 'empty', 'unreadable', 'ocr-language', 'ocr-limit', 'no-codec'] as const
 
 /** Il tempo, sostituibile nelle prove: l'ora e un promemoria che si ripete. */
 export interface Clock {

@@ -16,7 +16,7 @@ export interface DocRow {
   mtime: number
   sha256: string
   state: 'ready' | 'pending' | 'skipped'
-  reason: Skip | 'ocr-language' | 'ocr-limit' | null
+  reason: Skip | 'ocr-language' | 'ocr-limit' | 'no-codec' | null
   ocrPages: number[]
 }
 

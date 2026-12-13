@@ -157,10 +157,15 @@ describe('OCR del sistema: il cliente', () => {
     expect(error).toBeInstanceOf(OcrError)
     expect((error as OcrError).code).toBe('no-language')
     expect((error as OcrError).message).toContain('nessuna lingua')
+    // Un formato d'immagine che il sistema non sa leggere (HEIC su un Windows senza l'estensione).
+    const heic = ocr.read('/foto.heic', null)
+    await nextRequest(children[0], 2)
+    children[0].reply({ id: children[0].requests[1].id, error: 'no-codec', detail: 'manca il decodificatore' })
+    await expect(heic).rejects.toMatchObject({ code: 'no-codec' })
     // Un codice sconosciuto diventa failed.
     const other = ocr.read('/b.pdf', [1])
-    await nextRequest(children[0], 2)
-    children[0].reply({ id: children[0].requests[1].id, error: 'boh' })
+    await nextRequest(children[0], 3)
+    children[0].reply({ id: children[0].requests[2].id, error: 'boh' })
     await expect(other).rejects.toMatchObject({ code: 'failed' })
     ocr.close()
   })

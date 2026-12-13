@@ -36,7 +36,7 @@ function fakeExtract(calls: string[], hook?: (path: string) => void): typeof rea
     hook?.(path)
     const raw = readFileSync(path, 'utf8')
     if (raw.startsWith('ROTTO')) return { ok: false, reason: 'unreadable' }
-    if (path.endsWith('.png')) return { ok: true, pages: [{ page: null, text: '', ocr: true }], ocrPages: [1] }
+    if (path.endsWith('.png') || path.endsWith('.heic')) return { ok: true, pages: [{ page: null, text: '', ocr: true }], ocrPages: [1] }
     if (path.endsWith('.pdf')) {
       const texts = JSON.parse(raw) as string[]
       return {
@@ -286,6 +286,22 @@ describe('indicizzatore: lettura delle fonti', () => {
     // Letto in parte: tra i non letti, segnato come tale, e contato a parte nello stato.
     expect(t.indexer.skipped()).toEqual([{ name: 'scansione.pdf', reason: 'ocr-limit', folder: root, partial: true }])
     expect(t.indexer.status()).toMatchObject({ ready: 1, partial: 1, skipped: 0 })
+  })
+
+  it('una foto HEIC che il sistema non sa leggere è un non letto con il suo motivo, e le altre proseguono', async () => {
+    const root = folder({ 'foto.heic': 'heic', 'altra.png': 'png' })
+    const t = setup({
+      root,
+      ocr: fakeOcr([], () => {
+        throw new OcrError('no-codec')
+      }),
+    })
+    await t.indexer.sync()
+    await t.indexer.idle()
+    const docs = byRel(t.store)
+    expect(docs['foto.heic']).toMatchObject({ state: 'skipped', reason: 'no-codec' })
+    expect(t.indexer.skipped()).toContainEqual({ name: 'foto.heic', reason: 'no-codec', folder: root })
+    expect(t.indexer.status()).toMatchObject({ skipped: 2, ocrUnavailable: false })
   })
 
   it('senza lingua OCR segna ocr-language e prosegue', async () => {

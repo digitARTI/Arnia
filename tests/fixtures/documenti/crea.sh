@@ -32,6 +32,8 @@ S
 swiftc -o "$TMP/img" "$TMP/img.swift" 2>/dev/null
 "$TMP/img" foto.png
 sips -s format pdf foto.png --out scansione.pdf >/dev/null
+# La stessa immagine come foto del telefono (HEIC).
+sips -s format heic foto.png --out foto.heic >/dev/null
 
 # PDF protetto con password, con PDFKit.
 cat > "$TMP/prot.swift" <<S
