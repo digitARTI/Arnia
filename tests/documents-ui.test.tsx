@@ -4,7 +4,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
-import { Documents, SKIP_REASONS, type Clock } from '../src/renderer/src/zones/Documents'
+import { Documents, SAME_MOMENT_MS, SKIP_REASONS, type Clock } from '../src/renderer/src/zones/Documents'
 import { translator } from '../src/renderer/src/i18n'
 import { documentsStatusOf, type DocumentFolderInfo, type DocumentsApi, type DocumentsIndexStatus } from '../src/renderer/src/services'
 import { emptyProject } from '../src/renderer/src/util'
@@ -427,7 +427,44 @@ describe('la sezione Documenti', () => {
     await waitFor(() => expect(region.textContent).toContain('autorizzata su questo computer'))
     expect(region.textContent).toContain('Lettura dei documenti iniziata: 21 da leggere')
     // Ogni annuncio è un elemento suo: lo screen reader legge solo quello aggiunto, non ripete il primo.
-    expect(region.getAttribute('aria-atomic')).not.toBe('true')
+    expect(region.getAttribute('aria-atomic')).toBe('false')
+  })
+
+  it('due annunci a 999 ms restano insieme, a 1000 ms il secondo sostituisce il primo', async () => {
+    const live = () => [...document.querySelectorAll('[data-documents-live] p')].map((p) => p.textContent)
+    for (const [gap, expected] of [
+      [SAME_MOMENT_MS - 1, ['Lettura dei documenti iniziata: 5 da leggere', 'Documenti pronti: 5, non letti: 0']],
+      [SAME_MOMENT_MS, ['Documenti pronti: 5, non letti: 0']],
+    ] as const) {
+      const docs = fakeDocs()
+      const clock = fakeClock()
+      const { unmount } = await show(docs, clock)
+      docs.emit(idle({ reading: 5, total: 5 }))
+      await settle()
+      clock.advance(gap)
+      docs.emit(idle({ ready: 5, total: 5 }))
+      await settle()
+      expect(live()).toEqual(expected)
+      unmount()
+    }
+  })
+
+  it('una serie di annunci ravvicinati non si accoda per sempre: il gruppo dura al più un secondo dal primo', async () => {
+    const live = () => [...document.querySelectorAll('[data-documents-live] p')].map((p) => p.textContent)
+    const docs = fakeDocs()
+    const clock = fakeClock()
+    await show(docs, clock)
+    docs.emit(idle({ reading: 5, total: 5 }))
+    await settle()
+    clock.advance(600)
+    docs.emit(idle({ ready: 5, total: 5 }))
+    await settle()
+    expect(live()).toHaveLength(2)
+    // Ogni annuncio è a 600 ms dal precedente, ma a 1200 ms dal primo del gruppo: ne comincia uno nuovo.
+    clock.advance(600)
+    docs.emit(idle({ ready: 5, reading: 3, total: 8 }))
+    await settle()
+    expect(live()).toEqual(['Lettura dei documenti iniziata: 3 da leggere'])
   })
 
   it('il comando appena premuto non diventa «non disponibile»: lo screen reader lo direbbe subito dopo Invio', async () => {

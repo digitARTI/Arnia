@@ -30,7 +30,7 @@ export const SYSTEM_CLOCK: Clock = {
   },
 }
 
-/** Annunci più vicini di così restano insieme nella regione (say). */
+/** Annunci entro questo tempo dal primo del gruppo restano insieme nella regione (say). */
 export const SAME_MOMENT_MS = 1000
 
 /** Ogni quanto si dice a che punto è una lettura lunga. */
@@ -126,8 +126,8 @@ export function Documents(props: {
   const firstRef = useRef(true)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [live, setLive] = useState<{ n: number; items: { id: number; text: string }[] }>({ n: 0, items: [] })
-  /** Quando è partito l'ultimo annuncio: uno che arriva poco dopo si aggiunge invece di sostituirlo. */
-  const lastSaid = useRef(-Infinity)
+  /** Quando è partito il primo annuncio del gruppo: uno che arriva entro un secondo si aggiunge invece di sostituirlo. */
+  const groupStart = useRef(-Infinity)
   /** Se una lettura è in corso: decide gli annunci di inizio e fine e il promemoria di ogni minuto. */
   const [reading, setReading] = useState(false)
   const readingRef = useRef(false)
@@ -146,10 +146,12 @@ export function Documents(props: {
     (text: string) => {
       // Due annunci a pochi istanti (per esempio «collegata» e «lettura iniziata») non si sostituiscono: VoiceOver
       // sentiva solo l'ultimo. Restano tutti e due, ognuno un elemento suo (la regione non è atomica: si legge solo
-      // quello aggiunto); un annuncio che arriva più tardi li sostituisce.
+      // quello aggiunto); un annuncio che arriva più tardi li sostituisce. Il secondo si conta dal primo annuncio del
+      // gruppo, non dall'ultimo: una serie di annunci ravvicinati non si accoda per sempre. I <p> di prima restano
+      // nella regione fino all'annuncio seguente: chi la legge con il cursore virtuale li trova ancora.
       const now = clock.now()
-      const append = now - lastSaid.current < SAME_MOMENT_MS
-      lastSaid.current = now
+      const append = now - groupStart.current < SAME_MOMENT_MS
+      if (!append) groupStart.current = now
       setLive((prev) => {
         const item = { id: prev.n + 1, text }
         return { n: item.id, items: append ? [...prev.items, item] : [item] }
