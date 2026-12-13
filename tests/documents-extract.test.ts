@@ -1,7 +1,7 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { extract, kindOf } from '../src/documents/extract'
 import { decodeText, pageText } from '../src/shared/text-decode'
 
@@ -91,5 +91,32 @@ describe('estrazione del testo', () => {
     await writeFile(bin, Buffer.from([0, 1, 2, 0]))
     expect(await extract(vuoto, { maxBytes })).toEqual({ ok: false, reason: 'empty' })
     expect(await extract(bin, { maxBytes })).toEqual({ ok: false, reason: 'unsupported' })
+  })
+
+  it('un file sparito è unreadable', async () => {
+    expect(await extract(join(dir, 'non-esiste.pdf'), { maxBytes })).toEqual({ ok: false, reason: 'unreadable' })
+    expect(await extract(join(dir, 'non-esiste.txt'), { maxBytes })).toEqual({ ok: false, reason: 'unreadable' })
+  })
+
+  it('una pagina PDF che non si legge chiede l\'OCR e le altre tengono il testo', async () => {
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const task = pdfjs.getDocument({ data: new Uint8Array(await readFile(fx('contratto.pdf'))) })
+    const proto = Object.getPrototypeOf(await (await task.promise).getPage(1)) as { getTextContent: () => Promise<unknown> }
+    await task.destroy()
+    const original = proto.getTextContent
+    const spy = vi.spyOn(proto, 'getTextContent').mockImplementation(function (this: { pageNumber: number }, ...args: never[]) {
+      if (this.pageNumber === 2) return Promise.reject(new Error('pagina rotta'))
+      return (original as (...a: never[]) => Promise<unknown>).apply(this, args)
+    } as typeof original)
+    try {
+      const r = await extract(fx('contratto.pdf'), { maxBytes })
+      expect(r.ok).toBe(true)
+      if (!r.ok) return
+      expect(r.ocrPages).toEqual([2])
+      expect(r.pages[0].text).toContain(SENTENCE)
+      expect(r.pages[1]).toEqual({ page: 2, text: '', ocr: true })
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
