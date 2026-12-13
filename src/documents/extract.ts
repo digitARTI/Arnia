@@ -1,0 +1,97 @@
+// Il testo di un documento, pagina per pagina. Gira nel processo dei documenti: niente Electron, niente SQLite.
+import { readFile, stat } from 'node:fs/promises'
+import { extname } from 'node:path'
+import type { PageText } from '../shared/documents'
+import { decodeText, pageText } from '../shared/text-decode'
+
+export type Skip = 'too-large' | 'unsupported' | 'protected' | 'damaged' | 'empty'
+export type Extracted = { ok: true; pages: PageText[]; ocrPages: number[] } | { ok: false; reason: Skip }
+type Kind = 'text' | 'html' | 'pdf' | 'docx' | 'image'
+
+/** Una pagina con meno caratteri di così è considerata una scansione: il testo lo darà l'OCR. */
+const MIN_PAGE_CHARS = 20
+
+const TEXT = new Set(['.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.log', '.xml', '.yml', '.yaml', '.ini', '.srt'])
+const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff', '.bmp', '.gif'])
+
+export function kindOf(name: string): Kind | null {
+  const ext = extname(name).toLowerCase()
+  if (TEXT.has(ext)) return 'text'
+  if (ext === '.html' || ext === '.htm') return 'html'
+  if (ext === '.pdf') return 'pdf'
+  if (ext === '.docx') return 'docx'
+  if (IMAGE.has(ext)) return 'image'
+  return null
+}
+
+const fail = (reason: Skip): Extracted => ({ ok: false, reason })
+const plain = (text: string): Extracted =>
+  text.trim() ? { ok: true, pages: [{ page: null, text, ocr: false }], ocrPages: [] } : fail('empty')
+
+async function readPdf(path: string): Promise<Extracted> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  let task: ReturnType<typeof pdfjs.getDocument> | undefined
+  try {
+    const data = new Uint8Array(await readFile(path))
+    task = pdfjs.getDocument({
+      data,
+      useSystemFonts: false,
+      disableFontFace: true,
+      fontExtraProperties: false,
+      verbosity: 0,
+    })
+    const doc = await task.promise
+    const pages: PageText[] = []
+    const ocrPages: number[] = []
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n)
+      const content = await page.getTextContent()
+      let text = ''
+      for (const item of content.items) {
+        if (!('str' in item)) continue
+        text += item.str
+        text += item.hasEOL ? '\n' : ''
+      }
+      text = text.trim()
+      const scanned = text.length < MIN_PAGE_CHARS
+      if (scanned) ocrPages.push(n)
+      pages.push({ page: n, text: scanned ? '' : text, ocr: scanned })
+      page.cleanup()
+    }
+    return pages.length ? { ok: true, pages, ocrPages } : fail('empty')
+  } catch (error) {
+    return fail((error as { name?: string })?.name === 'PasswordException' ? 'protected' : 'damaged')
+  } finally {
+    await task?.destroy().catch(() => undefined)
+  }
+}
+
+async function readDocx(path: string): Promise<Extracted> {
+  try {
+    const mammoth = (await import('mammoth')).default
+    const { value } = await mammoth.extractRawText({ path })
+    return plain(value)
+  } catch {
+    return fail('damaged')
+  }
+}
+
+export async function extract(path: string, opts: { maxBytes: Record<'text' | 'pdf' | 'docx' | 'image', number> }): Promise<Extracted> {
+  const kind = kindOf(path)
+  if (!kind) return fail('unsupported')
+  if ((await stat(path)).size > opts.maxBytes[kind === 'html' ? 'text' : kind]) return fail('too-large')
+  switch (kind) {
+    case 'text':
+    case 'html': {
+      const raw = decodeText(await readFile(path))
+      if (raw === null) return fail('unsupported')
+      return plain(kind === 'html' ? pageText(raw) : raw)
+    }
+    case 'pdf':
+      return readPdf(path)
+    case 'docx':
+      return readDocx(path)
+    case 'image':
+      return { ok: true, pages: [{ page: null, text: '', ocr: true }], ocrPages: [1] }
+  }
+}
