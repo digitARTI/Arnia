@@ -72,6 +72,8 @@ export interface SkippedDocument {
   name: string
   reason: string
   folder?: string | null
+  /** Letto solo in parte (oltre il limite dell'OCR, o senza la lingua per l'OCR): è pronto, ma non tutto. */
+  partial?: true
 }
 /** Lo stato chiesto: anche quando il processo non risponde arrivano cartelle e caricati, per mostrare le fonti. */
 export type DocumentsStatusReply =

@@ -247,4 +247,25 @@ describe('la ricerca nei documenti di un progetto', () => {
     const result = await searchProject({ store, embedder: fakeEmbedder({}), status: () => idle }, ask('locazione'))
     expect(result).toMatchObject({ tooLarge: ['enorme.pdf'], tooLargeCount: 1, notText: ['vecchio.doc'], notTextCount: 1 })
   })
+
+  it('riferisce anche gli altri non letti e i letti solo in parte, con il motivo', async () => {
+    const store = archive([contratto])
+    const [source] = store.sources()
+    const sig = { size: 1, mtime: 1, sha256: '' }
+    store.skip(store.markPending(source.id, 'chiuso.pdf', sig), 'protected')
+    store.skip(store.markPending(source.id, 'rotto.pdf', sig), 'damaged')
+    store.saveDocument(store.markPending(source.id, 'scansione.pdf', sig), [], [], [], [], 'ocr-limit')
+    const result = await searchProject({ store, embedder: fakeEmbedder({}), status: () => idle }, ask('locazione'))
+    expect(result.unreadCount).toBe(3)
+    expect(result.unread).toEqual([
+      { name: 'chiuso.pdf', reason: 'protected' },
+      { name: 'rotto.pdf', reason: 'damaged' },
+      { name: 'scansione.pdf', reason: 'ocr-limit', partial: true },
+    ])
+    // Al più 10 nomi, il numero è quello vero.
+    for (let i = 0; i < 12; i++) store.skip(store.markPending(source.id, `vuoto-${i}.pdf`, sig), 'empty')
+    const many = await searchProject({ store, embedder: fakeEmbedder({}), status: () => idle }, ask('locazione', 10_000, 'all'))
+    expect(many.unread).toHaveLength(10)
+    expect(many.unreadCount).toBe(15)
+  })
 })

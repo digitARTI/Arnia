@@ -348,6 +348,20 @@ describe('il Registro e i Documenti del progetto', () => {
     expect(knowledgeText(summary({}), 'Documenti', translator('it'))).toBe('Documenti: documenti letti: 120. Brani passati: 2, da contratto.pdf.')
   })
 
+  it('dice gli altri non letti e i letti in parte, con il motivo in parole', () => {
+    const unread = [
+      { name: 'chiuso.pdf', reason: 'protected' },
+      { name: 'scansione.pdf', reason: 'ocr-language', partial: true as const },
+    ]
+    expect(knowledgeText(summary({ unread, unreadCount: 3 }), 'Documenti', translator('it'))).toContain(
+      'Non letti o letti solo in parte: 3, cioè chiuso.pdf (protetto da password), scansione.pdf (letto in parte, scansione senza lingua italiana per l’OCR), e altri.',
+    )
+    expect(knowledgeText(summary({ unread, unreadCount: 2 }), 'Docs', translator('en'))).toContain(
+      'Not read or read only in part: 2, namely chiuso.pdf (password protected), scansione.pdf (read in part, scan without the Italian language for OCR).',
+    )
+    expect(knowledgeText(summary({ unreadCount: 0 }), 'Documenti', translator('it'))).not.toContain('Non letti')
+  })
+
   it('dice quando la ricerca per significato è più lenta o manca', () => {
     expect(knowledgeText(summary({ vectors: 'memoria' }), 'Documenti', translator('it'))).toMatch(/più lenta/)
     expect(knowledgeText(summary({ vectors: 'memoria' }), 'Documents', translator('en'))).toMatch(/slower/)

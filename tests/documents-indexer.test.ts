@@ -283,7 +283,9 @@ describe('indicizzatore: lettura delle fonti', () => {
     expect(t.ocrCalls).toHaveLength(300)
     expect(t.ocrCalls.at(-1)).toEqual([301])
     expect(byRel(t.store)['scansione.pdf']).toMatchObject({ state: 'ready', reason: 'ocr-limit' })
-    expect(t.indexer.skipped()).toEqual([{ name: 'scansione.pdf', reason: 'ocr-limit', folder: root }])
+    // Letto in parte: tra i non letti, segnato come tale, e contato a parte nello stato.
+    expect(t.indexer.skipped()).toEqual([{ name: 'scansione.pdf', reason: 'ocr-limit', folder: root, partial: true }])
+    expect(t.indexer.status()).toMatchObject({ ready: 1, partial: 1, skipped: 0 })
   })
 
   it('senza lingua OCR segna ocr-language e prosegue', async () => {
@@ -300,7 +302,7 @@ describe('indicizzatore: lettura delle fonti', () => {
     expect(docs['a.pdf']).toMatchObject({ state: 'ready', reason: 'ocr-language', ocrPages: [] })
     expect(docs['b.png']).toMatchObject({ state: 'skipped', reason: 'ocr-language' })
     expect(docs['c.txt']).toMatchObject({ state: 'ready', reason: null })
-    expect(t.indexer.status()).toMatchObject({ ready: 2, skipped: 1, ocrUnavailable: false })
+    expect(t.indexer.status()).toMatchObject({ ready: 2, partial: 1, skipped: 1, ocrUnavailable: false })
   })
 
   it('con l\'OCR non disponibile tiene il testo che ha e lo dice nello stato', async () => {

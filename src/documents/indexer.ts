@@ -30,6 +30,8 @@ export interface IndexStatus {
   ready: number
   reading: number
   skipped: number
+  /** Dei pronti, quelli letti solo in parte (ocr-limit, ocr-language): stanno anche nell'elenco dei non letti. */
+  partial?: number
   total: number
   paused: boolean
   needsVectors: boolean
@@ -63,7 +65,8 @@ export interface Indexer {
   status(): IndexStatus
   /** I documenti non letti, o letti solo in parte (ocr-limit, ocr-language), con il motivo. */
   /** `folder`: la cartella collegata del documento; null per i file caricati. */
-  skipped(): { name: string; reason: string; folder: string | null }[]
+  /** I non letti e i letti solo in parte (`partial`), con il motivo e la cartella collegata (null: i caricati). */
+  skipped(): { name: string; reason: string; folder: string | null; partial?: true }[]
   /** Confronta le fonti con l'archivio e mette in coda ciò che è cambiato; non aspetta la lettura. */
   sync(): Promise<void>
   /** «Rileggi tutto». */
@@ -203,6 +206,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     ready: 0,
     reading: 0,
     skipped: 0,
+    partial: 0,
     total: 0,
     paused: false,
     needsVectors: false,
@@ -217,16 +221,20 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     let ready = 0
     let reading = 0
     let skipped = 0
+    let partial = 0
     const docs = store.documents()
     for (const d of docs) {
-      if (d.state === 'ready') ready++
-      else if (d.state === 'pending') reading++
+      if (d.state === 'ready') {
+        ready++
+        if (d.reason !== null) partial++
+      } else if (d.state === 'pending') reading++
       else skipped++
     }
     lastStatus = {
       ready,
       reading,
       skipped,
+      partial,
       total: docs.length,
       paused,
       needsVectors: store.needsVectors,
@@ -654,7 +662,12 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       return store
         .documents()
         .filter((d) => d.reason !== null && d.state !== 'pending')
-        .map((d) => ({ name: d.rel, reason: d.reason as string, folder: folderOf.get(d.source) ?? null }))
+        .map((d) => ({
+          name: d.rel,
+          reason: d.reason as string,
+          folder: folderOf.get(d.source) ?? null,
+          ...(d.state === 'ready' ? { partial: true as const } : {}),
+        }))
     },
     sync,
     async rebuild() {

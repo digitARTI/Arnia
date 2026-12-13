@@ -73,6 +73,8 @@ export const indexStatus = z.strictObject({
   ready: count,
   reading: count,
   skipped: count,
+  /** Dei pronti, quelli letti solo in parte (oltre il limite dell'OCR, o senza la lingua per l'OCR). */
+  partial: count.optional(),
   total: count,
   paused: z.boolean(),
   needsVectors: z.boolean(),
@@ -97,6 +99,8 @@ export const knowledgeResult = z.strictObject({
   cut: z.boolean(),
   reading: count.optional(),
   vectors: z.enum(['sqlite-vec', 'memoria', 'assenti']).optional(),
+  unread: z.array(z.strictObject({ name: z.string(), reason: z.string(), partial: z.literal(true).optional() })).max(100).optional(),
+  unreadCount: count.optional(),
 })
 
 const empty = z.strictObject({})
@@ -109,7 +113,9 @@ export const replyBodies = {
   search: knowledgeResult,
   status: indexStatus,
   /** `folder`: la cartella collegata del documento; null per i file caricati. */
-  skipped: z.array(z.strictObject({ name: z.string(), reason: z.string(), folder: z.string().nullable().optional() })),
+  skipped: z.array(
+    z.strictObject({ name: z.string(), reason: z.string(), folder: z.string().nullable().optional(), partial: z.literal(true).optional() }),
+  ),
   pause: empty,
   resume: empty,
   rebuild: empty,

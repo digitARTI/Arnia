@@ -113,7 +113,7 @@ export class DocumentsHost {
     return this.request('status', { projectId })
   }
 
-  skipped(projectId: string): Promise<{ name: string; reason: string }[]> {
+  skipped(projectId: string): Promise<{ name: string; reason: string; folder?: string | null; partial?: true }[]> {
     return this.request('skipped', { projectId })
   }
 

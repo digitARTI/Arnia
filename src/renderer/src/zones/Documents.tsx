@@ -7,7 +7,7 @@
 //
 // Collegare o togliere una cartella cambia il file del progetto su disco: chi usa la sezione (App) salva prima le
 // modifiche e rilegge dopo le cartelle (beforeChange/afterChange), così l'editor non riscrive un file vecchio.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Dialog } from '../Dialog'
 import type { MessageKey, Translate } from '../i18n'
@@ -68,15 +68,17 @@ function skippedText(t: Translate, s: SkippedDocument): string {
       : s.folder === null
         ? t('documents.skipped.uploaded', { name: s.name })
         : t('documents.skipped.in', { name: s.name, folder: s.folder })
-  return `${where}: ${reasonText(t, s.reason)}`
+  const why = reasonText(t, s.reason)
+  return `${where}: ${s.partial ? t('documents.partial', { reason: why }) : why}`
 }
 
-/** «312 documenti pronti, 4 in lettura, 3 non letti»: la lettura e i non letti solo se ci sono. */
+/** «312 documenti pronti, 4 in lettura, 3 non letti, 1 letto in parte»: le altre parti solo se ci sono. */
 export function summaryText(t: Translate, s: DocumentsIndexStatus): string {
   return [
     count(t, 'documents.summary.ready', s.ready),
     s.reading > 0 ? t('documents.summary.reading', { n: String(s.reading) }) : '',
     s.skipped > 0 ? count(t, 'documents.summary.skipped', s.skipped) : '',
+    (s.partial ?? 0) > 0 ? count(t, 'documents.summary.partial', s.partial ?? 0) : '',
   ]
     .filter(Boolean)
     .join(', ')
@@ -180,7 +182,9 @@ export function Documents(props: {
       say(
         now
           ? t('documents.announce.start', { n: String(s.reading) })
-          : t('documents.announce.end', { ready: String(s.ready), skipped: String(s.skipped) }),
+          : (s.partial ?? 0) > 0
+            ? t('documents.announce.endPartial', { ready: String(s.ready), skipped: String(s.skipped), partial: String(s.partial) })
+            : t('documents.announce.end', { ready: String(s.ready), skipped: String(s.skipped) }),
       )
     },
     [say, t],
@@ -244,8 +248,10 @@ export function Documents(props: {
     outside.current.onFolders?.(folders)
   }, [folders])
 
-  // I non letti si chiedono quando l'elenco si apre e quando una lettura comincia o finisce: non a ogni stato.
-  const skippedCount = status?.skipped ?? 0
+  // I non letti si chiedono quando l'elenco si apre, quando una lettura comincia o finisce e quando cambiano le fonti
+  // (una cartella tolta porta via i suoi): non a ogni stato. I letti solo in parte stanno nello stesso elenco.
+  const partialCount = status?.partial ?? 0
+  const skippedCount = (status?.skipped ?? 0) + partialCount
   useEffect(() => {
     if (!skippedOpen || !projectFile) return
     let alive = true
@@ -260,7 +266,7 @@ export function Documents(props: {
     return () => {
       alive = false
     }
-  }, [skippedOpen, reading, api, projectFile, say, t])
+  }, [skippedOpen, reading, folders, uploads, api, projectFile, say, t])
 
   /**
    * Il fuoco entra nella sezione da un altro punto dell'editor (F6, Tab): si dice il riepilogo. Con aria-describedby
@@ -475,17 +481,19 @@ export function Documents(props: {
       {skippedCount > 0 && (
         <div className="documents-skipped">
           <button type="button" aria-expanded={skippedOpen} aria-controls={listId} onClick={() => setSkippedOpen((open) => !open)}>
-            {t('documents.skipped', { n: String(skippedCount) })}
+            {t(partialCount > 0 ? 'documents.skippedPartial' : 'documents.skipped', { n: String(skippedCount) })}
           </button>
           {skippedOpen && (
-            <ul id={listId} aria-label={t('documents.skippedList')} className="documents-list">
-              {(skipped ?? []).slice(0, SKIPPED_SHOWN).map((s) => (
-                <li key={`${s.folder ?? ''}\u0000${s.name}`}>{skippedText(t, s)}</li>
-              ))}
-              {(skipped?.length ?? 0) > SKIPPED_SHOWN && (
-                <li>{t('documents.skipped.more', { n: String((skipped?.length ?? 0) - SKIPPED_SHOWN) })}</li>
-              )}
-            </ul>
+            <SkippedList
+              id={listId}
+              label={t(partialCount > 0 ? 'documents.skippedPartialList' : 'documents.skippedList')}
+              items={[
+                ...(skipped ?? []).slice(0, SKIPPED_SHOWN).map((s) => ({ key: `${s.folder ?? ''}\u0000${s.name}`, text: skippedText(t, s) })),
+                ...((skipped?.length ?? 0) > SKIPPED_SHOWN
+                  ? [{ key: '\u0000more', text: t('documents.skipped.more', { n: String((skipped?.length ?? 0) - SKIPPED_SHOWN) }) }]
+                  : []),
+              ]}
+            />
           )}
         </div>
       )}
@@ -576,5 +584,48 @@ export function Documents(props: {
           document.body,
         )}
     </div>
+  )
+}
+
+/**
+ * L'elenco dei non letti: una fermata sola nel giro del Tab, e le frecce (su, giù, Inizio, Fine) passano da una voce
+ * all'altra, come nella Struttura. Ogni voce ha il fuoco con il suo testo: nome, posto e motivo.
+ */
+function SkippedList(props: { id: string; label: string; items: { key: string; text: string }[] }) {
+  const { items } = props
+  const [active, setActive] = useState(0)
+  const root = useRef<HTMLUListElement>(null)
+  // L'elenco si accorcia (una cartella tolta): la voce attiva resta dentro.
+  const current = Math.min(active, Math.max(0, items.length - 1))
+  const go = (i: number) => {
+    if (i < 0 || i >= items.length) return
+    setActive(i)
+    root.current?.querySelectorAll<HTMLElement>('li')[i]?.focus()
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const keys: Record<string, () => void> = {
+      ArrowDown: () => go(current + 1),
+      ArrowUp: () => go(current - 1),
+      Home: () => go(0),
+      End: () => go(items.length - 1),
+    }
+    const action = keys[event.key]
+    if (!action) return
+    event.preventDefault()
+    action()
+  }
+  return (
+    // I tasti li gestisce l'elenco: le voci sono testo da leggere, non comandi.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- vedi sopra
+    <ul id={props.id} aria-label={props.label} className="documents-list" ref={root} onKeyDown={onKeyDown}>
+      {items.map((item, i) => (
+        // Il fuoco sulla voce, con il tabindex mobile: lo screen reader la legge intera.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- vedi sopra
+        <li key={item.key} tabIndex={i === current ? 0 : -1} onFocus={() => setActive(i)}>
+          {item.text}
+        </li>
+      ))}
+    </ul>
   )
 }

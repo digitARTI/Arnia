@@ -40,6 +40,12 @@ export interface KnowledgeResult {
   reading?: number
   /** Come si è cercato per significato: con sqlite-vec, in memoria (il ripiego) o per niente (solo parole). */
   vectors?: 'sqlite-vec' | 'memoria' | 'assenti'
+  /**
+   * Solo i Documenti del progetto: i primi documenti non letti per un altro motivo (protetto, rovinato, senza testo…)
+   * o letti solo in parte (`partial`), con il motivo come codice; e quanti sono in tutto.
+   */
+  unread?: { name: string; reason: string; partial?: true }[]
+  unreadCount?: number
 }
 
 /** La fonte di un modulo Conoscenza: senza `source` (i progetti di prima) vale una cartella. */

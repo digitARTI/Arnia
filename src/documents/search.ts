@@ -60,6 +60,7 @@ const label = (document: string, page: number | null) => (page === null ? `[${do
 function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResult['vectors'], sources?: readonly number[]) {
   const tooLarge: string[] = []
   const notText: string[] = []
+  const unread: { name: string; reason: string; partial?: true }[] = []
   const allowed = sources ? new Set(sources) : null
   let ready = 0
   let reading = 0
@@ -67,9 +68,11 @@ function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResu
     if (allowed && !allowed.has(d.source)) continue
     if (d.state === 'ready') ready++
     if (d.state === 'pending') reading++
+    if (d.state === 'ready' && d.reason !== null) unread.push({ name: d.rel, reason: d.reason, partial: true })
     if (d.state !== 'skipped') continue
     if (d.reason === 'too-large') tooLarge.push(d.rel)
     else if (d.reason === 'unsupported') notText.push(d.rel)
+    else unread.push({ name: d.rel, reason: d.reason ?? 'unreadable' })
   }
   return {
     files: allowed ? ready : status.ready,
@@ -80,6 +83,8 @@ function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResu
     truncated: status.truncated,
     reading: allowed ? reading : status.reading,
     vectors,
+    unread: unread.slice(0, MAX_NAMES),
+    unreadCount: unread.length,
   }
 }
 

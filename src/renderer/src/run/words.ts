@@ -3,6 +3,7 @@ import type { Verdict } from '../../../shared/cases'
 import type { Plan } from '../../../shared/describe'
 import type { RunEvent, Usage } from '../../../shared/engine'
 import type { KnowledgeSummary } from '../../../shared/knowledge'
+import { reasonText } from '../zones/Documents'
 import type { ModelTestResult } from '../../../shared/modeltest'
 import type { Lang } from '../../../shared/modules'
 import type { Project } from '../../../shared/project'
@@ -49,6 +50,19 @@ export const knowledgeText = (k: KnowledgeSummary, name: string, t: Translate): 
     name ? head : head.replace(/^: /, '').replace(/^./, (c) => c.toUpperCase()),
     k.tooLargeCount > 0 ? t('knowledge.tooLarge', { n: n(k.tooLargeCount), names: names(k.tooLarge, k.tooLargeCount) }) : '',
     k.notTextCount > 0 ? t('knowledge.notText', { n: n(k.notTextCount), names: names(k.notText, k.notTextCount) }) : '',
+    // Solo i Documenti del progetto: gli altri motivi, e i documenti letti solo in parte.
+    k.unreadCount
+      ? t('knowledge.unread', {
+          n: n(k.unreadCount),
+          names: names(
+            (k.unread ?? []).map((u) => {
+              const why = reasonText(t, u.reason)
+              return `${u.name} (${u.partial ? t('documents.partial', { reason: why }) : why})`
+            }),
+            k.unreadCount,
+          ),
+        })
+      : '',
     k.truncated ? t('knowledge.truncated') : '',
     k.cut ? t('knowledge.cut', { max: n(k.maxChars) }) : '',
     // Solo i Documenti del progetto: l'archivio ancora in lettura, e come si è cercato per significato.

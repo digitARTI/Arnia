@@ -55,7 +55,7 @@ export interface DocumentsHandlerDeps<Owner = unknown> {
   host: {
     open(projectId: string, sources: DocumentSource[]): Promise<void>
     status(projectId: string): Promise<IndexStatus>
-    skipped(projectId: string): Promise<{ name: string; reason: string; folder?: string | null }[]>
+    skipped(projectId: string): Promise<{ name: string; reason: string; folder?: string | null; partial?: true }[]>
     pause(projectId: string): Promise<void>
     resume(projectId: string): Promise<void>
     rebuild(projectId: string): Promise<void>

@@ -35,7 +35,7 @@ function fakeDocs(
     uploads?: string[]
     message?: string
     refuseAuthorize?: boolean
-    skipped?: { name: string; reason: string; folder?: string | null }[]
+    skipped?: { name: string; reason: string; folder?: string | null; partial?: true }[]
   } = {},
 ) {
   const calls: string[] = []
@@ -104,7 +104,8 @@ function fakeDocs(
 function fakeClock() {
   let now = 0
   const timers = new Set<{ ms: number; next: number; fn: () => void }>()
-  const clock: Clock & { advance(ms: number): void } = {
+  const clock: Clock & { advance(ms: number): void; pending(): number } = {
+    pending: () => timers.size,
     now: () => now,
     every(ms, fn) {
       const timer = { ms, next: now + ms, fn }
@@ -190,6 +191,19 @@ describe('la sezione Documenti', () => {
     expect(said).toEqual(['Lettura dei documenti iniziata: 40 da leggere', 'Documenti pronti: 37, non letti: 3'])
   })
 
+  it('alla fine della lettura dice anche quanti sono letti solo in parte', async () => {
+    const clock = fakeClock()
+    const docs = fakeDocs()
+    await show(docs, clock)
+    const said = spoken()
+    docs.emit(idle({ reading: 2, total: 2 }))
+    clock.advance(SAME_MOMENT_MS)
+    docs.emit(idle({ ready: 2, partial: 1, total: 2 }))
+    clock.advance(SAME_MOMENT_MS)
+    await waitFor(() => expect(said).toHaveLength(2))
+    expect(said[1]).toBe('Documenti pronti: 2, non letti: 0, letti in parte: 1')
+  })
+
   it('annuncia a che punto è ogni 60 secondi', async () => {
     const clock = fakeClock()
     const docs = fakeDocs()
@@ -235,6 +249,90 @@ describe('la sezione Documenti', () => {
       'contratto.pdf: protetto da password',
       'scansione.pdf: scansione senza lingua italiana per l’OCR',
     ])
+  })
+
+  it('un documento letto solo in parte si conta nel riepilogo e sta nell’elenco con il motivo', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({
+      status: idle({ ready: 5, partial: 1, total: 5 }),
+      skipped: [{ name: 'scansione.pdf', reason: 'ocr-limit', folder: '/Uno', partial: true }],
+    })
+    await show(docs)
+    expect(screen.getByText('5 documenti pronti, 1 letto in parte')).toBeTruthy()
+    // Anche senza non letti, l'elenco si apre.
+    await user.click(screen.getByRole('button', { name: 'Non letti o letti in parte: 1' }))
+    const list = await screen.findByRole('list', { name: 'Non letti o letti in parte' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1))
+    expect(within(list).getByRole('listitem').textContent).toBe('scansione.pdf, in /Uno: letto in parte, troppe pagine scansionate: oltre il limite dell’OCR')
+  })
+
+  it('l’elenco dei non letti si percorre con le frecce: una voce alla volta nel giro del Tab', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({
+      status: idle({ ready: 1, skipped: 3, total: 4 }),
+      skipped: [
+        { name: 'a.pdf', reason: 'damaged', folder: '/Uno' },
+        { name: 'b.pdf', reason: 'empty', folder: '/Uno' },
+        { name: 'c.pdf', reason: 'protected', folder: null },
+      ],
+    })
+    await show(docs)
+    const button = screen.getByRole('button', { name: /^Non letti/ })
+    await user.click(button)
+    const list = await screen.findByRole('list', { name: 'Non letti' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map((li) => li.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+    // Tab dal pulsante porta alla prima voce, che si legge con nome e motivo.
+    await user.tab()
+    expect(document.activeElement).toBe(items[0])
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(items[1])
+    expect(items.map((li) => li.getAttribute('tabindex'))).toEqual(['-1', '0', '-1'])
+    await user.keyboard('{End}')
+    expect(document.activeElement).toBe(items[2])
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(items[2])
+    await user.keyboard('{Home}')
+    expect(document.activeElement).toBe(items[0])
+    await user.keyboard('{ArrowUp}')
+    expect(document.activeElement).toBe(items[0])
+    // Shift+Tab torna al pulsante: la lista è una fermata sola.
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('l’elenco aperto si richiede di nuovo quando cambiano le cartelle', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ status: idle({ ready: 1, skipped: 1, total: 2 }), folders: [{ path: '/Uno', recursive: true, authorized: true }] })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: /^Non letti/ }))
+    await waitFor(() => expect(docs.calls.filter((c) => c === 'skipped')).toHaveLength(1))
+    await user.click(screen.getByRole('button', { name: 'Togli la cartella /Uno' }))
+    await waitFor(() => expect(docs.calls.filter((c) => c === 'skipped')).toHaveLength(2))
+  })
+
+  it('chiusa la sezione con annunci in attesa, il promemoria si ferma e non annuncia più', async () => {
+    const clock = fakeClock()
+    const docs = fakeDocs()
+    const view = await show(docs, clock)
+    docs.emit(idle({ reading: 3, total: 3 }))
+    expect(clock.pending()).toBeGreaterThan(0)
+    const region = document.querySelector('[data-documents-live]')
+    const errors: unknown[] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => void errors.push(args)
+    try {
+      view.unmount()
+      expect(clock.pending()).toBe(0)
+      clock.advance(SAME_MOMENT_MS * 2 + 60_000)
+    } finally {
+      console.error = original
+    }
+    expect(errors).toEqual([])
+    // La regione se ne va con la sezione, e nessun annuncio è arrivato.
+    expect(region?.isConnected).toBe(false)
+    expect(region?.textContent).toBe('')
   })
 
   it('i non letti dicono la cartella, e due file con lo stesso nome in cartelle diverse restano due', async () => {
