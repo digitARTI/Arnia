@@ -12,6 +12,8 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
+import { copyUploads, sweepOrphans } from './documents-files'
+import { DocumentsHost } from './documents-host'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
 import { registerProjects } from './projects'
@@ -19,6 +21,7 @@ import { detectScreenReader, runCommand } from './screen-reader'
 import { ToolGate } from './gate'
 import { Grants } from './grants'
 import { createAutomationHandlers, type AutomationHandlers } from './handlers/automations'
+import { createDocumentsHandlers } from './handlers/documents'
 import { automationsChangedHere, createRunHandlers, engineGaveUp } from './handlers/runs'
 import { createToolHandlers, type ToolHandlers } from './handlers/tools'
 import { createTriggerHandlers } from './handlers/triggers'
@@ -56,6 +59,8 @@ function senderOf(contents: WebContents): Sender {
 /** Ciò che serve alla vita dell'app (index.ts, pacchetto Y). */
 export interface Services {
   engine: EngineHost
+  /** Il processo dei documenti (pigro): index.ts lo ferma all'uscita. */
+  documents: DocumentsHost
   settings(): Settings
   lang(): Lang
   /** Le esecuzioni a mano in corso. Quelle delle automazioni le conta il motore. */
@@ -154,7 +159,13 @@ export function registerServices(): Services {
     if (fixed) return fixed === 'si'
     return detectScreenReader(process.platform, runCommand)
   })
-  registerProjects({ t: () => t, ...files.shared, settings: () => settings, setSettings: (patch) => void applySettings(patch, null) })
+  const projectStore = registerProjects({
+    t: () => t,
+    ...files.shared,
+    settings: () => settings,
+    setSettings: (patch) => void applySettings(patch, null),
+    copyDocuments: (fromId, toId) => copyUploads(userData, fromId, toId),
+  })
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
   const failure = (error: unknown) => ({
@@ -274,6 +285,68 @@ export function registerServices(): Services {
   })
   ipcMain.handle('mcp:discover', (_event, req: unknown) => tools['mcp:discover'](req))
   ipcMain.handle('mcp:policy', (_event, req: unknown) => tools['mcp:policy'](req))
+
+  // --- I Documenti ---------------------------------------------------------------------------------------------
+  // Il processo dei documenti parte al primo uso (DocumentsHost è pigro): chi non usa i Documenti non lo paga.
+  // Si ferma con il motore, all'uscita (index.ts).
+  const documents = new DocumentsHost({
+    spawn: () =>
+      utilityProcess.fork(join(__dirname, 'documents.js'), [], { serviceName: 'Arnia documenti', stdio: 'inherit' }) as unknown as EngineChild,
+    hello: () => ({
+      userData,
+      resources: app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'),
+      lang,
+    }),
+    onStatus: (projectId, status) => documentsHandlers.onStatus(projectId, status),
+  })
+  const documentsHandlers = createDocumentsHandlers({
+    userData,
+    projects: projectStore,
+    grants,
+    host: documents,
+    chooseFolder: async () => {
+      if (fixedFolder) return fixedFolder
+      const win = currentWindow()
+      const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
+    },
+    chooseFiles: async () => {
+      const win = currentWindow()
+      const options = { properties: ['openFile' as const, 'multiSelections' as const] }
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+      return result.canceled ? [] : result.filePaths
+    },
+    probeFolder: (folder) => void readdirSync(folder),
+    sendStatus: (projectFile, status) => {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('documents:status', { projectFile, status })
+    },
+  })
+  ipcMain.handle('documents:status', (_event, file: unknown) => documentsHandlers['documents:status'](file))
+  ipcMain.handle('documents:skipped', (_event, file: unknown) => documentsHandlers['documents:skipped'](file))
+  ipcMain.handle('documents:addFolder', (_event, file: unknown) => documentsHandlers['documents:addFolder'](file))
+  ipcMain.handle('documents:removeFolder', (_event, file: unknown, path: unknown) => documentsHandlers['documents:removeFolder'](file, path))
+  ipcMain.handle('documents:upload', (_event, file: unknown) => documentsHandlers['documents:upload'](file))
+  ipcMain.handle('documents:removeUpload', (_event, file: unknown, name: unknown) => documentsHandlers['documents:removeUpload'](file, name))
+  ipcMain.handle('documents:pause', (_event, file: unknown) => documentsHandlers['documents:pause'](file))
+  ipcMain.handle('documents:resume', (_event, file: unknown) => documentsHandlers['documents:resume'](file))
+  ipcMain.handle('documents:rebuild', (_event, file: unknown) => documentsHandlers['documents:rebuild'](file))
+  // Gli archivi dei progetti eliminati, una volta all'avvio. Solo se ogni file della cartella si legge: di un file
+  // rovinato non si sa il codice, e il suo archivio non si deve cancellare. I progetti aperti in questa sessione
+  // valgono vivi anche se il loro file non sta (più) nella cartella.
+  const sweepDocuments = async () => {
+    try {
+      const { ids, complete } = await projectStore.liveIds()
+      if (!complete) return
+      for (const id of documentsHandlers.openIds()) ids.add(id)
+      await sweepOrphans(userData, ids, Date.now(), async (id) => {
+        documentsHandlers.forget(id)
+        await documents.close(id)
+      })
+    } catch {
+      // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.
+    }
+  }
 
   // Il motore: un processo a parte che esegue i progetti (docs/tappa-3.md, sezione 2).
   const config = () => ({
@@ -405,8 +478,10 @@ export function registerServices(): Services {
   })
 
   engine.start()
+  void sweepDocuments()
   registered = {
     engine,
+    documents,
     disableAutomation: async (id) => ((await automations['automation:enabled']({ id, on: false })) as { ok?: unknown }).ok === true,
     settings: () => settings,
     lang: () => lang,

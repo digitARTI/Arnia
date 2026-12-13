@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { cycleRiskOf, isAbsolutePath as cycleAbsolute } from '../src/shared/cycle'
 import { isAbsolutePath as protocolAbsolute, parseToDocuments } from '../src/shared/documents-protocol'
-import { isAbsolutePath } from '../src/shared/paths'
+import { isAbsolutePath, isInsideFolder } from '../src/shared/paths'
 
 const absolute = ['/Users/io/Documenti', '/', 'C:\\Users\\io', 'c:/Users/io', '\\\\server\\condivisa']
 const relative = ['Documenti', '../fuori', './qui', 'C:relativo', '\\\\', '\\cartella', '']
@@ -28,5 +28,26 @@ describe('percorsi assoluti', () => {
   it('il rischio di ciclo non giudica una cartella osservata con un percorso relativo', () => {
     // Il progetto non si guarda nemmeno: un percorso relativo si scarta prima.
     for (const folder of relative) expect(cycleRiskOf('file', { folder, recursive: true }, null as never), folder).toEqual([])
+  })
+})
+
+describe('dentro una cartella', () => {
+  it('la stessa cartella e le sottocartelle sì; un nome che comincia allo stesso modo no', () => {
+    expect(isInsideFolder('/a/b', '/a/b')).toBe(true)
+    expect(isInsideFolder('/a/b', '/a/b/c/d')).toBe(true)
+    expect(isInsideFolder('/a/b/', '/a/b/c')).toBe(true)
+    expect(isInsideFolder('/a/b', '/a/bc')).toBe(false)
+    expect(isInsideFolder('/a/b', '/a')).toBe(false)
+    expect(isInsideFolder('/a/b', '/a/b/../c')).toBe(false)
+    expect(isInsideFolder('/', '/qualsiasi')).toBe(true)
+  })
+
+  it('maiuscole: su Windows non contano mai, sul Mac solo se lo si chiede', () => {
+    expect(isInsideFolder('C:\\Lavoro', 'c:/lavoro/Doc')).toBe(true)
+    expect(isInsideFolder('C:\\Lavoro', 'D:\\Lavoro')).toBe(false)
+    expect(isInsideFolder('/Lavoro', '/lavoro/doc')).toBe(false)
+    expect(isInsideFolder('/Lavoro', '/lavoro/doc', true)).toBe(true)
+    expect(isInsideFolder('/lavoro', 'C:\\lavoro')).toBe(false)
+    expect(isInsideFolder('/lavoro', 'relativa')).toBe(false)
   })
 })

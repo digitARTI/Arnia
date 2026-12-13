@@ -1,0 +1,210 @@
+// La sezione Documenti nel principale (documents:*): cartelle collegate, file caricati, stato, pausa, rilettura.
+// L'interfaccia indica il progetto con il nome del suo file nella cartella dei progetti, mai con un percorso; le
+// cartelle si scelgono con la finestra di sistema e i file pure. Niente Electron qui: le finestre, il processo dei
+// documenti e la cartella dei progetti arrivano da fuori (services.ts).
+//
+// Il processo dei documenti si apre (o si riallinea) con `open(projectId, sources)` quando l'interfaccia chiede lo
+// stato e dopo ogni cambio di cartelle o di caricati. Le fonti: le cartelle del progetto autorizzate su questo
+// computer, più i caricati. Le altre restano fuori e le dice validate ('documents-not-authorized').
+//
+// Le cartelle stanno nel file del progetto, quindi l'impronta di un'automazione consentita le comprende (collegarne
+// una chiede di nuovo il consenso); i caricati no.
+import type { IndexStatus } from '../../documents/indexer'
+import { isAbsolutePath } from '../../shared/paths'
+import type { Project } from '../../shared/project'
+import type { DocumentSource } from '../documents-host'
+import { addUploads, listUploads, removeUpload, type UploadRefusal } from '../documents-files'
+
+export interface DocumentsHandlerDeps {
+  userData: string
+  projects: {
+    read(file: string): Promise<Project | null>
+    update(file: string, change: (project: Project) => Project): Promise<Project | null>
+  }
+  grants: { hasFolder(project: string, folder: string): boolean; addFolder(project: string, folder: string): void }
+  host: {
+    open(projectId: string, sources: DocumentSource[]): Promise<void>
+    status(projectId: string): Promise<IndexStatus>
+    skipped(projectId: string): Promise<{ name: string; reason: string }[]>
+    pause(projectId: string): Promise<void>
+    resume(projectId: string): Promise<void>
+    rebuild(projectId: string): Promise<void>
+  }
+  /** La finestra di sistema per una cartella; null se la persona annulla. */
+  chooseFolder(): Promise<string | null>
+  /** La finestra di sistema per uno o più file; vuoto se la persona annulla. */
+  chooseFiles(): Promise<string[]>
+  /** Letta subito dopo la scelta: macOS chiede il permesso adesso, con la persona davanti. */
+  probeFolder?(folder: string): void
+  /** Un evento di stato del processo, per la finestra: con il file del progetto. */
+  sendStatus(projectFile: string, status: IndexStatus): void
+}
+
+type Failure = { ok: false; message: string }
+
+const isString = (value: unknown): value is string => typeof value === 'string'
+
+const NO_PROJECT: Failure = { ok: false, message: 'Il progetto non si legge: forse è stato spostato o eliminato.' }
+
+/**
+ * L'errore del processo in una frase per la persona. Si legge solo il codice: il messaggio del processo non va mai
+ * all'interfaccia né al registro (potrebbe contenere il testo di una domanda).
+ */
+function failure(error: unknown): Failure {
+  const code = (error as { code?: unknown } | null)?.code
+  if (code === 'documents-unavailable') return { ok: false, message: 'I Documenti non sono disponibili: il loro processo si è fermato troppe volte. Riprova tra qualche minuto.' }
+  if (code === 'documents-stopped') return { ok: false, message: 'I Documenti stanno ripartendo. Riprova tra poco.' }
+  if (code === 'timeout') return { ok: false, message: 'I Documenti non hanno risposto in tempo. Riprova tra poco.' }
+  return { ok: false, message: 'I Documenti non hanno risposto. Riprova tra poco.' }
+}
+
+const UPLOAD_REASONS: Record<UploadRefusal['reason'], string> = {
+  name: 'nome non valido',
+  'not-a-file': 'non è un file',
+  unreadable: 'non si legge',
+}
+
+export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
+  /** I progetti aperti nel processo: codice → file, per mandare gli eventi di stato alla finestra giusta. */
+  const opened = new Map<string, string>()
+
+  const sourcesOf = (project: Project): DocumentSource[] => [
+    ...(project.documents?.folders ?? [])
+      .filter((f) => isAbsolutePath(f.path) && deps.grants.hasFolder(project.id, f.path))
+      .map((f): DocumentSource => ({ kind: 'folder', path: f.path, recursive: f.recursive })),
+    { kind: 'uploads' },
+  ]
+
+  /** Apre o riallinea il progetto nel processo dei documenti. */
+  const sync = async (file: string, project: Project): Promise<void> => {
+    opened.set(project.id, file)
+    await deps.host.open(project.id, sourcesOf(project))
+  }
+
+  /** Dopo un cambio: il processo si riallinea; se non risponde, lo dirà la prossima richiesta di stato. */
+  const resync = (file: string, project: Project) => sync(file, project).catch(() => undefined)
+
+  /** Il progetto del file chiesto dall'interfaccia, o null. */
+  const projectOf = async (file: unknown): Promise<Project | null> => (isString(file) ? deps.projects.read(file) : null)
+
+  /** Una richiesta semplice al processo per il codice del progetto. */
+  const simple = (action: (projectId: string) => Promise<void>) => async (file: unknown) => {
+    const project = await projectOf(file)
+    if (!project) return NO_PROJECT
+    try {
+      await action(project.id)
+      return { ok: true as const }
+    } catch (error) {
+      return failure(error)
+    }
+  }
+
+  return {
+    'documents:status': async (file: unknown) => {
+      const project = await projectOf(file)
+      if (!project) return NO_PROJECT
+      const folders = (project.documents?.folders ?? []).map((f) => ({ ...f, authorized: deps.grants.hasFolder(project.id, f.path) }))
+      const uploads = await listUploads(deps.userData, project.id)
+      try {
+        await sync(file as string, project)
+        return { ok: true as const, status: await deps.host.status(project.id), folders, uploads }
+      } catch (error) {
+        return { ...failure(error), folders, uploads }
+      }
+    },
+
+    'documents:skipped': async (file: unknown) => {
+      const project = await projectOf(file)
+      if (!project) return NO_PROJECT
+      try {
+        return { ok: true as const, skipped: await deps.host.skipped(project.id) }
+      } catch (error) {
+        return failure(error)
+      }
+    },
+
+    /** La finestra di sistema, poi l'autorizzazione solo per questo progetto e la cartella scritta nel file. */
+    'documents:addFolder': async (file: unknown) => {
+      const project = await projectOf(file)
+      if (!project) return NO_PROJECT
+      const folder = await deps.chooseFolder()
+      if (!folder) return { ok: true as const, added: null }
+      if (!isAbsolutePath(folder)) return { ok: false as const, message: 'La cartella scelta non ha un percorso completo.' }
+      try {
+        deps.probeFolder?.(folder)
+      } catch {
+        return { ok: false as const, message: 'La cartella scelta non si legge: controlla i permessi.' }
+      }
+      // Scelta con la finestra di sistema: autorizzata, solo per questo progetto.
+      deps.grants.addFolder(project.id, folder)
+      const updated = await deps.projects.update(file as string, (current) => {
+        const folders = current.documents?.folders ?? []
+        if (folders.some((f) => f.path === folder)) return current
+        return { ...current, documents: { folders: [...folders, { path: folder, recursive: true }] } }
+      })
+      if (!updated) return NO_PROJECT
+      await resync(file as string, updated)
+      return { ok: true as const, added: folder }
+    },
+
+    /** Toglie la cartella dal progetto. L'autorizzazione resta: può servire ad altri moduli dello stesso progetto. */
+    'documents:removeFolder': async (file: unknown, path: unknown) => {
+      if (!isString(path)) return { ok: false as const, message: 'Cartella non valida.' }
+      const updated = await deps.projects.update(isString(file) ? file : '', (project) => ({
+        ...project,
+        documents: { folders: (project.documents?.folders ?? []).filter((f) => f.path !== path) },
+      }))
+      if (!updated) return NO_PROJECT
+      await resync(file as string, updated)
+      return { ok: true as const }
+    },
+
+    /** Copia (mai sposta) i file scelti nei caricati del progetto; più file insieme, nomi senza doppioni. */
+    'documents:upload': async (file: unknown) => {
+      const project = await projectOf(file)
+      if (!project) return NO_PROJECT
+      const chosen = await deps.chooseFiles()
+      if (chosen.length === 0) return { ok: true as const, added: [], refused: [] }
+      let result: Awaited<ReturnType<typeof addUploads>>
+      try {
+        result = await addUploads(deps.userData, project.id, chosen)
+      } catch {
+        return { ok: false as const, message: 'I file non si sono potuti copiare nei Documenti.' }
+      }
+      if (result.added.length > 0) await resync(file as string, project)
+      return { ok: true as const, added: result.added, refused: result.refused.map((r) => ({ name: r.name, reason: UPLOAD_REASONS[r.reason] })) }
+    },
+
+    'documents:removeUpload': async (file: unknown, name: unknown) => {
+      const project = await projectOf(file)
+      if (!project) return NO_PROJECT
+      if (!isString(name) || !(await removeUpload(deps.userData, project.id, name))) {
+        return { ok: false as const, message: 'Il file caricato non c’è più o ha un nome non valido.' }
+      }
+      await resync(file as string, project)
+      return { ok: true as const }
+    },
+
+    'documents:pause': simple((id) => deps.host.pause(id)),
+    'documents:resume': simple((id) => deps.host.resume(id)),
+    'documents:rebuild': simple((id) => deps.host.rebuild(id)),
+
+    /** Un evento di stato del processo: alla finestra, con il file del progetto. Di un progetto mai aperto, nulla. */
+    onStatus(projectId: string, status: IndexStatus): void {
+      const file = opened.get(projectId)
+      if (file) deps.sendStatus(file, status)
+    },
+
+    /** I progetti aperti nel processo in questa sessione: per gli archivi orfani valgono vivi. */
+    openIds(): string[] {
+      return [...opened.keys()]
+    },
+
+    /** Un archivio orfano da cancellare: prima si dimentica qui (la chiusura nel processo la fa chi chiama). */
+    forget(projectId: string): void {
+      opened.delete(projectId)
+    },
+  }
+}
+
+export type DocumentsHandlers = ReturnType<typeof createDocumentsHandlers>

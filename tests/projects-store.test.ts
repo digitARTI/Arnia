@@ -1,10 +1,12 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Origins } from '../src/main/origins'
 import { createProjectStore } from '../src/main/project-store'
 import { emptyProject } from '../src/renderer/src/util'
+import { copyUploads, projectDir } from '../src/main/documents-files'
+import { cartellaTemporanea } from './fixtures/cartelle'
 
 // Una copia che non riesce, uguale su ogni sistema: togliere i permessi a una cartella non basta su Windows.
 const copies = vi.hoisted(() => ({ fail: false, vanish: '' }))
@@ -39,8 +41,9 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-const store = (opts: { trash?: (path: string) => Promise<void>; folder?: string; isDefault?: boolean } = {}) =>
+const store = (opts: { trash?: (path: string) => Promise<void>; folder?: string; isDefault?: boolean; userData?: string } = {}) =>
   createProjectStore({
+    ...(opts.userData ? { copyDocuments: (from: string, to: string) => copyUploads(opts.userData!, from, to) } : {}),
     dir: () => opts.folder ?? dir,
     isDefaultDir: () => opts.isDefault ?? true,
     trash: opts.trash ?? (async (path) => rmSync(path)),
@@ -212,5 +215,56 @@ describe('la cartella dei progetti', () => {
     writeFileSync(join(dir, 'rotto.arnia.json'), 'non è json')
     const list = await s.list()
     expect(list.ok && list.entries).toEqual([expect.objectContaining({ file: 'rotto.arnia.json', name: 'rotto', modules: null })])
+  })
+
+  it('duplicare un progetto copia i suoi caricati; importarlo no', async () => {
+    const userData = cartellaTemporanea('arnia-progetti-caricati-')
+    const s = store({ userData })
+    const original = emptyProject('Con documenti')
+    const { file, path } = await s.create(original)
+    const uploads = join(projectDir(userData, original.id), 'caricati')
+    mkdirSync(join(uploads, 'sotto'), { recursive: true })
+    writeFileSync(join(uploads, 'nota.pdf'), 'uno')
+    writeFileSync(join(uploads, 'sotto', 'altra.txt'), 'due')
+    // L'archivio non si copia: la copia si rilegge da sé.
+    writeFileSync(join(projectDir(userData, original.id), 'archivio.sqlite'), 'x')
+    const copy = await s.duplicate(file)
+    const copyId = json(copy!.file).id as string
+    expect(readFileSync(join(projectDir(userData, copyId), 'caricati', 'nota.pdf'), 'utf8')).toBe('uno')
+    expect(readFileSync(join(projectDir(userData, copyId), 'caricati', 'sotto', 'altra.txt'), 'utf8')).toBe('due')
+    expect(existsSync(join(projectDir(userData, copyId), 'archivio.sqlite'))).toBe(false)
+    expect(existsSync(join(uploads, 'nota.pdf'))).toBe(true)
+    const imported = await s.importCopy(path)
+    const importedId = 'file' in imported ? (json(imported.file).id as string) : ''
+    expect(importedId).not.toBe('')
+    expect(existsSync(projectDir(userData, importedId))).toBe(false)
+    // Senza caricati, duplicare non crea nulla.
+    const empty = await s.create(emptyProject('Vuoto'))
+    const emptyCopy = await s.duplicate(empty.file)
+    expect(existsSync(projectDir(userData, json(emptyCopy!.file).id as string))).toBe(false)
+  })
+
+  it('legge, cambia e scrive un progetto della cartella, tenendo la provenienza', async () => {
+    const s = store()
+    const { file, path } = await s.create(emptyProject('Mio'))
+    expect((await s.read(file))?.name).toBe('Mio')
+    expect(await s.read('../fuori.arnia.json')).toBeNull()
+    const changed = await s.update(file, (p) => ({ ...p, documents: { folders: [{ path: '/x', recursive: true }] } }))
+    expect(changed?.documents?.folders).toHaveLength(1)
+    expect(json(file).documents).toEqual({ folders: [{ path: '/x', recursive: true }] })
+    expect(origins.of(path)).toBe('this-computer')
+    writeFileSync(join(dir, 'arrivato.arnia.json'), JSON.stringify(emptyProject('Arrivato')))
+    await s.update('arrivato.arnia.json', (p) => p)
+    expect(origins.of(join(dir, 'arrivato.arnia.json'))).toBe('received')
+    expect(await s.update('manca.arnia.json', (p) => p)).toBeNull()
+  })
+
+  it('dice i codici dei progetti della cartella, e se un file non si legge', async () => {
+    const s = store()
+    const a = emptyProject('A')
+    await s.create(a)
+    expect(await s.liveIds()).toEqual({ ids: new Set([a.id]), complete: true })
+    writeFileSync(join(dir, 'rotto.arnia.json'), 'non è json')
+    expect(await s.liveIds()).toEqual({ ids: new Set([a.id]), complete: false })
   })
 })

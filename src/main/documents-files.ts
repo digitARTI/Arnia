@@ -1,0 +1,175 @@
+// I file dei Documenti nel principale: la cartella di ogni progetto (`<userData>/documenti/<projectId>`, la stessa che
+// usa il processo dei documenti, src/documents/service.ts), i file caricati in `caricati/` e gli archivi dei progetti
+// che non ci sono più.
+//
+// Il cestino è quello del sistema e Arnia non sa quando si svuota. Quindi un archivio il cui progetto non c'è più
+// nella cartella dei progetti si tiene 30 giorni da quando Arnia se ne accorge (data scritta in `<projectDir>/orfano`),
+// poi si cancella; se il progetto torna (ripristinato dal cestino) la data si toglie.
+//
+// I caricati si copiano sempre, mai si spostano. Un file più grande dei limiti si copia comunque: lo segna il processo
+// dei documenti tra i non letti («troppo grande»), con il nome, e la persona lo vede lì.
+import { constants } from 'node:fs'
+import { copyFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+
+/** Il codice di un progetto, come in src/shared/project.ts: solo così diventa il nome di una cartella. */
+const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
+const ORPHAN_FILE = 'orfano'
+/** Quanto si tiene l'archivio di un progetto che non c'è più. */
+export const ORPHAN_DAYS = 30
+const ORPHAN_MS = ORPHAN_DAYS * 24 * 60 * 60_000
+
+/** `<userData>/documenti/<projectId>`. Un codice che non è quello di un progetto non diventa un percorso. */
+export function projectDir(userData: string, projectId: string): string {
+  if (!PROJECT_ID.test(projectId)) throw new Error('Codice di progetto non valido.')
+  return join(userData, 'documenti', projectId)
+}
+
+/** La cartella dei file caricati: la radice della fonte `uploads` del processo dei documenti. */
+export function uploadsDir(userData: string, projectId: string): string {
+  return join(projectDir(userData, projectId), 'caricati')
+}
+
+/** Un nome di file caricato: niente separatori, niente `..`, niente NUL, non vuoto, non `.`. */
+export function validUploadName(name: string): boolean {
+  return name !== '' && name !== '.' && !/[/\\\0]/.test(name) && !name.includes('..')
+}
+
+/** Un nome libero tra quelli presi (senza badare alle maiuscole): `nome.pdf`, poi `nome (2).pdf`, `nome (3).pdf`… */
+export function uniqueUploadName(name: string, taken: ReadonlySet<string>): string {
+  const lower = new Set([...taken].map((n) => n.toLowerCase()))
+  if (!lower.has(name.toLowerCase())) return name
+  const ext = extname(name)
+  const stem = name.slice(0, name.length - ext.length)
+  for (let n = 2; ; n++) {
+    const candidate = `${stem} (${n})${ext}`
+    if (!lower.has(candidate.toLowerCase())) return candidate
+  }
+}
+
+/** I nomi dei file caricati di un progetto (vuoto se non ce ne sono). */
+export async function listUploads(userData: string, projectId: string): Promise<string[]> {
+  try {
+    const entries = await readdir(uploadsDir(userData, projectId), { withFileTypes: true })
+    return entries.filter((e) => e.isFile()).map((e) => e.name).sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
+  }
+}
+
+export type UploadRefusal = { name: string; reason: 'name' | 'not-a-file' | 'unreadable' }
+
+/** Copia i file scelti nei caricati del progetto, con nomi senza doppioni. Ciò che non si copia si dice, con il nome. */
+export async function addUploads(userData: string, projectId: string, sources: readonly string[]): Promise<{ added: string[]; refused: UploadRefusal[] }> {
+  const dir = uploadsDir(userData, projectId)
+  await mkdir(dir, { recursive: true })
+  const taken = new Set(await readdir(dir))
+  const added: string[] = []
+  const refused: UploadRefusal[] = []
+  for (const source of sources) {
+    const original = basename(source)
+    if (!validUploadName(original)) {
+      refused.push({ name: original, reason: 'name' })
+      continue
+    }
+    try {
+      if (!(await stat(source)).isFile()) {
+        refused.push({ name: original, reason: 'not-a-file' })
+        continue
+      }
+    } catch {
+      refused.push({ name: original, reason: 'unreadable' })
+      continue
+    }
+    // COPYFILE_EXCL: un file con lo stesso nome comparso nel frattempo non si sovrascrive, si prova il nome dopo.
+    let copied: string | null = null
+    for (let attempt = 0; attempt < 5 && copied === null; attempt++) {
+      const name = uniqueUploadName(original, taken)
+      try {
+        await copyFile(source, join(dir, name), constants.COPYFILE_EXCL)
+        copied = name
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') break
+      }
+      taken.add(name)
+    }
+    if (copied) added.push(copied)
+    else refused.push({ name: original, reason: 'unreadable' })
+  }
+  return { added, refused }
+}
+
+/** Toglie un file caricato. Falso se il nome non è valido o il file non c'è. */
+export async function removeUpload(userData: string, projectId: string, name: string): Promise<boolean> {
+  if (!validUploadName(name)) return false
+  const path = join(uploadsDir(userData, projectId), name)
+  try {
+    if (!(await stat(path)).isFile()) return false
+    await rm(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Duplicare un progetto: i suoi caricati vanno alla copia (l'archivio no, la copia si rilegge da sé). */
+export async function copyUploads(userData: string, fromId: string, toId: string): Promise<void> {
+  const from = uploadsDir(userData, fromId)
+  try {
+    if (!(await stat(from)).isDirectory()) return
+  } catch {
+    return
+  }
+  await cp(from, uploadsDir(userData, toId), { recursive: true, errorOnExist: false, force: false })
+}
+
+/**
+ * Gli archivi dei progetti che non ci sono più: la prima volta si scrive la data in `orfano`, dopo 30 giorni si
+ * chiude l'archivio nel processo (`beforeDelete`) e si cancella la cartella. Se il progetto torna la data si toglie.
+ * `liveIds` sono i progetti vivi: nulla di loro si tocca. Dice quali archivi ha cancellato.
+ */
+export async function sweepOrphans(
+  userData: string,
+  liveIds: ReadonlySet<string>,
+  now: number,
+  beforeDelete?: (projectId: string) => Promise<void>,
+): Promise<string[]> {
+  let names: string[]
+  try {
+    names = (await readdir(join(userData, 'documenti'), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name)
+  } catch {
+    return []
+  }
+  const deleted: string[] = []
+  for (const id of names) {
+    // Una cartella con un nome che non è un codice di progetto non l'ha fatta Arnia: non si tocca.
+    if (!PROJECT_ID.test(id)) continue
+    const marker = join(projectDir(userData, id), ORPHAN_FILE)
+    if (liveIds.has(id)) {
+      await rm(marker, { force: true }).catch(() => undefined)
+      continue
+    }
+    const since = await readFile(marker, 'utf8').then(
+      (text) => Date.parse(text.trim()),
+      () => NaN,
+    )
+    if (!Number.isFinite(since) || since > now) {
+      await writeFile(marker, new Date(now).toISOString(), 'utf8').catch(() => undefined)
+      continue
+    }
+    if (now - since < ORPHAN_MS) continue
+    try {
+      await beforeDelete?.(id)
+    } catch {
+      // Il processo non l'ha chiuso: si riprova al prossimo avvio, senza cancellare un archivio forse aperto.
+      continue
+    }
+    try {
+      await rm(projectDir(userData, id), { recursive: true, force: true, maxRetries: 3 })
+      deleted.push(id)
+    } catch {
+      // Un file ancora aperto (Windows): si riprova al prossimo avvio.
+    }
+  }
+  return deleted
+}

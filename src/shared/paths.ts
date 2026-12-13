@@ -8,3 +8,27 @@
 export function isAbsolutePath(path: string): boolean {
   return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\/]/.test(path)
 }
+
+/** I pezzi di un percorso assoluto, con `.` e `..` risolti; in minuscolo se le maiuscole non contano. */
+function pathParts(path: string, ignoreCase: boolean): string[] {
+  const out: string[] = []
+  for (const part of path.split(path.startsWith('/') ? /\/+/ : /[\\/]+/)) {
+    if (part === '' || part === '.') continue
+    if (part === '..') out.pop()
+    else out.push(ignoreCase ? part.toLowerCase() : part)
+  }
+  return out
+}
+
+/**
+ * Vero se `inner` è `outer` o sta dentro `outer`, confrontando i pezzi del percorso (così `/a/bc` non sta in `/a/b`).
+ * Due percorsi assoluti dello stesso tipo, altrimenti falso. Sui percorsi di Windows le maiuscole non contano mai; su
+ * quelli del Mac e di Linux solo con `ignoreCase` (il disco del Mac di solito non le distingue, Linux sì).
+ */
+export function isInsideFolder(outer: string, inner: string, ignoreCase = false): boolean {
+  if (!isAbsolutePath(outer) || !isAbsolutePath(inner) || outer.startsWith('/') !== inner.startsWith('/')) return false
+  const fold = ignoreCase || !outer.startsWith('/')
+  const a = pathParts(outer, fold)
+  const b = pathParts(inner, fold)
+  return b.length >= a.length && a.every((part, i) => part === b[i])
+}

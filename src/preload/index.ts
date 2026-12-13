@@ -124,4 +124,19 @@ contextBridge.exposeInMainWorld('arnia', {
   saveMailAccount: (input: unknown) => ipcRenderer.invoke('mail:save', input),
   testMailAccount: (id: string) => ipcRenderer.invoke('mail:test', id),
   removeMailAccount: (id: string) => ipcRenderer.invoke('mail:remove', id),
+  // I Documenti di un progetto, indicato con il nome del suo file nella cartella dei progetti. Cartelle e file si
+  // scelgono con la finestra di sistema del principale: qui non passa nessun percorso da leggere.
+  documents: {
+    status: (projectFile: string) => ipcRenderer.invoke('documents:status', projectFile),
+    skipped: (projectFile: string) => ipcRenderer.invoke('documents:skipped', projectFile),
+    addFolder: (projectFile: string) => ipcRenderer.invoke('documents:addFolder', projectFile),
+    removeFolder: (projectFile: string, path: string) => ipcRenderer.invoke('documents:removeFolder', projectFile, path),
+    upload: (projectFile: string) => ipcRenderer.invoke('documents:upload', projectFile),
+    removeUpload: (projectFile: string, name: string) => ipcRenderer.invoke('documents:removeUpload', projectFile, name),
+    pause: (projectFile: string) => ipcRenderer.invoke('documents:pause', projectFile),
+    resume: (projectFile: string) => ipcRenderer.invoke('documents:resume', projectFile),
+    rebuild: (projectFile: string) => ipcRenderer.invoke('documents:rebuild', projectFile),
+    // `{ projectFile, status }`, dal processo dei documenti.
+    onStatus: (handler: (message: unknown) => void) => listen('documents:status', handler),
+  },
 })

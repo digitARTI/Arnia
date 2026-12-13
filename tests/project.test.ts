@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addModule, duplicateModule, outline, validate } from '../src/shared/graph'
-import { builtinModules } from '../src/shared/modules'
+import { builtinModules, UNKNOWN_CONTEXT } from '../src/shared/modules'
 import { loadProject, serializeProject, type Project } from '../src/shared/project'
 import { emptyProject } from '../src/renderer/src/util'
 
@@ -100,6 +100,31 @@ describe('validazione', () => {
     const p = example()
     p.modules[0].type = 'boh'
     expect(validate(p, builtinModules).map((x) => x.code)).toContain('unknown-type')
+  })
+
+  it('una cartella fuori dai limiti del progetto è un problema', () => {
+    const p = example()
+    p.documents = { folders: [{ path: '/lavoro/documenti', recursive: true }, { path: '/lavoro-bis', recursive: true }, { path: '/altrove', recursive: false }] }
+    // Senza limiti sulle cartelle nessun problema.
+    expect(validate(p, builtinModules)).toEqual([])
+    p.permissions = { ...p.permissions, folders: ['/lavoro'] }
+    // «/lavoro-bis» comincia come «/lavoro» ma non ci sta dentro.
+    expect(validate(p, builtinModules)).toEqual([
+      { code: 'documents-outside-limits', detail: '/lavoro-bis' },
+      { code: 'documents-outside-limits', detail: '/altrove' },
+    ])
+    p.permissions = { ...p.permissions, folders: ['/lavoro', '/altrove', '/LAVORO-BIS'] }
+    expect(validate(p, builtinModules).map((x) => x.detail)).toEqual(['/lavoro-bis'])
+    // Dove i nomi non badano a maiuscole e minuscole (Mac), sì.
+    expect(validate(p, builtinModules, 0, { ...UNKNOWN_CONTEXT, ignoreCase: true })).toEqual([])
+  })
+
+  it('una cartella collegata non autorizzata su questo computer è un problema; se non si sa, no', () => {
+    const p = example()
+    p.documents = { folders: [{ path: '/mia', recursive: true }, { path: '/ricevuta', recursive: true }] }
+    expect(validate(p, builtinModules)).toEqual([])
+    const ctx = { ...UNKNOWN_CONTEXT, folderAuthorized: (path: string) => path === '/mia' }
+    expect(validate(p, builtinModules, 0, ctx)).toEqual([{ code: 'documents-not-authorized', detail: '/ricevuta' }])
   })
 })
 

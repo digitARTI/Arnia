@@ -18,6 +18,8 @@ export function createProjectStore(opts: {
   origins: Origins
   /** Autorizza la scrittura di un percorso con il salvataggio di sempre. */
   approve: (path: string) => void
+  /** Duplicare un progetto copia anche i suoi file caricati nei Documenti (documents-files.ts); importarlo no. */
+  copyDocuments?: (fromId: string, toId: string) => Promise<void>
 }) {
   const pathOf = (file: string) => join(opts.dir(), file)
   const exists = (path: string) =>
@@ -130,7 +132,39 @@ export function createProjectStore(opts: {
       // La copia eredita la provenienza: un progetto ricevuto, duplicato, chiede ancora prima della prima esecuzione.
       const { file: created, path } = await add(copy, false)
       opts.origins.copy(pathOf(file), path)
+      // I caricati non stanno nel file: si copiano a parte. Se non riesce la copia del progetto resta, senza.
+      if (opts.copyDocuments) {
+        await opts.copyDocuments(project.id, copy.id).catch(() => console.error('[arnia] i documenti caricati non si sono copiati nel duplicato'))
+      }
       return { file: created }
+    },
+
+    /** Il progetto di un file della cartella, o null se non si legge. */
+    async read(file: string): Promise<Project | null> {
+      return isProjectFile(file) ? readProject(pathOf(file)) : null
+    },
+
+    /**
+     * Cambia un progetto della cartella e lo riscrive (le cartelle dei Documenti). La provenienza resta quella di
+     * prima: un file di questo computer lo resta, uno ricevuto non diventa fidato. Null se il file non si legge.
+     */
+    async update(file: string, change: (project: Project) => Project): Promise<Project | null> {
+      if (!isProjectFile(file)) return null
+      const path = pathOf(file)
+      const project = await readProject(path)
+      if (!project) return null
+      const next = change(project)
+      const text = serializeProject(next)
+      const trusted = opts.origins.of(path) === 'this-computer'
+      await write(path, text)
+      if (trusted) opts.origins.saved(path, text)
+      return next
+    },
+
+    /** I codici dei progetti della cartella; `complete` è falso se un file non si legge (il suo codice non si sa). */
+    async liveIds(): Promise<{ ids: Set<string>; complete: boolean }> {
+      const projects = await Promise.all((await files()).map((f) => readProject(pathOf(f))))
+      return { ids: new Set(projects.flatMap((p) => (p ? [p.id] : []))), complete: projects.every((p) => p !== null) }
     },
 
     async trash(file: string): Promise<{ ok: boolean }> {

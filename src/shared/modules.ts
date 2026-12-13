@@ -106,6 +106,13 @@ export type FieldTab = 'main' | 'tools' | 'costs' | 'failure'
 export interface FieldContext {
   /** Vero se il servizio è su questo computer, falso se è in rete, `undefined` se non si sa: nel dubbio, a vista. */
   localProfile: (id: string) => boolean | undefined
+  /**
+   * Per le cartelle collegate ai Documenti: vero se la cartella è autorizzata per il progetto su questo computer,
+   * `undefined` se non si sa (allora nessun problema). Lo sa il principale.
+   */
+  folderAuthorized?: (path: string) => boolean | undefined
+  /** Vero dove nei percorsi le maiuscole non contano (Mac): per dire se una cartella sta dentro i limiti. */
+  ignoreCase?: boolean
 }
 
 /** Il contesto di chi non conosce i servizi: ogni campo che dipende da loro resta a vista. */

@@ -2,6 +2,7 @@
 import { compatible, type ModuleDefinition, type PortDef, type Registry } from './modules'
 import { badFieldNames, fieldNames, references, slotOf } from './variables'
 import { definitionOf, embedded, fieldNeeded, fieldShown, UNKNOWN_CONTEXT, type FieldContext } from './modules'
+import { isInsideFolder } from './paths'
 import type { Project, ProjectModule } from './project'
 
 export type ProblemCode =
@@ -26,6 +27,10 @@ export type ProblemCode =
   | 'no-price'
   /** Come 'no-price', per il servizio di riserva in rete senza prezzo (`unpricedBackups`): con il limite non parte mai. */
   | 'backup-no-price'
+  /** Una cartella collegata ai Documenti fuori dai limiti del progetto (`permissions.folders` non vuoto). `detail` è il percorso. */
+  | 'documents-outside-limits'
+  /** Una cartella collegata ai Documenti non autorizzata su questo computer: si risolve con «Autorizza». `detail` è il percorso. */
+  | 'documents-not-authorized'
 
 /** I campi di testo in cui valgono i richiami {{…}}, per tipo di modulo. */
 export const TEXTS_WITH_VARIABLES: Record<string, string[]> = {
@@ -140,6 +145,16 @@ export function validate(project: Project, registry: Registry, depth = 0, ctx: F
     }
   }
   if (hasCycle(project)) problems.push({ code: 'cycle' })
+  // Le cartelle dei Documenti, solo al primo livello: autorizzazioni e caricati sono legati al progetto aperto.
+  if (depth === 0) {
+    const limits = project.permissions.folders
+    for (const { path } of project.documents?.folders ?? []) {
+      if (limits.length > 0 && !limits.some((limit) => isInsideFolder(limit, path, ctx.ignoreCase === true))) {
+        problems.push({ code: 'documents-outside-limits', detail: path })
+      }
+      if (ctx.folderAuthorized?.(path) === false) problems.push({ code: 'documents-not-authorized', detail: path })
+    }
+  }
   return problems
 }
 
