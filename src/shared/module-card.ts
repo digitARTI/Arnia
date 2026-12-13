@@ -155,7 +155,7 @@ export function signsOfType(type: string): Sign[] {
 /** I segni di un modulo così com'è configurato: per le Proprietà. */
 export function signsOf(
   module: { type: string; config: Record<string, unknown> },
-  ctx: { localProfile: (id: string) => boolean },
+  ctx: { localProfile: (id: string) => boolean | undefined },
   depth = 0,
 ): Sign[] {
   const { type, config } = module
@@ -195,7 +195,7 @@ export function signsOf(
  */
 export function projectSigns(
   project: Project,
-  ctx: { localProfile: (id: string) => boolean; freeServer: (server: string, inner: boolean) => boolean },
+  ctx: { localProfile: (id: string) => boolean | undefined; freeServer: (server: string, inner: boolean) => boolean },
 ): Sign[] {
   const signs = new Set<Sign>(project.modules.flatMap((m) => signsOf(m, ctx)))
   signs.delete('asks')

@@ -250,6 +250,14 @@ describe('utilizzo e limiti nell’interfaccia', () => {
     return screen.findByRole('dialog', { name: `Limiti di ${name}` })
   }
 
+  it('il problema del prezzo mancante porta al campo del prezzo', async () => {
+    const user = await open(plain({}, 0.5), counted(1, 1))
+    await user.click(screen.getByRole('treeitem', { name: /^Modello\./ }))
+    const properties = screen.getByRole('form', { name: /Modello/ })
+    await user.click(within(properties).getByRole('button', { name: /limite di spesa/ }))
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-field="priceIn"]')))
+  })
+
   it('il Registro dice token e spesa del modulo e dell’esecuzione', async () => {
     const user = await open(plain({ priceIn: 3, priceOut: 15 }), counted(1200, 200))
     await ask(user)

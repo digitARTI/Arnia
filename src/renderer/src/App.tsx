@@ -25,7 +25,7 @@ import type { McpServerInfo } from '../../shared/mcp'
 import { createHistory, record, redo, undo } from '../../shared/history'
 import { testModel } from '../../shared/modeltest'
 import type { ChatLine } from './Chat'
-import { builtinModules, type Lang, type ModuleDefinition } from '../../shared/modules'
+import { builtinModules, type FieldContext, type Lang, type ModuleDefinition } from '../../shared/modules'
 import { definitionOf } from '../../shared/modules'
 import { PROFILES } from '../../shared/openai'
 import { loadProject, serializeProject, type Project } from '../../shared/project'
@@ -215,19 +215,20 @@ export function App(props: {
   useEffect(() => {
     document.documentElement.lang = lang
   }, [lang])
+  /** Che cosa si sa dei servizi di questo computer: un servizio che non c'è più vale "non lo so". */
+  const fieldCtx = useMemo((): FieldContext => ({ localProfile: (id) => profiles.find((p) => p.id === id)?.local }), [profiles])
   // I problemi del progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
   const problems = useMemo((): Problem[] => {
-    const isLocal = (id: string) => profiles.find((p) => p.id === id)?.local === true
-    const unpriced = unpricedModels(project, isLocal).map((full): Problem => {
+    const isLocal = (id: string) => fieldCtx.localProfile(id) === true
+    // Un modulo in cima porta al campo del prezzo; uno dentro un progetto incluso porta al modulo che lo contiene.
+    const priceProblem = (code: 'no-price' | 'backup-no-price', fieldId: string) => (full: string): Problem => {
       const outer = project.modules.find((m) => m.name === full.split(' › ')[0])
-      return { code: 'no-price', moduleId: outer?.id, detail: full }
-    })
-    const backups = unpricedBackups(project, isLocal).map((full): Problem => {
-      const outer = project.modules.find((m) => m.name === full.split(' › ')[0])
-      return { code: 'backup-no-price', moduleId: outer?.id, detail: full }
-    })
-    return [...validate(project, builtinModules), ...unpriced, ...backups]
-  }, [project, profiles])
+      return { code, moduleId: outer?.id, detail: full, ...(full.includes(' › ') ? {} : { fieldId }) }
+    }
+    const unpriced = unpricedModels(project, isLocal).map(priceProblem('no-price', 'priceIn'))
+    const backups = unpricedBackups(project, isLocal).map(priceProblem('backup-no-price', 'backupPriceIn'))
+    return [...validate(project, builtinModules, 0, fieldCtx), ...unpriced, ...backups]
+  }, [project, fieldCtx])
   const tree = useMemo(() => outline(project), [project])
   const flat = useMemo(() => flatten(tree), [tree])
   const [activeKey, setActiveKey] = useState('0')
@@ -1347,7 +1348,7 @@ export function App(props: {
                 title={t('properties.title', { name: selected.name })}
                 def={selectedDef}
                 name={selected.name}
-                signs={signsOf(selected, { localProfile: (id) => profiles.some((p) => p.id === id && p.local) })}
+                signs={signsOf(selected, fieldCtx)}
                 problems={problems
                   .filter((p) => p.moduleId === selected.id)
                   .map((p) => ({ text: problemText(p), fieldId: p.fieldId }))}
