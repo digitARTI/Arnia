@@ -471,6 +471,19 @@ describe('innesco su cartella: avvio, riavvio, raffica', () => {
     expect(second.h.fired.map((f) => [f.payload.fields.nome, f.payload.fields.recuperata])).toEqual([['vecchio.txt', 'no']])
   })
 
+  it('al primo avvio un file arrivato dopo l’attivazione, ma prima che l’osservazione cominci, non è «già presente»', async () => {
+    const dir = folder()
+    writeFileSync(join(dir, 'vecchio.txt'), 'c’era già')
+    utimesSync(join(dir, 'vecchio.txt'), new Date('2026-12-01T10:00:00Z'), new Date('2026-12-01T10:00:00Z'))
+    // La persona attiva l'automazione; il motore comincia a osservare un po' dopo, e intanto arriva un file.
+    const since = Date.now()
+    writeFileSync(join(dir, 'appena-arrivato.txt'), 'dopo il sì')
+    const def = { ...automation(config(dir)), since }
+    const { h, trigger } = await started(def, {}, harness(def))
+    await pass(h, trigger, 4000)
+    expect(h.fired.map((f) => f.payload.fields.nome)).toEqual(['appena-arrivato.txt'])
+  })
+
   it('i file arrivati con Arnia spenta: uno per file con "recupera", e nessun doppione al riavvio', async () => {
     const dir = folder()
     writeFileSync(join(dir, 'prima.txt'), 'c’era già')

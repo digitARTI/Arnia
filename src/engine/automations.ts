@@ -156,6 +156,7 @@ export function defOf(row: AutomationRow): AutomationDef {
     concurrency: row.concurrency,
     maxParallel: row.max_parallel,
     enabled: row.enabled === 1,
+    since: row.updated_at,
   }
 }
 

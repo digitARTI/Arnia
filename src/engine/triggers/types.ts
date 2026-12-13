@@ -17,6 +17,11 @@ export interface AutomationDef {
   concurrency: 'queue' | 'skip' | 'parallel'
   maxParallel: number
   enabled: boolean
+  /**
+   * Quando la persona l'ha attivata o salvata l'ultima volta (ms). L'innesco comincia a osservare un po' dopo: ciò che
+   * arriva nel frattempo è già "dopo il sì", e non va confuso con quello che c'era prima.
+   */
+  since?: number
 }
 
 /** L'orologio: finto nelle prove. */

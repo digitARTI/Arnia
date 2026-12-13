@@ -159,6 +159,8 @@ export interface FileTrigger extends Trigger {
 
 /** Dimensione e data di modifica. */
 type Sig = [number, number]
+/** Quanto dopo il sì l'innesco considera ancora "appena attivata" l'automazione (vedi start). */
+const JUST_ACTIVATED_MS = 60_000
 const sigOf = (st: Stats): Sig => [st.size, Math.round(st.mtimeMs)]
 const sameSig = (a: Sig | undefined | null, b: Sig) => !!a && a[0] === b[0] && a[1] === b[1]
 
@@ -704,7 +706,14 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
         return
       }
       if (gen !== generation || !ctx || !config) return
-      for (const [rel, sig] of current) if (config.existing === 'ignore' || !wanted(config, rel)) files.set(rel, sig)
+      // «Già presente» vuol dire c'era prima dell'attivazione: un file cambiato dopo il sì è nuovo, anche se l'osservazione
+      // è cominciata un po' più tardi.
+      // Vale solo subito dopo il sì (nell'ora vera): un'automazione salvata da tempo e partita ora, o un orologio di
+      // prova spostato, non trasformano in "nuovi" i file della cartella.
+      const since = context.automation.since
+      const fresh = since !== undefined && Math.abs(Date.now() - since) <= JUST_ACTIVATED_MS
+      const before = (sig: Sig) => !fresh || sig[1] < since
+      for (const [rel, sig] of current) if ((config.existing === 'ignore' && before(sig)) || !wanted(config, rel)) files.set(rel, sig)
       persist([...files], true)
       save()
       for (const rel of current.keys()) if (!files.has(rel)) track(rel, false, 0)
