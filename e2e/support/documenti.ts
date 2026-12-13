@@ -2,7 +2,7 @@
 // (e2e/pacchetto.spec.ts): il progetto Domanda → Conoscenza → Modello → Risposta, l'archivio di prova
 // (tests/fixtures/documenti/archivio) collegato come cartella, la lettura completa e le due domande.
 import { expect } from '@playwright/test'
-import { cpSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { annuncio, apriProgetto, cartellaTemporanea, esegui, FINE, finestreDiSistema, ROOT, type Arnia } from './arnia'
@@ -67,7 +67,11 @@ export async function percorsoDocumenti(arnia: Arnia, modello: FintoModello, fil
   await expect(sezione).not.toContainText('ricerca per significato')
 
   // La scansione è stata letta con l'OCR: l'archivio ne segna la pagina.
-  const archivio = new DatabaseSync(join(dati, 'documenti', ID, 'archivio.sqlite'), { readOnly: true })
+  // Un solo archivio: quello del progetto aperto. Il suo id è ID, o uno nuovo se il progetto è stato importato dalla
+  // pagina Progetti (lì Ctrl+O ne fa una copia: così succede nell'app installata, che parte da quella pagina).
+  const archivi = readdirSync(join(dati, 'documenti')).filter((id) => existsSync(join(dati, 'documenti', id, 'archivio.sqlite')))
+  expect(archivi).toHaveLength(1)
+  const archivio = new DatabaseSync(join(dati, 'documenti', archivi[0], 'archivio.sqlite'), { readOnly: true })
   try {
     const scansione = archivio.prepare("SELECT state, ocr_pages FROM documents WHERE rel = 'verbale-consegna-chiavi.pdf'").get()
     expect(scansione).toEqual({ state: 'ready', ocr_pages: '[1]' })

@@ -67,7 +67,8 @@ test('il pacchetto porta sqlite-vec, onnxruntime e il modello dei Documenti', as
 // Il percorso della prova completa dei Documenti (e2e/documenti.spec.ts) dentro l'app installata. Qui le variabili
 // di sviluppo (ARNIA_DATI, ARNIA_PROGETTI, ARNIA_CONFERME) sono spente: dati e cartella dei progetti stanno in una
 // cartella temporanea passata con --user-data-dir e con le impostazioni, e il progetto risulta «di questo computer»
-// (origini.json), così non chiede conferme in finestre di sistema che Playwright non vede.
+// (origini.json), così non chiede conferme in finestre di sistema che Playwright non vede. L'app parte dalla pagina
+// Progetti, dove Ctrl+O importa una copia del progetto (con un id nuovo): il percorso continua su quella copia.
 test('il pacchetto legge i Documenti di una cartella e risponde con il brano giusto', async () => {
   test.skip(!eseguibile, 'ARNIA_PACCHETTO non impostato')
   test.setTimeout(300_000)
