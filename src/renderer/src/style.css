@@ -836,7 +836,8 @@ input.short, select.short { max-width: 7rem; }
 
 /* ---------- La scelta di un modulo: Moduli e Aggiungi modulo ---------- */
 .chooser { display: flex; flex-direction: column; min-height: 0; }
-.chooser-count:empty { display: none; }
+/* Vuota resta nella pagina (senza spazio): una regione che parla deve esserci già prima di parlare. */
+.chooser-count:empty { margin: 0; }
 .chooser-list { display: flex; flex-direction: column; gap: 0.625rem; margin: 0.5rem 0; }
 .chooser .chooser-group { padding-inline-start: 0; }
 .chooser-family { font-size: 0.6875rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); margin: 0 0 0.25rem 0.5rem; }
