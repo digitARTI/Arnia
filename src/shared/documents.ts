@@ -54,7 +54,7 @@ export function chunkDocument(
   const children: ChildChunk[] = []
   let heading = ''
   for (const page of pages) {
-    const blocks = page.text.split(/\r?\n\s*\r?\n/).map((b) => b.trim()).filter(Boolean)
+    const blocks = page.text.normalize('NFC').split(/\r?\n\s*\r?\n/).map((b) => b.trim()).filter(Boolean)
     const sections: { heading: string; blocks: string[] }[] = [{ heading, blocks: [] }]
     blocks.forEach((block, i) => {
       const title = headingOf(block, i < blocks.length - 1)
@@ -69,7 +69,7 @@ export function chunkDocument(
         parents.push(parent)
         const header = section.heading ? `«${name}» — ${section.heading}\n` : `«${name}»\n`
         let previous = ''
-        for (const piece of passagesOf(text, Math.max(1, childChars - overlap))) {
+        for (const piece of passagesOf(text, Math.max(1, childChars - overlap - 1))) {
           let tail = previous.slice(-overlap)
           const space = tail.search(/\s/)
           if (previous.length > overlap && space > 0) tail = tail.slice(space + 1)
@@ -83,7 +83,7 @@ export function chunkDocument(
 }
 
 function words(question: string): string[] {
-  return question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  return question.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 }
 
 function meaningful(question: string): string[] {

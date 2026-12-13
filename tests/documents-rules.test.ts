@@ -2,8 +2,6 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { E5, chunkDocument, fuse, ftsQueries, keywordWeight } from '../src/shared/documents'
 
-const para = (n: number, c = 'a') => `${c.repeat(n)}.`
-
 describe('chunkDocument', () => {
   it('i brani figli non superano 1200 caratteri più l\'intestazione e si sovrappongono di circa 150', () => {
     const text = Array.from({ length: 12 }, (_, i) => `Paragrafo ${i} ` + 'parola '.repeat(60)).join('\n\n')
@@ -19,6 +17,22 @@ describe('chunkDocument', () => {
     const tail = a.slice(-100)
     expect(b.includes(tail)).toBe(true)
     expect(b.indexOf(tail)).toBeLessThan(200)
+    // la parte ripetuta è lunga circa 150 caratteri
+    let shared = 0
+    for (let n = 1; n <= 200; n++) if (b.startsWith(a.slice(-n))) shared = n
+    expect(shared).toBeGreaterThanOrEqual(100)
+    expect(shared).toBeLessThanOrEqual(150)
+  })
+
+  it('un testo senza spazi non fa mai superare 1200 caratteri al corpo', () => {
+    const { children } = chunkDocument('x.txt', [{ page: null, text: 'x'.repeat(5000), ocr: false }])
+    expect(children.length).toBeGreaterThan(3)
+    for (const c of children) expect(c.text.length - (c.text.indexOf('\n') + 1)).toBeLessThanOrEqual(1200)
+  })
+
+  it('gli accenti scomposti dei PDF sono normalizzati nel testo dei brani', () => {
+    const { children } = chunkDocument('a.pdf', [{ page: 1, text: 'perche\u0301 si paga', ocr: false }])
+    expect(children[0].text).toContain('perché')
   })
 
   it('un paragrafo non si spezza se ci sta', () => {
@@ -58,7 +72,6 @@ describe('chunkDocument', () => {
     const { parents } = chunkDocument('l.txt', [{ page: 1, text, ocr: false }])
     expect(parents.length).toBeGreaterThan(1)
     for (const p of parents) expect(p.text.length).toBeLessThanOrEqual(4000)
-    expect(para(3)).toBe('aaa.')
   })
 })
 
@@ -83,6 +96,16 @@ describe('ftsQueries', () => {
       expect(() => db.prepare('SELECT rowid FROM t WHERE t MATCH ?').all(s)).not.toThrow()
     }
     expect(db.prepare('SELECT rowid FROM t WHERE t MATCH ?').all(q.any!).length).toBe(1)
+    db.close()
+  })
+
+  it('gli accenti scomposti non spezzano la parola', () => {
+    const q = ftsQueries('citta\u0300 scade')
+    expect(q.any).toContain('"città"')
+    const db = new DatabaseSync(':memory:')
+    db.exec('CREATE VIRTUAL TABLE t USING fts5(body, tokenize="unicode61 remove_diacritics 2")')
+    db.exec("INSERT INTO t(body) VALUES ('citta scade')")
+    expect(db.prepare('SELECT rowid FROM t WHERE t MATCH ?').all('"città"').length).toBe(1)
     db.close()
   })
 
