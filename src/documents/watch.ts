@@ -4,7 +4,7 @@
 // sparita) o si rompe dopo ('error'), si ripiega su un controllo ogni 60 s. Il sync all'apertura del progetto e al
 // risveglio del computer lo fa chi apre il progetto, non questo file.
 import { watch as fsWatch } from 'node:fs'
-import { join } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { isInsideFolder } from '../shared/paths'
 import { ignoredName } from './indexer'
 
@@ -38,6 +38,9 @@ function ignored(filename: string | Buffer | null): boolean {
  * `exclude`: cartelle i cui cambiamenti non contano (la cartella dei dati di Arnia: se sta dentro una fonte, ogni
  * scrittura dell'archivio farebbe ripartire la lettura, che scrive nell'archivio…).
  */
+/** Il percorso di `name` dentro `root`, con le regole dei percorsi di `root` (del Mac o di Windows) su ogni sistema. */
+const under = (root: string, name: string) => (root.startsWith('/') ? posix.join(root, name) : win32.join(root, name))
+
 export function watchSources(opts: { roots: string[]; onChange(): void; watch?: WatchFn; exclude?: string[] }): SourceWatcher {
   const watch: WatchFn = opts.watch ?? ((root, options, listener) => fsWatch(root, options, listener))
   const exclude = opts.exclude ?? []
@@ -83,7 +86,7 @@ export function watchSources(opts: { roots: string[]; onChange(): void; watch?: 
     try {
       const handle = watch(root, { recursive: true }, (_event, filename) => {
         if (ignored(filename)) return
-        if (filename !== null && skip.some((folder) => isInsideFolder(folder, join(root, String(filename))))) return
+        if (filename !== null && skip.some((folder) => isInsideFolder(folder, under(root, String(filename))))) return
         changed()
       })
       handle.on('error', () => {

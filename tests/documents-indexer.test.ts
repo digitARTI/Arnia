@@ -834,13 +834,20 @@ describe('sorveglianza delle cartelle', () => {
     const w = fakeWatch()
     const onChange = vi.fn()
     const watcher = watchSources({ roots: ['/casa'], onChange, watch: w.watch, exclude: ['/casa/Library/Application Support/Arnia'] })
-    w.emit(join('Library', 'Application Support', 'Arnia', 'documenti', 'p1', 'archivio.sqlite-wal'))
+    // Percorsi del Mac su ogni sistema: il nome del file arriva con le barre della radice sorvegliata.
+    w.emit('Library/Application Support/Arnia/documenti/p1/archivio.sqlite-wal')
     vi.advanceTimersByTime(1000)
     expect(onChange).not.toHaveBeenCalled()
-    w.emit(join('Documenti', 'nota.txt'))
+    w.emit('Documenti/nota.txt')
     vi.advanceTimersByTime(500)
     expect(onChange).toHaveBeenCalledTimes(1)
     watcher.close()
+    // Lo stesso con percorsi di Windows, su ogni sistema.
+    const windows = watchSources({ roots: ['C:\\Users\\io'], onChange, watch: w.watch, exclude: ['C:\\Users\\io\\AppData\\Roaming\\Arnia'] })
+    w.emit('AppData\\Roaming\\Arnia\\documenti\\p1\\archivio.sqlite-wal')
+    vi.advanceTimersByTime(40_000)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    windows.close()
     // I caricati stanno dentro la cartella dei dati: la loro sorveglianza conta tutto.
     const uploads = watchSources({ roots: ['/casa/Library/Application Support/Arnia/documenti/p1/caricati'], onChange, watch: w.watch, exclude: ['/casa/Library/Application Support/Arnia'] })
     w.emit('nota.txt')

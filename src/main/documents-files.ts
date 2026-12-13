@@ -21,7 +21,7 @@
 import { constants } from 'node:fs'
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, extname, isAbsolute, join, win32 } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, posix, win32 } from 'node:path'
 
 /** Il codice di un progetto, come in src/shared/project.ts: solo così diventa il nome di una cartella. */
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -248,9 +248,10 @@ async function recordedState(dir: string, projectId: string): Promise<RecordedSt
 
 /** Le cartelle del cestino del sistema in cui può finire `path` (quella del disco del file, su Windows). */
 export function systemTrashDirs(path: string, platform: NodeJS.Platform = process.platform, home = homedir()): string[] {
-  if (platform === 'darwin') return [join(home, '.Trash')]
+  // I percorsi si compongono con le regole del sistema chiesto, non di quello su cui gira il codice.
+  if (platform === 'darwin') return [posix.join(home, '.Trash')]
   if (platform === 'win32') return [win32.join(win32.parse(path).root, '$Recycle.Bin')]
-  return [join(home, '.local', 'share', 'Trash', 'files')]
+  return [posix.join(home, '.local', 'share', 'Trash', 'files')]
 }
 
 /** Il file nel cestino che è il progetto `projectId`, il più recente; null se non si trova o non si legge. */
