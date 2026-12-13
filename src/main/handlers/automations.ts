@@ -279,6 +279,18 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       }
     },
 
+    /**
+     * La copia approvata di un'automazione consentita, chiesta al motore e controllata con l'impronta del registro;
+     * null se manca, se il motore non risponde o se non torna. Per i Documenti (documents-follow.ts).
+     */
+    snapshot: async (id: string): Promise<Project | null> => {
+      const grant = grants.automation(id)
+      if (!grant) return null
+      const reply = (await ask('automation.snapshot', { automationId: id })) as { ok?: unknown; snapshot?: unknown }
+      const project = reply.ok === true ? snapshotOf(reply.snapshot) : null
+      return project && automationFingerprint(id, project, grant.trigger) === grant.fingerprint ? project : null
+    },
+
     /** Il motore registra un'esecuzione di un'automazione: solo con la copia esatta consentita dalla persona. */
     gateBegin: (raw: unknown): { ok: true } | { ok: false; code: string } => {
       const parsed = beginMessage.safeParse(raw)

@@ -209,13 +209,23 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
       confirm,
       lang: () => 'it',
       engine: {
-        request: async (type, body) => (requests.push({ type, body }), { ok: true }),
+        request: async (type, body) => {
+          requests.push({ type, body })
+          // Il motore conserva la copia salvata e la ridà con automation.snapshot.
+          if (type === 'automation.save') snapshots.set((body.definition as { id: string }).id, body.snapshot)
+          if (type === 'automation.snapshot') {
+            const snapshot = snapshots.get(body.automationId as string)
+            return snapshot ? { ok: true, snapshot } : { ok: false, code: 'unknown-automation' }
+          }
+          return { ok: true }
+        },
         send: (type, body) => sent.push({ type, body: body ?? {} }),
       },
     })
+    const snapshots = new Map<string, unknown>()
     const activate = (p: Project = project({ writeFiles: true }), t: unknown = trigger, id = 'auto') =>
       handlers['automation:activate']({ id, name: 'Ordini', trigger: t, project: p })
-    return { handlers, gate, grants, asked, requests, sent, activate, answer: (v: boolean) => (answer = v) }
+    return { handlers, gate, grants, asked, requests, sent, activate, snapshots, answer: (v: boolean) => (answer = v) }
   }
 
   it('attivare chiede con una finestra di sistema: nome, innesco in parole e che cosa può fare', async () => {
@@ -249,6 +259,16 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     ])
     // Il registro sta in autorizzazioni.json: vale anche dopo un riavvio.
     expect(new Grants(join(dir, 'grants.json')).automation('auto')).toMatchObject({ fingerprint: result.ledger, trigger, confirmEffects: true })
+  })
+
+  it('la copia approvata di un’automazione, per i Documenti: solo se la sua impronta torna', async () => {
+    const s = automations()
+    await s.activate()
+    expect(await s.handlers.snapshot('auto')).toEqual(project({ writeFiles: true }))
+    expect(await s.handlers.snapshot('mai-vista')).toBeNull()
+    // Una copia cambiata nell'archivio del motore non vale.
+    s.snapshots.set('auto', project({ writeFiles: true, folder: '/altrove' }))
+    expect(await s.handlers.snapshot('auto')).toBeNull()
   })
 
   it('il motore esegue solo la copia registrata: una copia cambiata nell’archivio è rifiutata', async () => {

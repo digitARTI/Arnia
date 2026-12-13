@@ -13,7 +13,8 @@ import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { copyUploads, recordProjectText, sweepOrphans } from './documents-files'
-import { documentsTools, documentTextFor, searchRoots } from './documents-access'
+import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
+import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
@@ -262,7 +263,12 @@ export function registerServices(): Services {
     knowledge,
     // I Documenti del progetto in esecuzione: `documents` (il processo) è dichiarato più sotto, si usa solo dopo.
     documents: {
-      search: (project, req, signal) => documents.search(project.id, req, signal),
+      // Prima di cercare il progetto si apre (o si riallinea) con le fonti della copia: le cartelle si ricontrollano
+      // anche se nessuno l'ha mostrato nell'editor. Un errore qui lo dirà la ricerca stessa.
+      search: async (project, req, signal) => {
+        await follow.ensure(project.id, 'run', sourcesOf(project, grants)).catch(() => undefined)
+        return documents.search(project.id, req, signal)
+      },
       roots: (project) => searchRoots(project, grants, userData),
       tools: (project) => documentsTools({ userData, grants, host: documents }, project),
     },
@@ -310,12 +316,21 @@ export function registerServices(): Services {
     }),
     onStatus: (projectId, status) => documentsHandlers.onStatus(projectId, status),
   })
+  // I progetti seguiti (lettura e sorveglianza): quelli mostrati nell'editor e quelli delle automazioni accese.
+  const follow = createDocumentsFollow({ host: documents })
   const documentsHandlers = createDocumentsHandlers<BrowserWindow | null>({
     userData,
     t: () => t,
     projects: projectStore,
     grants,
-    host: documents,
+    host: {
+      open: (projectId, sources) => follow.open(projectId, 'editor', sources),
+      status: (projectId) => documents.status(projectId),
+      skipped: (projectId) => documents.skipped(projectId),
+      pause: (projectId) => documents.pause(projectId),
+      resume: (projectId) => documents.resume(projectId),
+      rebuild: (projectId) => documents.rebuild(projectId),
+    },
     // Sopra la finestra che ha chiesto; senza, quella in primo piano.
     chooseFolder: async (owner, defaultPath) => {
       if (fixedFolder) return fixedFolder
@@ -352,7 +367,7 @@ export function registerServices(): Services {
     try {
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
-      for (const id of documentsHandlers.openIds()) ids.add(id)
+      for (const id of [...documentsHandlers.openIds(), ...follow.ids()]) ids.add(id)
       await sweepOrphans(
         userData,
         ids,
@@ -362,7 +377,7 @@ export function registerServices(): Services {
           await documents.close(id)
         },
         // Subito prima di cancellare: aperto nel frattempo, o tornato nella cartella dei progetti.
-        async (id) => documentsHandlers.openIds().includes(id) || (await projectStore.liveIds()).ids.has(id),
+        async (id) => documentsHandlers.openIds().includes(id) || follow.ids().includes(id) || (await projectStore.liveIds()).ids.has(id),
       )
     } catch {
       // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.
@@ -427,6 +442,7 @@ export function registerServices(): Services {
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('mcp:server', { projectId, server })
     },
     automations,
+    automationsChanged: () => void followDocuments(),
     // Il testo di un documento arrivato in una cartella osservata: solo per un'automazione su cartella consentita e accesa.
     // Solo PDF e Word; si ferma se l'automazione si spegne a metà (documents-access.ts).
     documentText: (path) =>
@@ -502,7 +518,23 @@ export function registerServices(): Services {
     },
   })
 
+  // I Documenti dei progetti delle automazioni accese si seguono da subito, senza aspettare l'editor (all'avvio, anche
+  // senza finestre) e a ogni cambio delle automazioni. Prima la risposta del motore a hello: solo lui ha le copie.
+  const followDocuments = () =>
+    followAutomations(
+      {
+        active: () => grants.activeTriggers().map(([id]) => id),
+        snapshot: (id) => automations.snapshot(id),
+        sources: (project) => sourcesOf(project, grants),
+      },
+      follow,
+    ).catch(() => undefined)
+
   engine.start()
+  void engine
+    .ready()
+    .then(() => followDocuments())
+    .catch(() => undefined)
   void sweepDocuments()
   registered = {
     engine,

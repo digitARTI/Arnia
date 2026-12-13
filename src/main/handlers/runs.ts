@@ -71,6 +71,8 @@ export interface RunHandlerDeps {
   documentText?(path: string): Promise<{ text: string; more: number } | null>
   /** Le automazioni (pacchetto S): gate.begin e gate.authorize del motore. Senza, rispondono not-implemented. */
   automations?: Pick<AutomationHandlers, 'gateBegin' | 'gateAuthorize'>
+  /** Le automazioni del motore sono cambiate: i Documenti riallineano i progetti da seguire (documents-follow.ts). */
+  automationsChanged?(): void
 }
 
 type StartResult = { ok: true; runId: string; kept: string[] } | { ok: false; code: string }
@@ -279,6 +281,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           engineCount = message.count
           return queueChanged()
         case 'automations.changed':
+          deps.automationsChanged?.()
           return engineNotices.automationsChanged()
         case 'busy':
           return engineNotices.busy(message.busy)

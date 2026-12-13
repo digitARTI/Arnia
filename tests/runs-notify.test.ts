@@ -42,6 +42,14 @@ describe('messaggi del motore per il sistema', () => {
     expect(got).toEqual([['pending', 5], ['automations']])
   })
 
+  it('le automazioni cambiate arrivano anche ai Documenti (i progetti da seguire)', async () => {
+    const seen: string[] = []
+    const withDocuments = createRunHandlers({ gate: { queued: () => [] }, automationsChanged: () => seen.push('documenti') } as unknown as RunHandlerDeps)
+    await withDocuments.engineMessage({ type: 'automations.changed' } as Exclude<FromEngine, { type: 'reply' }>)
+    expect(seen).toEqual(['documenti'])
+    expect(got).toEqual([['automations']])
+  })
+
   it('il motore che lavora tiene sveglio il processo', async () => {
     const busy: boolean[] = []
     setEngineNotices({ busy: (on) => busy.push(on) })
