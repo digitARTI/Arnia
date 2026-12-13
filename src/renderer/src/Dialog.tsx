@@ -65,7 +65,12 @@ export function Dialog(props: {
   // il posto passa alla finestra che si apre subito dopo, oppure si riprova appena la pagina è di nuovo attiva.
   useLayoutEffect(() => {
     const lost = document.activeElement === null || document.activeElement === document.body
-    const opener = lost && handoff.to?.isConnected ? handoff.to : (document.activeElement as HTMLElement | null)
+    // Senza un posto da cui si è partiti (la pagina sotto si è appena ridisegnata), si torna al titolo della pagina.
+    const opener = !lost
+      ? (document.activeElement as HTMLElement | null)
+      : handoff.to?.isConnected
+        ? handoff.to
+        : document.querySelector<HTMLElement>('[data-page-title]')
     handoff.to = null
     const box = ref.current
     const first = box?.querySelector<HTMLElement>('[data-autofocus]') ?? (box ? reachable(box)[0] : undefined)

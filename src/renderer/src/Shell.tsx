@@ -80,8 +80,13 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
 
   // A ogni pagina nuova (non l'editor, che ha il suo focus) il focus va sul titolo. Anche quando la pagina Progetti
   // si ridisegna da capo (Progetti chiesto mentre ci si è già): il fuoco era su un elemento che non c'è più.
+  const shownPage = useRef<Page | 'loading' | null>(null)
   useEffect(() => {
+    const samePage = shownPage.current === page
+    shownPage.current = page
     if (page === 'loading' || page === 'editor') return
+    // Stessa pagina ridisegnata: il fuoco va sul titolo solo se si è perso, non se l'ha già preso una finestra.
+    if (samePage && document.activeElement && document.activeElement !== document.body) return
     const title = document.querySelector<HTMLElement>('[data-page-title]')
     title?.focus()
     // Il titolo a fuoco lo legge già lo screen reader: lo si annuncia solo se il fuoco non ci è arrivato,

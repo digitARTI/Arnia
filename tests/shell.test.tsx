@@ -59,6 +59,20 @@ describe('le tre pagine', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Progetti' })))
   })
 
+  it('sulla pagina Progetti, Ctrl+N e poi Esc: il fuoco torna sulla pagina, non si perde', async () => {
+    const user = userEvent.setup()
+    const fake = fakeShellServices({ onboarded: true }, { 'prova.arnia.json': serializeProject(withModules('Prova')) })
+    render(<Shell lang="it" services={fake.services} settings={fake.settings} />)
+    await screen.findByRole('button', { name: 'Prova' })
+    screen.getByRole('button', { name: 'Prova' }).focus()
+    await user.keyboard('{Control>}n{/Control}')
+    await screen.findByRole('dialog', { name: 'Nuovo progetto' })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Progetti' }))
+  })
+
   it('sulla pagina Progetti: Nuovo chiede il nome, Apri cerca altrove, Impostazioni mostra la cartella', async () => {
     const user = userEvent.setup()
     const files = { 'prova.arnia.json': serializeProject(withModules('Prova')) }
