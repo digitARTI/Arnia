@@ -8,6 +8,7 @@ import { request as httpsRequest } from 'node:https'
 import { isIP, type LookupFunction } from 'node:net'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
+import { DOCUMENT_MAX_BYTES, documentKind } from '../shared/documents'
 import { readLimited } from '../shared/http'
 import { decodeText, pageText } from '../shared/text-decode'
 
@@ -37,7 +38,6 @@ export const READ_OCR_PAGES = 5
 
 /** PDF e Word: non si aprono qui come testo. Le immagini si leggono solo con l'OCR. */
 const DOCUMENT = /\.(pdf|docx)$/i
-const IMAGE = /\.(png|jpe?g|webp|tiff?|bmp|gif)$/i
 
 /**
  * I Documenti del progetto in esecuzione (quello esterno), per read_file e search_files: costruiti dal principale
@@ -128,8 +128,15 @@ async function readOne(ctx: ToolContext, args: Record<string, unknown>): Promise
     throw new ToolError('not-found', `File not found: ${shown(root, target)}`)
   }
   if (!info.isFile()) throw new ToolError('not-found', `Not a file: ${shown(root, target)}`)
+  // PDF, Word e immagini con i Documenti: i limiti dei Documenti (PDF 200 MB, Word 50 MB, immagini 30 MB). Il testo che
+  // ne esce si taglia poi come quello di ogni file (clip), e la risposta dice quanto ne resta.
+  const kind = ctx.documents ? documentKind(target) : null
+  if (ctx.documents && kind) {
+    const max = DOCUMENT_MAX_BYTES[kind]
+    if (info.size > max) throw new ToolError('too-large', `The file is larger than ${Math.round(max / (1024 * 1024))} MB.`)
+    return readDocument(ctx.documents, target, ctx.signal)
+  }
   if (info.size > MAX_READ_BYTES) throw new ToolError('too-large', 'The file is larger than 1 MB.')
-  if (ctx.documents && (DOCUMENT.test(target) || IMAGE.test(target))) return readDocument(ctx.documents, target, ctx.signal)
   const text = await readText(target)
   if (text === null) throw new ToolError('not-text', 'The file is not a text file.')
   return clip(text)

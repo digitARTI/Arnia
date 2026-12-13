@@ -22,6 +22,7 @@ import { lstat, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
 import { z } from 'zod'
 import type { Lang } from '../../shared/modules'
+import { DOCUMENT_MAX_BYTES, documentKind } from '../../shared/documents'
 import { wrapUntrusted } from '../../shared/policy'
 import type { AutomationDef, Trigger, TriggerContext, TriggerFactory } from './types'
 
@@ -35,7 +36,10 @@ const BURST = 30
 const BURST_MS = 60_000
 /** Quanti file al massimo nell'elenco di base: oltre, i più lontani non si guardano all'avvio. */
 const MAX_FILES = 20_000
-/** PDF e Word: il testo lo estrae il processo dei documenti (`ctx.documentText`), con lo stesso limite di 1 MB. */
+/**
+ * PDF e Word: il testo lo estrae il processo dei documenti (`ctx.documentText`), per file fino ai limiti dei Documenti
+ * (PDF 200 MB, Word 50 MB). Il testo che ne esce si taglia a TEXT_MAX caratteri, e il campo dice quanto ne resta.
+ */
 const DOCUMENT = /\.(pdf|docx)$/i
 
 // ——— La configurazione (automations.trigger_json) ———
@@ -226,6 +230,7 @@ const TEXTS = {
     skipped: (n: number) => (n === 1 ? 'Saltato 1 file arrivato mentre Arnia era spenta.' : `Saltati ${n} file arrivati mentre Arnia era spenta.`),
     unstable: (name: string) => `Il file ${name} continua a cambiare da 10 minuti: aspetto che si fermi.`,
     unreadable: 'Il testo di questo documento non si è potuto leggere.',
+    cut: (n: number) => `[Testo tagliato: altri ${n} caratteri non mostrati.]`,
     new: 'nuovo',
     changed: 'cambiato',
     yes: 'sì',
@@ -241,6 +246,7 @@ const TEXTS = {
     skipped: (n: number) => (n === 1 ? 'Skipped 1 file that arrived while Arnia was off.' : `Skipped ${n} files that arrived while Arnia was off.`),
     unstable: (name: string) => `${name} has kept changing for 10 minutes: waiting for it to settle.`,
     unreadable: 'The text of this document could not be read.',
+    cut: (n: number) => `[Text cut: ${n} more characters not shown.]`,
     new: 'new',
     changed: 'changed',
     yes: 'yes',
@@ -621,12 +627,15 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
         const path = join(config.folder, item.rel)
         const name = basename(item.rel)
         let text = ''
-        if (item.sig[0] <= TEXT_MAX) {
+        const kind = ctx.documentText && DOCUMENT.test(name) ? documentKind(name) : null
+        if (item.sig[0] <= (kind ? DOCUMENT_MAX_BYTES[kind] : TEXT_MAX)) {
           try {
-            if (ctx.documentText && DOCUMENT.test(name)) {
-              // PDF, Word e immagini: il testo lo estrae il processo dei documenti, passando dal principale.
+            if (ctx.documentText && kind) {
+              // PDF e Word: il testo lo estrae il processo dei documenti, passando dal principale.
               const extracted = await ctx.documentText(path).catch(() => null)
-              text = wrapUntrusted('file', { name }, extracted ?? texts().unreadable)
+              const cut = extracted !== null && extracted.length > TEXT_MAX ? extracted.length - TEXT_MAX : 0
+              const body = extracted === null ? texts().unreadable : cut > 0 ? `${extracted.slice(0, TEXT_MAX)}\n${texts().cut(cut)}` : extracted
+              text = wrapUntrusted('file', { name }, body)
             } else {
               const decoded = decodeText(await readFile(path))
               if (decoded !== null) text = wrapUntrusted('file', { name }, decoded)

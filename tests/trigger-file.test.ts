@@ -457,7 +457,8 @@ describe('innesco su cartella: i file nuovi', () => {
     const { trigger } = await started(automation(config(dir)), {}, h)
     writeFileSync(join(dir, 'contratto.pdf'), '%PDF-1.4 finto')
     writeFileSync(join(dir, 'rovinato.docx'), 'PK finto')
-    writeFileSync(join(dir, 'grande.pdf'), Buffer.alloc(1024 * 1024 + 1))
+    // Un PDF di 2 MB: per i documenti vale il limite dei Documenti (200 MB), non quello dei file di testo.
+    writeFileSync(join(dir, 'grande.pdf'), Buffer.alloc(2 * 1024 * 1024))
     writeFileSync(join(dir, 'nota.txt'), 'Solo testo.')
     await until(() => trigger.tracking().length >= 4)
     await pass(h, trigger, 3000)
@@ -469,10 +470,24 @@ describe('innesco su cartella: i file nuovi', () => {
     expect(text['rovinato.docx']).toMatch(/^<file name="rovinato.docx">\n/)
     expect(text['rovinato.docx']).toContain('non si è potuto leggere')
     expect(h.fails).toEqual([])
-    // Oltre 1 MB nessun testo, come per i file di testo; i file di testo si leggono qui.
-    expect(text['grande.pdf']).toBe('')
+    expect(text['grande.pdf']).toMatch(/^<file name="grande.pdf">\nIl contratto scade a marzo\./)
     expect(text['nota.txt']).toContain('Solo testo.')
-    expect(asked.sort()).toEqual(['contratto.pdf', 'rovinato.docx'])
+    expect(asked.sort()).toEqual(['contratto.pdf', 'grande.pdf', 'rovinato.docx'])
+  })
+
+  it('il testo lungo di un PDF arrivato si taglia al limite del testo, e il campo dice quanto ne è rimasto fuori', async () => {
+    const dir = realpathSync(cartellaTemporanea('arnia-cartella-documenti-'))
+    const h = harness(automation(config(dir)))
+    h.ctx.documentText = async () => 'a'.repeat(1024 * 1024 + 500)
+    const { trigger } = await started(automation(config(dir)), {}, h)
+    writeFileSync(join(dir, 'lungo.pdf'), '%PDF-1.4 finto')
+    await until(() => trigger.tracking().length >= 1)
+    await pass(h, trigger, 3000)
+    const testo = h.fired[0].payload.fields.testo
+    expect(testo).toContain('a'.repeat(1024 * 1024))
+    expect(testo).not.toContain('a'.repeat(1024 * 1024 + 1))
+    expect(testo).toContain('[Testo tagliato: altri 500 caratteri non mostrati.]')
+    expect(testo).toMatch(/\n<\/file>$/)
   })
 
   it('in inglese i campi dicono "new" e "yes"', async () => {

@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chunkDocument, type PageText } from '../shared/documents'
+import { chunkDocument, DOCUMENT_MAX_BYTES, type PageText } from '../shared/documents'
 import { EmbedderUnavailableError, type Embedder } from './embedder'
 import { kindOf, type extract as extractFn } from './extract'
 import { OcrError, type Ocr } from './ocr'
@@ -48,12 +48,7 @@ export interface IndexLimits {
 export const DEFAULT_LIMITS: IndexLimits = { docs: 20_000, depth: 12, ocrPagesPerDoc: 300 }
 
 /** Dimensioni massime per tipo: oltre, il documento è `too-large` senza nemmeno calcolarne l'impronta. */
-export const MAX_BYTES: Record<'text' | 'pdf' | 'docx' | 'image', number> = {
-  text: 1024 * 1024,
-  pdf: 200 * 1024 * 1024,
-  docx: 50 * 1024 * 1024,
-  image: 30 * 1024 * 1024,
-}
+export const MAX_BYTES: Record<'text' | 'pdf' | 'docx' | 'image', number> = { ...DOCUMENT_MAX_BYTES }
 
 /** Quanto un file deve restare fermo prima di leggerlo. */
 export const STABLE_MS = 2000

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isPrivateAddress, pageText, runTool, ToolError, type ToolContext } from '../src/main/tools'
@@ -116,8 +116,15 @@ describe('strumenti sui file: PDF, Word e immagini', () => {
     ])
     // Valgono ancora i controlli di sempre: dentro la cartella, al massimo 1 MB.
     expect(await code(runTool('read_file', { path: '../fuori.pdf' }, { folder: join(dir, 'documenti'), documents: tools }))).toBe('outside-folder')
-    writeFileSync(join(dir, 'grande.pdf'), Buffer.alloc(1024 * 1024 + 1))
-    expect(await code(runTool('read_file', { path: 'grande.pdf' }, { folder: dir, documents: tools }))).toBe('too-large')
+    // Un PDF di 2 MB si legge: per i documenti valgono i limiti dei Documenti (PDF 200 MB, Word 50 MB, immagini 30 MB).
+    writeFileSync(join(dir, 'grande.pdf'), Buffer.alloc(2 * 1024 * 1024))
+    expect(await runTool('read_file', { path: 'grande.pdf' }, { folder: dir, documents: tools })).toBe('testo estratto')
+    writeFileSync(join(dir, 'enorme.docx'), Buffer.alloc(0))
+    truncateSync(join(dir, 'enorme.docx'), 50 * 1024 * 1024 + 1)
+    expect(await code(runTool('read_file', { path: 'enorme.docx' }, { folder: dir, documents: tools }))).toBe('too-large')
+    // I file di testo restano a 1 MB.
+    writeFileSync(join(dir, 'grande.txt'), Buffer.alloc(1024 * 1024 + 1, 'a'))
+    expect(await code(runTool('read_file', { path: 'grande.txt' }, { folder: dir, documents: tools }))).toBe('too-large')
     // Un documento che non si legge lo dice.
     const unreadable = fake(dir, { text: null, unread: 0 })
     expect(await code(runTool('read_file', { path: 'scansione.pdf' }, { folder: dir, documents: unreadable.tools }))).toBe('not-text')
@@ -131,6 +138,14 @@ describe('strumenti sui file: PDF, Word e immagini', () => {
     expect(text).toMatch(/OCR/)
     expect(text).toMatch(/first 5/)
     expect(text).toMatch(/3 more pages/)
+  })
+
+  it('read_file taglia il testo lungo di un documento e dice quanto ne resta', async () => {
+    const dir = documentsFolder()
+    const { tools } = fake(dir, { text: 'a'.repeat(30_000 + 1234), unread: 0 })
+    const text = await runTool('read_file', { path: 'scansione.pdf' }, { folder: dir, documents: tools })
+    expect(text.startsWith('a'.repeat(30_000))).toBe(true)
+    expect(text).toContain('[Text cut: 1234 more characters not shown.]')
   })
 
   it('search_files non apre PDF fuori dai Documenti', async () => {

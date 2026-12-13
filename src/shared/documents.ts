@@ -7,6 +7,25 @@ export interface PageText { page: number | null; text: string; ocr: boolean }
 export interface ParentChunk { key: number; page: number | null; heading: string; text: string; ocr: boolean }
 export interface ChildChunk { parent: number; text: string } // text include già l'intestazione
 
+/**
+ * Quanto può pesare un file per essere letto, per tipo: lo stesso limite per l'archivio dei Documenti, per read_file
+ * e per l'automazione su cartella. Al modello arriva poi il testo, tagliato al limite del testo di chi lo passa.
+ */
+export const DOCUMENT_MAX_BYTES: Readonly<Record<'text' | 'pdf' | 'docx' | 'image', number>> = {
+  text: 1024 * 1024,
+  pdf: 200 * 1024 * 1024,
+  docx: 50 * 1024 * 1024,
+  image: 30 * 1024 * 1024,
+}
+
+/** Il tipo di un documento dal nome, se è un PDF, un Word o un'immagine (che si leggono con l'estrazione o l'OCR). */
+export function documentKind(name: string): 'pdf' | 'docx' | 'image' | null {
+  if (/\.pdf$/i.test(name)) return 'pdf'
+  if (/\.docx$/i.test(name)) return 'docx'
+  if (/\.(png|jpe?g|webp|tiff?|bmp|gif)$/i.test(name)) return 'image'
+  return null
+}
+
 export const E5 = { passage: (t: string) => `passage: ${t}`, query: (t: string) => `query: ${t}` }
 
 const CHILD_CHARS = 1200
