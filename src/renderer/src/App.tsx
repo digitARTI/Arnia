@@ -593,6 +593,10 @@ export function App(props: {
   /** Il principale riconosce il progetto dal nome del suo file nella cartella dei progetti. */
   const projectFile = documentsApi ? projectFileOf(file.path, projectsDir) : null
   const [documentsDialog, setDocumentsDialog] = useState(false)
+  const projectFileRef = useRef(projectFile)
+  useLayoutEffect(() => {
+    projectFileRef.current = projectFile
+  })
 
   /**
    * Dopo aver collegato o tolto una cartella il file su disco è cambiato: se ne rileggono le cartelle e si mettono in
@@ -600,18 +604,25 @@ export function App(props: {
    * Lo stesso progetto dà sempre lo stesso progetto nuovo: "salvato" e "presente" restano uguali se lo erano.
    */
   const reloadDocuments = async () => {
-    if (!projectFile || typeof services?.projects?.open !== 'function') return
-    const opened = await services.projects.open(projectFile).catch(() => null)
+    const asked = projectFile
+    if (!asked || typeof services?.projects?.open !== 'function') return
+    const opened = await services.projects.open(asked).catch(() => null)
     let documents: Project['documents']
+    let id: string
     try {
       const loaded = opened ? loadProject(JSON.parse(opened.text)) : null
       if (!loaded?.ok) return
       documents = loaded.project.documents
+      id = loaded.project.id
     } catch {
       return
     }
+    // Nel frattempo l'editor è passato a un altro file: le cartelle lette non sono più sue.
+    if (projectFileRef.current !== asked) return
     const done = new WeakMap<Project, Project>()
     const withDocuments = (p: Project): Project => {
+      // Solo lo stesso progetto: un file che ora contiene un altro progetto non porta qui le sue cartelle.
+      if (p.id !== id) return p
       const known = done.get(p)
       if (known) return known
       const next: Project = { ...p, documents }

@@ -29,7 +29,14 @@ const idle = (patch: Partial<DocumentsIndexStatus> = {}): DocumentsIndexStatus =
 
 /** Un'API dei Documenti finta: lo stato si cambia da fuori, gli eventi si mandano con `emit`. */
 function fakeDocs(
-  start: { status?: DocumentsIndexStatus; folders?: DocumentFolderInfo[]; uploads?: string[]; message?: string; refuseAuthorize?: boolean } = {},
+  start: {
+    status?: DocumentsIndexStatus
+    folders?: DocumentFolderInfo[]
+    uploads?: string[]
+    message?: string
+    refuseAuthorize?: boolean
+    skipped?: { name: string; reason: string; folder?: string | null }[]
+  } = {},
 ) {
   const calls: string[] = []
   let handler: ((file: string, status: DocumentsIndexStatus) => void) | null = null
@@ -41,13 +48,16 @@ function fakeDocs(
         ? { ok: false, message: start.message, folders: state.folders, uploads: state.uploads }
         : { ok: true, status: state.status, folders: state.folders, uploads: state.uploads }
     },
-    skipped: async () => ({
-      ok: true,
-      skipped: [
-        { name: 'contratto.pdf', reason: 'protected' },
-        { name: 'scansione.pdf', reason: 'ocr-language' },
-      ],
-    }),
+    skipped: async () => {
+      calls.push('skipped')
+      return {
+        ok: true,
+        skipped: start.skipped ?? [
+          { name: 'contratto.pdf', reason: 'protected' },
+          { name: 'scansione.pdf', reason: 'ocr-language' },
+        ],
+      }
+    },
     addFolder: async () => {
       calls.push('addFolder')
       state.folders = [...state.folders, { path: '/Documenti/Nuovi', recursive: true, authorized: true }]
@@ -223,6 +233,138 @@ describe('la sezione Documenti', () => {
       'contratto.pdf: protetto da password',
       'scansione.pdf: scansione senza lingua italiana per l’OCR',
     ])
+  })
+
+  it('i non letti dicono la cartella, e due file con lo stesso nome in cartelle diverse restano due', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({
+      status: idle({ ready: 1, skipped: 3, total: 4 }),
+      skipped: [
+        { name: 'a.pdf', reason: 'damaged', folder: '/Uno' },
+        { name: 'a.pdf', reason: 'empty', folder: '/Due' },
+        { name: 'b.pdf', reason: 'too-large', folder: null },
+      ],
+    })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: /^Non letti/ }))
+    const list = await screen.findByRole('list', { name: 'Non letti' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'a.pdf, in /Uno: file rovinato',
+      'a.pdf, in /Due: senza testo',
+      'b.pdf, tra i file caricati: troppo grande',
+    ])
+  })
+
+  it('i non letti si mostrano fino a 200, poi «e altri N»', async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 250 }, (_, i) => ({ name: `f${i}.pdf`, reason: 'empty', folder: '/Uno' }))
+    const docs = fakeDocs({ status: idle({ skipped: 250, total: 250 }), skipped: many })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: /^Non letti/ }))
+    const list = await screen.findByRole('list', { name: 'Non letti' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(201))
+    expect(within(list).getAllByRole('listitem').at(-1)?.textContent).toBe('e altri 50')
+  })
+
+  it('i non letti si richiedono all’apertura e alla fine della lettura, non a ogni stato', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ status: idle({ ready: 1, skipped: 1, reading: 30, total: 32 }) })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: /^Non letti/ }))
+    await waitFor(() => expect(docs.calls.filter((c) => c === 'skipped')).toHaveLength(1))
+    for (let i = 2; i < 12; i++) docs.emit(idle({ ready: 1, skipped: i, reading: 30 - i, total: 32 }))
+    expect(docs.calls.filter((c) => c === 'skipped')).toHaveLength(1)
+    docs.emit(idle({ ready: 20, skipped: 12, reading: 0, total: 32 }))
+    await waitFor(() => expect(docs.calls.filter((c) => c === 'skipped')).toHaveLength(2))
+  })
+
+  it('se la lettura è già in corso all’apertura dice a che punto è, non che è iniziata', async () => {
+    const clock = fakeClock()
+    const docs = fakeDocs({ status: idle({ ready: 5, reading: 35, total: 40 }) })
+    render(<Documents t={t} api={docs.api} projectFile={FILE} clock={clock} />)
+    await waitFor(() => expect(document.querySelector('[data-documents-live]')?.textContent).toBe('Documenti: 5 di 40'))
+  })
+
+  it('dopo Togli su una cartella il fuoco va alla riga accanto, poi al titolo dell’elenco', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({
+      folders: [
+        { path: '/Uno', recursive: true, authorized: true },
+        { path: '/Due', recursive: true, authorized: true },
+      ],
+    })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: 'Togli la cartella /Uno' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Togli la cartella /Due' })))
+    await user.click(screen.getByRole('button', { name: 'Togli la cartella /Due' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Cartelle collegate: 0' })))
+  })
+
+  it('dopo Togli su un file caricato il fuoco va al file accanto, poi al titolo', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ uploads: ['a.txt', 'b.txt'] })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: 'Togli il file b.txt' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Togli' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Togli il file a.txt' })))
+    await user.click(screen.getByRole('button', { name: 'Togli il file a.txt' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Togli' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'File caricati: 0' })))
+  })
+
+  it('dopo Autorizza il fuoco va al Togli della stessa cartella', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ folders: [{ path: '/Altrove', recursive: true, authorized: false }] })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Togli la cartella /Altrove' })))
+  })
+
+  it('l’errore di un comando si vede, non solo si sente, e sparisce al successo seguente', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    docs.api.upload = async () => ({ ok: false, message: 'I file non si sono potuti copiare nei Documenti.' })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: 'Carica file' }))
+    const note = await screen.findByText('I file non si sono potuti copiare nei Documenti.', { selector: '.documents-note' })
+    expect(note.closest('[data-documents-live]')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Metti in pausa' }))
+    await waitFor(() => expect(screen.queryByText('I file non si sono potuti copiare nei Documenti.', { selector: '.documents-note' })).toBeNull())
+  })
+
+  it('mentre una richiesta è in corso i comandi non ripartono', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    let finish: (value: { ok: true; added: string | null }) => void = () => {}
+    let asked = 0
+    docs.api.addFolder = () => {
+      asked++
+      return new Promise((resolve) => (finish = resolve))
+    }
+    await show(docs)
+    const button = screen.getByRole('button', { name: 'Collega cartella' })
+    await user.click(button)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.hasAttribute('disabled')).toBe(false)
+    await user.click(button)
+    await user.click(screen.getByRole('button', { name: 'Carica file' }))
+    expect(asked).toBe(1)
+    expect(docs.calls).not.toContain('upload')
+    await act(async () => finish({ ok: true, added: null }))
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'))
+  })
+
+  it('una cartella non scelta (finestra annullata) non fa rileggere il progetto', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs()
+    docs.api.addFolder = async () => ({ ok: true, added: null })
+    const after: string[] = []
+    render(<Documents t={t} api={docs.api} projectFile={FILE} afterChange={async () => void after.push('dopo')} />)
+    await screen.findByText(/document[oi] pront/)
+    await user.click(screen.getByRole('button', { name: 'Collega cartella' }))
+    await waitFor(() => expect(docs.calls.filter((c) => c.startsWith('status'))).toHaveLength(2))
+    expect(after).toEqual([])
   })
 
   it('ogni motivo ha le sue parole in italiano e in inglese', () => {
@@ -476,6 +618,24 @@ describe('la sezione Documenti nell’editor', () => {
     await within(zone).findByText('0 documenti pronti')
     const group = within(zone).getByRole('group', { name: 'Comandi dei Documenti' })
     expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent).toBe('0 documenti pronti')
+  })
+
+  it('se nel frattempo il file è di un altro progetto, le sue cartelle non entrano in questo', async () => {
+    const user = userEvent.setup()
+    const { files, docs } = editor()
+    docs.api.addFolder = async () => {
+      files[FILE] = serializeProject({ ...clean, id: 'p-altro0000001', documents: { folders: [{ path: '/Di/Altri', recursive: true }] } })
+      return { ok: true, added: '/Di/Altri' }
+    }
+    const zone = await screen.findByRole('region', { name: 'Documenti' })
+    await user.click(within(zone).getByRole('button', { name: 'Collega cartella' }))
+    await waitFor(() => expect(docs.calls.filter((c) => c.startsWith('status'))).toHaveLength(2))
+    // Salvare ora riscrive il progetto aperto, senza le cartelle dell'altro.
+    const field = screen.getByLabelText<HTMLInputElement>('Domanda da mostrare (obbligatorio)')
+    await user.type(field, ' Ora.')
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() => expect((JSON.parse(files[FILE]) as Project).id).toBe(clean.id))
+    expect((JSON.parse(files[FILE]) as Project).documents).toBeUndefined()
   })
 
   it('una cartella non autorizzata su questo computer è un problema del progetto', async () => {

@@ -283,7 +283,7 @@ describe('indicizzatore: lettura delle fonti', () => {
     expect(t.ocrCalls).toHaveLength(300)
     expect(t.ocrCalls.at(-1)).toEqual([301])
     expect(byRel(t.store)['scansione.pdf']).toMatchObject({ state: 'ready', reason: 'ocr-limit' })
-    expect(t.indexer.skipped()).toEqual([{ name: 'scansione.pdf', reason: 'ocr-limit' }])
+    expect(t.indexer.skipped()).toEqual([{ name: 'scansione.pdf', reason: 'ocr-limit', folder: root }])
   })
 
   it('senza lingua OCR segna ocr-language e prosegue', async () => {
@@ -339,7 +339,7 @@ describe('indicizzatore: lettura delle fonti', () => {
     await t.indexer.sync()
     await t.indexer.idle()
     expect(byRel(t.store)['rotto.txt']).toMatchObject({ state: 'skipped', reason: 'unreadable' })
-    expect(t.indexer.skipped()).toEqual([{ name: 'rotto.txt', reason: 'unreadable' }])
+    expect(t.indexer.skipped()).toEqual([{ name: 'rotto.txt', reason: 'unreadable', folder: root }])
     const log = t.logs.find((l) => l.text.includes('rotto.txt'))
     expect(log?.text).toContain('unreadable')
     expect(t.logs.map((l) => l.text).join('\n')).not.toContain('riservato')
@@ -352,8 +352,9 @@ describe('indicizzatore: lettura delle fonti', () => {
     await t.indexer.sync()
     await t.indexer.idle()
     expect(t.indexer.skipped().sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-      { name: 'archivio.zip', reason: 'unsupported' },
-      { name: 'vecchio.doc', reason: 'unsupported' },
+      // Con la cartella da cui vengono: due file con lo stesso nome in cartelle diverse restano distinti.
+      { name: 'archivio.zip', reason: 'unsupported', folder: root },
+      { name: 'vecchio.doc', reason: 'unsupported', folder: root },
     ])
     expect(t.indexer.status()).toMatchObject({ ready: 1, skipped: 2, total: 3, reading: 0 })
     expect(t.extractCalls).toEqual(['a.txt'])

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom'
 import { Dialog } from '../Dialog'
 import type { MessageKey, Translate } from '../i18n'
-import type { DocumentFolderInfo, DocumentsApi, DocumentsIndexStatus, DocumentsStatusReply } from '../services'
+import type { DocumentFolderInfo, DocumentsApi, DocumentsIndexStatus, DocumentsStatusReply, SkippedDocument } from '../services'
 
 /** I motivi per cui un documento resta non letto, come li scrive il processo dei documenti. */
 export const SKIP_REASONS = ['too-large', 'unsupported', 'protected', 'damaged', 'empty', 'unreadable', 'ocr-language', 'ocr-limit'] as const
@@ -33,6 +33,9 @@ export const SYSTEM_CLOCK: Clock = {
 /** Ogni quanto si dice a che punto è una lettura lunga. */
 export const PROGRESS_MS = 60_000
 
+/** Quanti non letti si mostrano: oltre, «e altri N». */
+export const SKIPPED_SHOWN = 200
+
 /**
  * Il nome del file del progetto nella cartella dei progetti, dal suo percorso: è così che il principale riconosce
  * il progetto. null se il progetto non ha ancora un file o sta in un'altra cartella.
@@ -53,6 +56,17 @@ export function reasonText(t: Translate, reason: string): string {
 
 const count = (t: Translate, key: string, n: number) =>
   t(`${key}.${n === 1 ? 'one' : 'other'}` as MessageKey, { n: String(n) })
+
+/** Un non letto con il posto da cui viene: la cartella collegata, o i file caricati. */
+function skippedText(t: Translate, s: SkippedDocument): string {
+  const where =
+    s.folder === undefined
+      ? s.name
+      : s.folder === null
+        ? t('documents.skipped.uploaded', { name: s.name })
+        : t('documents.skipped.in', { name: s.name, folder: s.folder })
+  return `${where}: ${reasonText(t, s.reason)}`
+}
 
 /** «312 documenti pronti, 4 in lettura, 3 non letti»: la lettura e i non letti solo se ci sono. */
 export function summaryText(t: Translate, s: DocumentsIndexStatus): string {
@@ -89,7 +103,17 @@ export function Documents(props: {
   const [folders, setFolders] = useState<DocumentFolderInfo[]>([])
   const [uploads, setUploads] = useState<string[]>([])
   const [skippedOpen, setSkippedOpen] = useState(false)
-  const [skipped, setSkipped] = useState<{ name: string; reason: string }[] | null>(null)
+  const [skipped, setSkipped] = useState<SkippedDocument[] | null>(null)
+  /** L'errore dell'ultimo comando: si annuncia e resta scritto finché un comando seguente riesce. */
+  const [actionError, setActionError] = useState<string | null>(null)
+  /** Una richiesta in corso: i comandi non ripartono (aria-disabled, così il fuoco non si perde). */
+  const [pending, setPending] = useState(false)
+  const pendingRef = useRef(false)
+  /** Dove portare il fuoco dopo che il comando ha tolto il controllo su cui stava (data-focus). */
+  const [focusKey, setFocusKey] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  /** Il primo stato di un progetto: se legge già, si dice a che punto è, non che è iniziata. */
+  const firstRef = useRef(true)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [live, setLive] = useState({ n: 0, text: '' })
   /** Se una lettura è in corso: decide gli annunci di inizio e fine e il promemoria di ogni minuto. */
@@ -115,6 +139,15 @@ export function Documents(props: {
       latest.current = s
       setStatus(s)
       const now = s.reading > 0
+      if (firstRef.current) {
+        firstRef.current = false
+        if (now) {
+          readingRef.current = true
+          setReading(true)
+          say(t('documents.announce.progress', { done: String(s.ready + s.skipped), total: String(s.total) }))
+        }
+        return
+      }
       if (now === readingRef.current) return
       readingRef.current = now
       setReading(now)
@@ -148,6 +181,8 @@ export function Documents(props: {
     setUploads([])
     setSkipped(null)
     setSkippedOpen(false)
+    setActionError(null)
+    firstRef.current = true
     readingRef.current = false
     setReading(false)
     latest.current = null
@@ -183,7 +218,7 @@ export function Documents(props: {
     outside.current.onFolders?.(folders)
   }, [folders])
 
-  // I non letti si chiedono quando l'elenco si apre, e di nuovo se il loro numero cambia.
+  // I non letti si chiedono quando l'elenco si apre e quando una lettura comincia o finisce: non a ogni stato.
   const skippedCount = status?.skipped ?? 0
   useEffect(() => {
     if (!skippedOpen || !projectFile) return
@@ -199,7 +234,16 @@ export function Documents(props: {
     return () => {
       alive = false
     }
-  }, [skippedOpen, skippedCount, api, projectFile, say, t])
+  }, [skippedOpen, reading, api, projectFile, say, t])
+
+  // Il fuoco va dove il comando ha deciso, dopo che l'elenco si è ridisegnato. Un tentativo solo.
+  useEffect(() => {
+    if (!focusKey) return
+    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === focusKey)
+    target?.focus()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- il passaggio del fuoco è fatto: si dimentica
+    setFocusKey(null)
+  }, [focusKey, folders, uploads])
 
   if (!projectFile) return <p>{t('documents.noFile')}</p>
   const file = projectFile
@@ -212,29 +256,53 @@ export function Documents(props: {
     }
   }
 
-  /** Una richiesta al principale: un errore si annuncia con la frase che arriva da lì. */
+  /** Una richiesta al principale: un errore si annuncia e resta scritto, con la frase che arriva da lì. */
   const run = async <R extends { ok: boolean }>(request: () => Promise<R | { ok: false; message: string }>): Promise<R | null> => {
+    let message: string
     try {
       const reply = await request()
-      if (reply.ok) return reply as R
-      say((reply as { message: string }).message)
+      if (reply.ok) {
+        setActionError(null)
+        return reply as R
+      }
+      message = (reply as { message: string }).message
     } catch {
-      say(t('documents.error'))
+      message = t('documents.error')
     }
+    setActionError(message)
+    say(message)
     return null
   }
 
-  /** Collegare, autorizzare o togliere una cartella cambia il file del progetto: prima si salva, dopo si rilegge. */
-  const changeFolders = async <R extends { ok: boolean }>(request: () => Promise<R | { ok: false; message: string }>) => {
+  /** Un comando alla volta: mentre uno aspetta il principale, gli altri si ignorano. */
+  const guard = (action: () => Promise<void> | void) => {
+    if (pendingRef.current) return
+    pendingRef.current = true
+    setPending(true)
+    void (async () => {
+      try {
+        await action()
+      } finally {
+        pendingRef.current = false
+        setPending(false)
+      }
+    })()
+  }
+
+  /**
+   * Collegare o togliere una cartella cambia il file del progetto: prima si salva, dopo si rilegge (solo se è
+   * cambiato davvero: una finestra annullata non cambia nulla).
+   */
+  const changeFolders = async <R extends { ok: boolean }>(request: () => Promise<R | { ok: false; message: string }>, changed: (reply: R) => boolean) => {
     if (outside.current.beforeChange && !(await outside.current.beforeChange())) return null
     const reply = await run(request)
-    if (reply) await outside.current.afterChange?.()
+    if (reply && changed(reply)) await outside.current.afterChange?.()
     await refresh()
     return reply
   }
 
   const addFolder = async () => {
-    const reply = await changeFolders(() => api.addFolder(file))
+    const reply = await changeFolders(() => api.addFolder(file), (r) => r.added !== null)
     if (reply?.added) say(t('documents.linked', { path: reply.added }))
   }
 
@@ -243,11 +311,27 @@ export function Documents(props: {
     const reply = await run(() => api.authorize(file, path))
     if (!reply) return
     await refresh()
-    if (reply.authorized) say(t('documents.authorized', { path }))
+    if (!reply.authorized) return
+    say(t('documents.authorized', { path }))
+    // «Autorizza» sparisce: il fuoco va al «Togli» della stessa riga.
+    setFocusKey(`folder:${path}`)
   }
 
+  /** Dopo aver tolto la voce `i` di un elenco: la voce seguente, o la precedente, o il titolo dell'elenco. */
+  const neighbour = (list: string[], i: number, prefix: string, heading: string) =>
+    list[i + 1] !== undefined ? `${prefix}${list[i + 1]}` : list[i - 1] !== undefined ? `${prefix}${list[i - 1]}` : heading
+
   const removeFolder = async (path: string) => {
-    if (await changeFolders(() => api.removeFolder(file, path))) say(t('documents.unlinked', { path }))
+    const next = neighbour(
+      folders.map((f) => f.path),
+      folders.findIndex((f) => f.path === path),
+      'folder:',
+      'folders-heading',
+    )
+    if (await changeFolders(() => api.removeFolder(file, path), () => true)) {
+      say(t('documents.unlinked', { path }))
+      setFocusKey(next)
+    }
   }
 
   const upload = async () => {
@@ -286,24 +370,29 @@ export function Documents(props: {
         await refresh()
       }
     } else if (what?.kind === 'upload') {
+      const next = neighbour(uploads, uploads.indexOf(what.name), 'upload:', 'uploads-heading')
       if (await run(() => api.removeUpload(file, what.name))) {
         say(t('documents.uploadRemoved', { name: what.name }))
         await refresh()
+        setFocusKey(next)
       }
     }
   }
 
   const vectors = status?.needsVectors || status?.vectors === 'assenti' ? 'assenti' : status?.vectors === 'memoria' ? 'memoria' : null
   const notes = [
+    actionError,
     error,
     status?.paused ? t('documents.pausedNote') : null,
     vectors ? t(`documents.vectors.${vectors}`) : null,
     status?.ocrUnavailable ? t('documents.ocrUnavailable') : null,
     status?.truncated ? t('documents.truncated') : null,
-  ].filter((n): n is string => !!n)
+  ].filter((n, i, all): n is string => !!n && all.indexOf(n) === i)
+  /** I comandi mentre una richiesta è in corso: si possono ancora raggiungere, ma non fanno nulla. */
+  const busy = pending || undefined
 
   return (
-    <div className="documents">
+    <div className="documents" ref={rootRef}>
       {status && (
         <p className="documents-summary" id={summaryId}>
           {summaryText(t, status)}
@@ -317,18 +406,18 @@ export function Documents(props: {
       {status && folders.length === 0 && uploads.length === 0 && <p className="documents-note">{t('documents.empty')}</p>}
       {/* F6 porta il fuoco sul primo comando: entrando nel gruppo lo screen reader dice anche il riepilogo. */}
       <div className="documents-actions" role="group" aria-label={t('documents.actions')} aria-describedby={status ? summaryId : undefined}>
-        <button type="button" onClick={() => void addFolder()}>
+        <button type="button" aria-disabled={busy} data-focus="add-folder" onClick={() => guard(addFolder)}>
           {t('documents.addFolder')}
         </button>
-        <button type="button" onClick={() => void upload()}>
+        <button type="button" aria-disabled={busy} onClick={() => guard(upload)}>
           {t('documents.upload')}
         </button>
         {status && (
-          <button type="button" onClick={() => void togglePause()}>
+          <button type="button" aria-disabled={busy} onClick={() => guard(togglePause)}>
             {t(status.paused ? 'documents.resume' : 'documents.pause')}
           </button>
         )}
-        <button type="button" onClick={() => openConfirm({ kind: 'rebuild' })}>
+        <button type="button" aria-disabled={busy} onClick={() => guard(() => openConfirm({ kind: 'rebuild' }))}>
           {t('documents.rebuild')}
         </button>
       </div>
@@ -339,14 +428,19 @@ export function Documents(props: {
           </button>
           {skippedOpen && (
             <ul id={listId} aria-label={t('documents.skippedList')} className="documents-list">
-              {(skipped ?? []).map((s) => (
-                <li key={s.name}>{`${s.name}: ${reasonText(t, s.reason)}`}</li>
+              {(skipped ?? []).slice(0, SKIPPED_SHOWN).map((s) => (
+                <li key={`${s.folder ?? ''}\u0000${s.name}`}>{skippedText(t, s)}</li>
               ))}
+              {(skipped?.length ?? 0) > SKIPPED_SHOWN && (
+                <li>{t('documents.skipped.more', { n: String((skipped?.length ?? 0) - SKIPPED_SHOWN) })}</li>
+              )}
             </ul>
           )}
         </div>
       )}
-      <h3>{t('documents.folders', { n: String(folders.length) })}</h3>
+      <h3 tabIndex={-1} data-focus="folders-heading">
+        {t('documents.folders', { n: String(folders.length) })}
+      </h3>
       <p className="documents-note">{t('documents.foldersNote')}</p>
       {folders.length > 0 && (
         <ul className="documents-list">
@@ -356,11 +450,22 @@ export function Documents(props: {
               {!f.authorized && <span className="documents-flag">{t('documents.toAuthorize')}</span>}
               <span className="documents-row-actions">
                 {!f.authorized && (
-                  <button type="button" aria-label={t('documents.authorize.label', { path: f.path })} onClick={() => void authorize(f.path)}>
+                  <button
+                    type="button"
+                    aria-label={t('documents.authorize.label', { path: f.path })}
+                    aria-disabled={busy}
+                    onClick={() => guard(() => authorize(f.path))}
+                  >
                     {t('documents.authorize')}
                   </button>
                 )}
-                <button type="button" aria-label={t('documents.removeFolder.label', { path: f.path })} onClick={() => void removeFolder(f.path)}>
+                <button
+                  type="button"
+                  aria-label={t('documents.removeFolder.label', { path: f.path })}
+                  aria-disabled={busy}
+                  data-focus={`folder:${f.path}`}
+                  onClick={() => guard(() => removeFolder(f.path))}
+                >
                   {t('documents.remove')}
                 </button>
               </span>
@@ -368,7 +473,9 @@ export function Documents(props: {
           ))}
         </ul>
       )}
-      <h3>{t('documents.uploads', { n: String(uploads.length) })}</h3>
+      <h3 tabIndex={-1} data-focus="uploads-heading">
+        {t('documents.uploads', { n: String(uploads.length) })}
+      </h3>
       <p className="documents-note">{t('documents.uploadsNote')}</p>
       {uploads.length > 0 && (
         <ul className="documents-list">
@@ -376,7 +483,13 @@ export function Documents(props: {
             <li key={name}>
               <span className="documents-path">{name}</span>
               <span className="documents-row-actions">
-                <button type="button" aria-label={t('documents.removeUpload.label', { name })} onClick={() => openConfirm({ kind: 'upload', name })}>
+                <button
+                  type="button"
+                  aria-label={t('documents.removeUpload.label', { name })}
+                  aria-disabled={busy}
+                  data-focus={`upload:${name}`}
+                  onClick={() => guard(() => openConfirm({ kind: 'upload', name }))}
+                >
                   {t('documents.remove')}
                 </button>
               </span>
@@ -404,7 +517,7 @@ export function Documents(props: {
               <button type="button" data-autofocus onClick={closeConfirm}>
                 {t('documents.cancel')}
               </button>
-              <button type="button" className="primary" onClick={() => void confirmed()}>
+              <button type="button" className="primary" onClick={() => guard(confirmed)}>
                 {confirm.kind === 'rebuild' ? t('documents.rebuild') : t('documents.remove')}
               </button>
             </div>

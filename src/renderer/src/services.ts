@@ -68,6 +68,11 @@ export interface DocumentFolderInfo {
   authorized: boolean
 }
 export type DocumentsFailure = { ok: false; message: string }
+export interface SkippedDocument {
+  name: string
+  reason: string
+  folder?: string | null
+}
 /** Lo stato chiesto: anche quando il processo non risponde arrivano cartelle e caricati, per mostrare le fonti. */
 export type DocumentsStatusReply =
   | { ok: true; status: DocumentsIndexStatus; folders: DocumentFolderInfo[]; uploads: string[] }
@@ -79,7 +84,8 @@ export type DocumentsStatusReply =
  */
 export interface DocumentsApi {
   status(projectFile: string): Promise<DocumentsStatusReply>
-  skipped(projectFile: string): Promise<{ ok: true; skipped: { name: string; reason: string }[] } | DocumentsFailure>
+  /** I non letti, con la cartella collegata da cui vengono (null: tra i file caricati). */
+  skipped(projectFile: string): Promise<{ ok: true; skipped: SkippedDocument[] } | DocumentsFailure>
   /** Finestra di sistema; `added` null se la persona rinuncia. Scrive la cartella nel file del progetto. */
   addFolder(projectFile: string): Promise<{ ok: true; added: string | null } | DocumentsFailure>
   /**

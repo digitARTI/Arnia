@@ -62,7 +62,8 @@ const BATCH = 16
 export interface Indexer {
   status(): IndexStatus
   /** I documenti non letti, o letti solo in parte (ocr-limit, ocr-language), con il motivo. */
-  skipped(): { name: string; reason: string }[]
+  /** `folder`: la cartella collegata del documento; null per i file caricati. */
+  skipped(): { name: string; reason: string; folder: string | null }[]
   /** Confronta le fonti con l'archivio e mette in coda ciò che è cambiato; non aspetta la lettura. */
   sync(): Promise<void>
   /** «Rileggi tutto». */
@@ -649,10 +650,11 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     status,
     skipped() {
       if (closed) return []
+      const folderOf = new Map(store.sources().map((s) => [s.id, s.kind === 'folder' ? s.path : null]))
       return store
         .documents()
         .filter((d) => d.reason !== null && d.state !== 'pending')
-        .map((d) => ({ name: d.rel, reason: d.reason as string }))
+        .map((d) => ({ name: d.rel, reason: d.reason as string, folder: folderOf.get(d.source) ?? null }))
     },
     sync,
     async rebuild() {

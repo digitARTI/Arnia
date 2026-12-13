@@ -272,9 +272,19 @@ section[data-current] { box-shadow: inset 0 0 0 2px var(--accent-text); }
   [data-zone='problems'] { grid-area: problems; }
   [data-zone='log'] { grid-area: log; }
   [data-zone='diagram'] { grid-area: diagram; grid-column: auto; display: flex; flex-direction: column; }
-  /* I Documenti stanno sotto la Struttura, nella colonna di sinistra, in qualunque disposizione. */
-  .zones.has-documents [data-zone='structure'] { grid-area: 2 / 1 / 3 / 2; }
-  [data-zone='documents'] { grid-area: 3 / 1 / 4 / 2; }
+  /* Con i Documenti: quattro righe. A sinistra Moduli (circa 30%), Struttura (45%, la parte più grande) e sotto
+     i Documenti (25%, scorrono); al centro il diagramma sopra e il Registro sotto (35%); a destra le Proprietà, con
+     Problemi in basso quando ci sono. Le posizioni sono per linee, così valgono con e senza diagramma e problemi. */
+  .zones.has-documents { grid-template-rows: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.4fr) minmax(8rem, 1fr); }
+  .zones.has-documents [data-zone='library'] { grid-area: 1 / 1 / 2 / 2; }
+  .zones.has-documents [data-zone='structure'] { grid-area: 2 / 1 / 4 / 2; }
+  .zones.has-documents [data-zone='documents'] { grid-area: 4 / 1 / 5 / 2; }
+  .zones.has-documents [data-zone='diagram'] { grid-area: 1 / 2 / 3 / 3; }
+  .zones.has-documents [data-zone='log'] { grid-area: 3 / 2 / 5 / 3; }
+  .zones.has-documents.no-diagram [data-zone='log'] { grid-area: 1 / 2 / 5 / 3; }
+  .zones.has-documents [data-zone='properties'] { grid-area: 1 / 3 / 5 / 4; }
+  .zones.has-documents.has-problems [data-zone='properties'] { grid-area: 1 / 3 / 3 / 4; }
+  .zones.has-documents [data-zone='problems'] { grid-area: 3 / 3 / 5 / 4; }
   /* Il titolo resta in cima mentre la zona scorre. */
   .zones > section > h2 { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 }

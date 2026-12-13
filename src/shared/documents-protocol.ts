@@ -103,7 +103,8 @@ export const replyBodies = {
   'project.close': empty,
   search: knowledgeResult,
   status: indexStatus,
-  skipped: z.array(z.strictObject({ name: z.string(), reason: z.string() })),
+  /** `folder`: la cartella collegata del documento; null per i file caricati. */
+  skipped: z.array(z.strictObject({ name: z.string(), reason: z.string(), folder: z.string().nullable().optional() })),
   pause: empty,
   resume: empty,
   rebuild: empty,
