@@ -15,3 +15,6 @@ tools/lint/node_modules/
 # Il modello dei Documenti si scarica con scripts/modello-e5.mjs (build/modelli/LEGGIMI.md)
 build/modelli/*
 !build/modelli/LEGGIMI.md
+
+# L'aiutante OCR del Mac si compila con build/ocr/mac/compila.sh
+build/ocr/mac/arnia-ocr

@@ -73,3 +73,33 @@ già presente su elitedesk.
   parole resta) o procurarsi le librerie.
 - In sviluppo su Windows `npm run start` non parte in `C:\Tests\arnia\_prove\documenti`: `npm ci` lì non esegue lo
   script di installazione di `electron` («Electron uninstall»). Non riguarda i Documenti; il pacchetto è stato provato.
+
+## OCR con il sistema operativo
+
+Le pagine scansionate e le immagini si leggono con l'OCR del sistema, tramite due piccoli aiutanti che restano aperti
+e parlano a righe JSON (`src/documents/ocr.ts`). Nessuno dei due usa la rete.
+
+- **Mac**: `build/ocr/mac/arnia-ocr.swift`, Vision (`VNRecognizeTextRequest`, `.accurate`, it-IT ed en-US, correzione
+  linguistica) e PDFKit per disegnare le pagine a 300 dpi. `build/ocr/mac/compila.sh` lo compila universale (arm64 +
+  x86_64, minimo macOS 12 come Electron 45); il binario non sta in git e lo rifà `npm run prepacchetto:mac` (anche
+  `prepacchetto` sul Mac). Nel pacchetto sta in `Resources/ocr/mac/arnia-ocr`.
+- **Windows**: `build/ocr/win/arnia-ocr.ps1`, PowerShell 5.1 di sistema con `Windows.Media.Ocr` e `Windows.Data.Pdf`
+  (pagine a 300 dpi, mai oltre `OcrEngine.MaxImageDimension`). Lingua: italiano, altrimenti le lingue del profilo,
+  altrimenti `no-language`. Nel pacchetto sta in `Resources/ocr/win/arnia-ocr.ps1`.
+- In sviluppo `createOcr` riceve la cartella `build/` del progetto: la disposizione è la stessa del pacchetto
+  (`ocr/mac/arnia-ocr`, `ocr/win/arnia-ocr.ps1`), come per `modelli/`.
+
+| Dove | scansione.pdf, pagina 1 | foto.png | Tempo |
+| --- | --- | --- | --- |
+| Mac arm64 (macOS 26), aiutante da solo | `Il contratto di locazione scade a marzo 2027.` | uguale | 0,85 s con l'avvio |
+| Windows 10 x64 (elitedesk), aiutante da solo | `Il contratto di locazione scade a marzo 2027.` | uguale | — |
+| Windows 10 x64, dal cliente Node 24 (`createOcr`) | uguale | uguale | 1,2 s per le due, avvio di PowerShell compreso |
+
+Su elitedesk (Windows 10 in italiano, PowerShell 5.1.19041) le lingue OCR installate
+(`[Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages`) sono solo **it-IT**; `MaxImageDimension` è 10000.
+Senza en-US un testo inglese passa dal motore italiano (non provato quanto bene lo legga). Provati anche gli errori: un docx dato come immagine, una pagina che non c'è, un file mancante e un PDF
+protetto rispondono `unreadable`; un percorso con lettere accentate torna intatto (UTF-8 in entrambe le direzioni).
+L'annullamento dal cliente scarta la risposta tardiva e la richiesta seguente risponde normalmente.
+
+Non ancora provato: l'aiutante dentro l'app impacchettata (firma ad-hoc del binario dentro Resources sul Mac, percorso
+di `powershell.exe` su Windows) e un Windows senza la lingua italiana per l'OCR.

@@ -15,9 +15,9 @@
     "lint:prepara": "npm ci --prefix tools/lint",
     "lint": "node tools/lint/node_modules/eslint/bin/eslint.js -c tools/lint/eslint.config.js .",
     "e2e": "playwright test",
-    "prepacchetto": "node scripts/modello-e5.mjs",
+    "prepacchetto": "node scripts/modello-e5.mjs && node -e \"process.platform === 'darwin' && require('node:child_process').execFileSync('sh', ['build/ocr/mac/compila.sh'], { stdio: 'inherit' })\"",
     "pacchetto": "electron-builder",
-    "prepacchetto:mac": "node scripts/modello-e5.mjs",
+    "prepacchetto:mac": "node scripts/modello-e5.mjs && sh build/ocr/mac/compila.sh",
     "pacchetto:mac": "electron-builder --mac",
     "prepacchetto:win": "node scripts/modello-e5.mjs",
     "pacchetto:win": "electron-builder --win"

@@ -1,0 +1,209 @@
+// L'OCR del sistema operativo per le pagine scansionate e le immagini. Due piccoli aiutanti, uno per sistema, restano
+// aperti e parlano a righe JSON su stdin/stdout:
+//   richiesta  { "id": 1, "file": "/percorso", "pages": [3, 4], "langs": ["it-IT", "en-US"] }   (niente pages per un'immagine)
+//   risposta   { "id": 1, "pages": [{ "page": 3, "text": "…" }] }
+//          o   { "id": 1, "error": "no-language" | "unreadable" | "failed", "detail": "…" }
+// Mac: build/ocr/mac/arnia-ocr (Vision, compilato da build/ocr/mac/compila.sh). Windows: build/ocr/win/arnia-ocr.ps1
+// (Windows.Media.Ocr con PowerShell 5.1, già presente nel sistema). Nessuno dei due usa la rete.
+//
+// `resources` è la cartella che contiene `ocr/`: process.resourcesPath nell'app installata (electron-builder.yml porta
+// gli aiutanti in Resources/ocr/mac e Resources/ocr/win), la cartella build/ del progetto in sviluppo, come per i
+// modelli in src/documents/index.ts.
+//
+// Una richiesta alla volta per aiutante: le altre aspettano in fila. Se l'aiutante muore si riavvia una volta e la
+// richiesta in corso si riprova; se muore di nuovo l'OCR resta `unavailable`.
+import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
+import { join, win32 } from 'node:path'
+
+export type OcrCode = 'no-language' | 'unreadable' | 'failed' | 'unavailable'
+
+export class OcrError extends Error {
+  code: OcrCode
+  constructor(code: OcrCode, detail?: string) {
+    super(detail ? `OCR: ${code} (${detail})` : `OCR: ${code}`)
+    this.name = 'OcrError'
+    this.code = code
+  }
+}
+
+export interface OcrPage {
+  page: number | null
+  text: string
+}
+
+export interface Ocr {
+  read(file: string, pages: number[] | null, signal?: AbortSignal): Promise<OcrPage[]>
+  close(): void
+}
+
+export const OCR_LANGS = ['it-IT', 'en-US']
+
+interface Job {
+  file: string
+  pages: number[] | null
+  resolve(pages: OcrPage[]): void
+  reject(error: unknown): void
+  signal?: AbortSignal
+  onAbort?: () => void
+  /** Annullata mentre l'aiutante ci lavorava: la risposta tardiva si scarta. */
+  aborted: boolean
+  id?: number
+}
+
+const CODES = new Set<OcrCode>(['no-language', 'unreadable', 'failed'])
+
+function abortError(): DOMException {
+  return new DOMException('Lettura annullata', 'AbortError')
+}
+
+function command(platform: NodeJS.Platform, resources: string): { file: string; args: string[] } | null {
+  if (platform === 'darwin') return { file: join(resources, 'ocr', 'mac', 'arnia-ocr'), args: [] }
+  if (platform === 'win32') {
+    const script = win32.join(resources, 'ocr', 'win', 'arnia-ocr.ps1')
+    return { file: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script] }
+  }
+  return null
+}
+
+export function createOcr(opts: {
+  platform: NodeJS.Platform
+  resources: string
+  spawn?: typeof import('node:child_process').spawn
+}): Ocr {
+  const spawn = opts.spawn ?? nodeSpawn
+  const cmd = command(opts.platform, opts.resources)
+  const queue: Job[] = []
+  let current: Job | null = null
+  let child: ChildProcess | null = null
+  let restarts = 0
+  let unavailable = cmd === null
+  let closed = false
+  let nextId = 1
+
+  function settle(job: Job): void {
+    if (job.signal && job.onAbort) job.signal.removeEventListener('abort', job.onAbort)
+  }
+
+  function fail(job: Job, error: unknown): void {
+    settle(job)
+    if (!job.aborted) job.reject(error)
+  }
+
+  /** L'OCR non c'è più: rifiuta la richiesta in corso e quelle in fila. */
+  function giveUp(): void {
+    unavailable = true
+    const jobs = [...(current ? [current] : []), ...queue.splice(0)]
+    current = null
+    for (const job of jobs) fail(job, new OcrError('unavailable'))
+  }
+
+  function onLine(line: string): void {
+    if (!line.trim()) return
+    let message: { id?: unknown; pages?: unknown; error?: unknown; detail?: unknown }
+    try {
+      message = JSON.parse(line)
+    } catch {
+      console.error('[arnia] ocr: riga non valida dall\'aiutante')
+      return
+    }
+    const job = current
+    if (!job || message.id !== job.id) return
+    current = null
+    settle(job)
+    if (!job.aborted) {
+      if (typeof message.error === 'string') {
+        const code = CODES.has(message.error as OcrCode) ? (message.error as OcrCode) : 'failed'
+        job.reject(new OcrError(code, typeof message.detail === 'string' ? message.detail : undefined))
+      } else if (Array.isArray(message.pages)) {
+        job.resolve(
+          message.pages.map((p: { page?: unknown; text?: unknown }) => ({
+            page: typeof p?.page === 'number' ? p.page : null,
+            text: typeof p?.text === 'string' ? p.text : '',
+          })),
+        )
+      } else job.reject(new OcrError('failed', 'risposta senza pagine'))
+    }
+    pump()
+  }
+
+  function start(): ChildProcess {
+    const proc = spawn(cmd!.file, cmd!.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    let buffer = ''
+    let gone = false
+    proc.stdout!.setEncoding('utf8')
+    proc.stdout!.on('data', (chunk: string) => {
+      buffer += chunk
+      let nl: number
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl)
+        buffer = buffer.slice(nl + 1)
+        if (child === proc) onLine(line)
+      }
+    })
+    proc.stderr?.setEncoding('utf8')
+    proc.stderr?.on('data', (chunk: string) => console.error(`[arnia] ocr: ${chunk.trimEnd()}`))
+    proc.stdin!.on('error', () => {})
+    const died = (reason: string) => {
+      if (gone) return
+      gone = true
+      if (child !== proc) return
+      child = null
+      if (closed) return
+      console.error(`[arnia] ocr: l'aiutante si è fermato (${reason})`)
+      if (restarts >= 1) return giveUp()
+      restarts++
+      // La richiesta in corso si riprova sul nuovo aiutante; una annullata si lascia cadere.
+      const job = current
+      current = null
+      if (job && !job.aborted) queue.unshift(job)
+      pump()
+    }
+    proc.on('error', (error) => died(String((error as Error).message ?? error)))
+    proc.on('exit', (code, sig) => died(`codice ${code ?? sig}`))
+    return proc
+  }
+
+  function pump(): void {
+    if (current || closed || unavailable) return
+    const job = queue.shift()
+    if (!job) return
+    if (!child) child = start()
+    job.id = nextId++
+    current = job
+    const request: Record<string, unknown> = { id: job.id, file: job.file }
+    if (job.pages) request.pages = job.pages
+    request.langs = OCR_LANGS
+    child.stdin!.write(JSON.stringify(request) + '\n')
+  }
+
+  return {
+    read(file, pages, signal) {
+      return new Promise<OcrPage[]>((resolve, reject) => {
+        if (signal?.aborted) return reject(abortError())
+        if (closed || unavailable) return reject(new OcrError('unavailable'))
+        const job: Job = { file, pages, resolve, reject, signal, aborted: false }
+        if (signal) {
+          job.onAbort = () => {
+            settle(job)
+            const waiting = queue.indexOf(job)
+            if (waiting >= 0) queue.splice(waiting, 1)
+            // Se l'aiutante ci sta lavorando finisce la pagina: la risposta arriverà e si scarterà per id.
+            else job.aborted = true
+            reject(abortError())
+          }
+          signal.addEventListener('abort', job.onAbort, { once: true })
+        }
+        queue.push(job)
+        pump()
+      })
+    },
+    close() {
+      if (closed) return
+      closed = true
+      const proc = child
+      child = null
+      giveUp()
+      proc?.kill()
+    },
+  }
+}

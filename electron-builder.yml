@@ -64,6 +64,10 @@ mac:
       filter: [onnxruntime_binding.node, libonnxruntime.1.dylib]
     - from: node_modules/sqlite-vec-darwin-${arch}
       to: node_modules/sqlite-vec-darwin-${arch}
+    # L'aiutante OCR (src/documents/ocr.ts), universale: lo compila build/ocr/mac/compila.sh in prepacchetto:mac.
+    # Resources/ocr/mac come build/ocr/mac in sviluppo.
+    - from: build/ocr/mac/arnia-ocr
+      to: ocr/mac/arnia-ocr
 dmg:
   writeUpdateInfo: false
   title: ${productName} ${version}
@@ -89,6 +93,9 @@ win:
       filter: [onnxruntime_binding.node, onnxruntime.dll]
     - from: node_modules/sqlite-vec-windows-${arch}
       to: node_modules/sqlite-vec-windows-${arch}
+    # L'aiutante OCR (src/documents/ocr.ts): uno script PowerShell 5.1, nessun programma da installare.
+    - from: build/ocr/win/arnia-ocr.ps1
+      to: ocr/win/arnia-ocr.ps1
 nsis:
   # Installazione assistita, non a un clic: ogni pagina è una finestra standard che
   # gli screen reader leggono, e si può scegliere la cartella.

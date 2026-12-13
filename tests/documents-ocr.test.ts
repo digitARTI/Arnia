@@ -1,0 +1,246 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { describe, expect, it } from 'vitest'
+import { createOcr, OcrError } from '../src/documents/ocr'
+
+// Un finto aiutante: legge le richieste da stdin e risponde come vuole la prova.
+interface Fake extends EventEmitter {
+  stdin: PassThrough
+  stdout: PassThrough
+  stderr: PassThrough
+  killed: boolean
+  requests: { id: number; file: string; pages?: number[]; langs: string[] }[]
+  kill(): boolean
+  reply(message: unknown, split?: boolean): void
+  die(code?: number): void
+}
+
+function fakeSpawn() {
+  const children: Fake[] = []
+  const calls: { command: string; args: string[] }[] = []
+  const spawn = ((command: string, args: string[]) => {
+    const child = new EventEmitter() as Fake
+    child.stdin = new PassThrough()
+    child.stdout = new PassThrough()
+    child.stderr = new PassThrough()
+    child.killed = false
+    child.requests = []
+    let buffer = ''
+    child.stdin.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8')
+      let nl: number
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        child.requests.push(JSON.parse(buffer.slice(0, nl)))
+        buffer = buffer.slice(nl + 1)
+        child.emit('request')
+      }
+    })
+    child.kill = () => {
+      child.killed = true
+      child.die(null as unknown as number)
+      return true
+    }
+    child.reply = (message, split = false) => {
+      const line = JSON.stringify(message) + '\n'
+      if (!split) child.stdout.write(line)
+      else {
+        // A pezzi, con una lettera accentata spezzata a metà fra due chunk.
+        const bytes = Buffer.from(line, 'utf8')
+        const at = bytes.indexOf(Buffer.from('à', 'utf8')) + 1 || 5
+        child.stdout.write(bytes.subarray(0, at))
+        setTimeout(() => child.stdout.write(bytes.subarray(at)), 5)
+      }
+    }
+    child.die = (code = 1) => {
+      setImmediate(() => child.emit('exit', code, null))
+    }
+    children.push(child)
+    calls.push({ command, args })
+    return child
+  }) as unknown as typeof import('node:child_process').spawn
+  return { spawn, children, calls }
+}
+
+// Aspetta che l'aiutante abbia ricevuto almeno n richieste (la scrittura può arrivare subito, nello stesso giro).
+const nextRequest = (child: Fake, n = 1) =>
+  new Promise<void>((resolve) => {
+    const check = () => (child.requests.length >= n ? resolve() : child.once('request', check))
+    check()
+  })
+
+describe('OCR del sistema: il cliente', () => {
+  it('manda una richiesta e legge la risposta', async () => {
+    const { spawn, children, calls } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const result = ocr.read('/doc/scansione.pdf', [3, 4])
+    await nextRequest(children[0])
+    expect(calls[0].command).toBe('/risorse/ocr/mac/arnia-ocr')
+    const req = children[0].requests[0]
+    expect(req).toEqual({ id: req.id, file: '/doc/scansione.pdf', pages: [3, 4], langs: ['it-IT', 'en-US'] })
+    children[0].reply({ id: req.id, pages: [{ page: 3, text: 'Città' }, { page: 4, text: 'marzo' }] }, true)
+    await expect(result).resolves.toEqual([
+      { page: 3, text: 'Città' },
+      { page: 4, text: 'marzo' },
+    ])
+    ocr.close()
+  })
+
+  it('un\'immagine si chiede senza pagine e torna con page null', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const result = ocr.read('/doc/foto.png', null)
+    await nextRequest(children[0])
+    const req = children[0].requests[0]
+    expect('pages' in req).toBe(false)
+    children[0].reply({ id: req.id, pages: [{ page: null, text: 'contratto' }] })
+    await expect(result).resolves.toEqual([{ page: null, text: 'contratto' }])
+    ocr.close()
+  })
+
+  it('su Windows avvia PowerShell con lo script', async () => {
+    const { spawn, children, calls } = fakeSpawn()
+    const ocr = createOcr({ platform: 'win32', resources: 'C:\\Arnia\\resources', spawn })
+    const result = ocr.read('C:\\doc\\foto.png', null)
+    await nextRequest(children[0])
+    expect(calls[0].command).toBe('powershell.exe')
+    expect(calls[0].args).toEqual(['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'C:\\Arnia\\resources\\ocr\\win\\arnia-ocr.ps1'])
+    children[0].reply({ id: children[0].requests[0].id, pages: [{ page: null, text: 'x' }] })
+    await result
+    ocr.close()
+  })
+
+  it('due richieste in fila non si mescolano', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const first = ocr.read('/a.png', null)
+    const second = ocr.read('/b.png', null)
+    await nextRequest(children[0])
+    // Una sola richiesta alla volta: la seconda parte solo dopo la risposta alla prima.
+    await new Promise((r) => setTimeout(r, 10))
+    expect(children[0].requests).toHaveLength(1)
+    expect(children[0].requests[0].file).toBe('/a.png')
+    const waiting = nextRequest(children[0], 2)
+    children[0].reply({ id: children[0].requests[0].id, pages: [{ page: null, text: 'A' }] })
+    await waiting
+    expect(children[0].requests[1].file).toBe('/b.png')
+    children[0].reply({ id: children[0].requests[1].id, pages: [{ page: null, text: 'B' }] })
+    await expect(first).resolves.toEqual([{ page: null, text: 'A' }])
+    await expect(second).resolves.toEqual([{ page: null, text: 'B' }])
+    expect(children).toHaveLength(1)
+    ocr.close()
+  })
+
+  it('un errore dell\'aiutante diventa OcrError con il suo codice', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const result = ocr.read('/a.pdf', [1])
+    await nextRequest(children[0])
+    children[0].reply({ id: children[0].requests[0].id, error: 'no-language', detail: 'nessuna lingua' })
+    const error = await result.catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(OcrError)
+    expect((error as OcrError).code).toBe('no-language')
+    expect((error as OcrError).message).toContain('nessuna lingua')
+    // Un codice sconosciuto diventa failed.
+    const other = ocr.read('/b.pdf', [1])
+    await nextRequest(children[0], 2)
+    children[0].reply({ id: children[0].requests[1].id, error: 'boh' })
+    await expect(other).rejects.toMatchObject({ code: 'failed' })
+    ocr.close()
+  })
+
+  it('se l\'aiutante muore si riavvia una volta', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const first = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    children[0].die(1)
+    // La richiesta in corso si riprova sul nuovo aiutante.
+    await new Promise((r) => setTimeout(r, 10))
+    expect(children).toHaveLength(2)
+    await nextRequest(children[1])
+    expect(children[1].requests[0].file).toBe('/a.png')
+    children[1].reply({ id: children[1].requests[0].id, pages: [{ page: null, text: 'ok' }] })
+    await expect(first).resolves.toEqual([{ page: null, text: 'ok' }])
+
+    // Muore di nuovo: niente secondo riavvio, la richiesta e le seguenti sono unavailable.
+    const second = ocr.read('/b.png', null)
+    await nextRequest(children[1], 2)
+    children[1].die(1)
+    await expect(second).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(ocr.read('/c.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+    expect(children).toHaveLength(2)
+    ocr.close()
+  })
+
+  it('se l\'aiutante non parte la richiesta è unavailable', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const result = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    children[0].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
+    children[0].die(-2)
+    await new Promise((r) => setTimeout(r, 10))
+    if (children[1]) {
+      await nextRequest(children[1])
+      children[1].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))
+      children[1].die(-2)
+    }
+    await expect(result).rejects.toMatchObject({ code: 'unavailable' })
+    ocr.close()
+  })
+
+  it('l\'annullamento ferma l\'attesa', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const controller = new AbortController()
+    const first = ocr.read('/a.png', null, controller.signal)
+    const second = ocr.read('/b.png', null)
+    await nextRequest(children[0])
+    controller.abort()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    // L'aiutante finisce la sua pagina: la risposta tardiva si scarta, poi parte la seconda.
+    await new Promise((r) => setTimeout(r, 10))
+    expect(children[0].requests).toHaveLength(1)
+    const waiting = nextRequest(children[0], 2)
+    children[0].reply({ id: children[0].requests[0].id, pages: [{ page: null, text: 'tardi' }] })
+    await waiting
+    children[0].reply({ id: children[0].requests[1].id, pages: [{ page: null, text: 'B' }] })
+    await expect(second).resolves.toEqual([{ page: null, text: 'B' }])
+    expect(children[0].killed).toBe(false)
+    ocr.close()
+  })
+
+  it('una richiesta già annullata non parte', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(ocr.read('/a.png', null, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(children.every((c) => c.requests.length === 0)).toBe(true)
+    ocr.close()
+  })
+
+  it('close() ferma l\'aiutante e rifiuta le richieste in attesa', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const result = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    ocr.close()
+    expect(children[0].killed).toBe(true)
+    await expect(result).rejects.toMatchObject({ code: 'unavailable' })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(children).toHaveLength(1)
+    await expect(ocr.read('/b.png', null)).rejects.toMatchObject({ code: 'unavailable' })
+  })
+
+  it('una riga che non è JSON si ignora', async () => {
+    const { spawn, children } = fakeSpawn()
+    const ocr = createOcr({ platform: 'darwin', resources: '/risorse', spawn })
+    const result = ocr.read('/a.png', null)
+    await nextRequest(children[0])
+    children[0].stdout.write('rumore\n')
+    children[0].reply({ id: children[0].requests[0].id, pages: [{ page: null, text: 'ok' }] })
+    await expect(result).resolves.toEqual([{ page: null, text: 'ok' }])
+    ocr.close()
+  })
+})
