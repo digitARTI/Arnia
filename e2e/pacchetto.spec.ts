@@ -68,7 +68,7 @@ test('il pacchetto porta sqlite-vec, onnxruntime e il modello dei Documenti', as
 // di sviluppo (ARNIA_DATI, ARNIA_PROGETTI, ARNIA_CONFERME) sono spente: dati e cartella dei progetti stanno in una
 // cartella temporanea passata con --user-data-dir e con le impostazioni, e il progetto risulta «di questo computer»
 // (origini.json), così non chiede conferme in finestre di sistema che Playwright non vede. L'app parte dalla pagina
-// Progetti, dove Ctrl+O importa una copia del progetto (con un id nuovo): il percorso continua su quella copia.
+// Progetti: il progetto si apre da lì, dall'elenco (Ctrl+O su quella pagina ne importerebbe una copia con un id nuovo).
 test('il pacchetto legge i Documenti di una cartella e risponde con il brano giusto', async () => {
   test.skip(!eseguibile, 'ARNIA_PACCHETTO non impostato')
   test.setTimeout(300_000)
@@ -93,7 +93,9 @@ test('il pacchetto legge i Documenti di una cartella e risponde con il brano giu
     diQuestoComputer(dati, file)
     arnia = await avvia()
     try {
-      await percorsoDocumenti(arnia, modello, file, copiaArchivio(), { ricevuto: false })
+      await arnia.page.getByRole('button', { name: 'Domande sui documenti', exact: true }).click()
+      await expect(arnia.page.getByRole('region', { name: 'Documenti' })).toBeVisible()
+      await percorsoDocumenti(arnia, modello, file, copiaArchivio(), { aperto: true })
     } finally {
       await arnia.app.close()
     }

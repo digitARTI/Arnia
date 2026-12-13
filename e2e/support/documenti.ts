@@ -2,7 +2,7 @@
 // (e2e/pacchetto.spec.ts): il progetto Domanda → Conoscenza → Modello → Risposta, l'archivio di prova
 // (tests/fixtures/documenti/archivio) collegato come cartella, la lettura completa e le due domande.
 import { expect } from '@playwright/test'
-import { cpSync, existsSync, readdirSync } from 'node:fs'
+import { cpSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { annuncio, apriProgetto, cartellaTemporanea, esegui, FINE, finestreDiSistema, ROOT, type Arnia } from './arnia'
@@ -48,10 +48,17 @@ export function copiaArchivio(): string {
 /**
  * Apre il progetto `file` (nella cartella dei progetti), collega `cartella`, aspetta la lettura completa e fa le due
  * domande al modello finto con `eco`. `ricevuto`: se il progetto viene da un altro computer (apriProgetto).
+ * `aperto`: il progetto è già aperto nell'editor (la prova sul pacchetto lo apre dalla pagina Progetti).
  */
-export async function percorsoDocumenti(arnia: Arnia, modello: FintoModello, file: string, cartella: string, { ricevuto = true } = {}): Promise<void> {
+export async function percorsoDocumenti(
+  arnia: Arnia,
+  modello: FintoModello,
+  file: string,
+  cartella: string,
+  { ricevuto = true, aperto = false } = {},
+): Promise<void> {
   const { app, page, dati } = arnia
-  await apriProgetto(arnia, file, { ricevuto })
+  if (!aperto) await apriProgetto(arnia, file, { ricevuto })
   const sezione = page.getByRole('region', { name: 'Documenti' })
   await expect(sezione).toContainText('Nessun documento')
 
@@ -67,11 +74,7 @@ export async function percorsoDocumenti(arnia: Arnia, modello: FintoModello, fil
   await expect(sezione).not.toContainText('ricerca per significato')
 
   // La scansione è stata letta con l'OCR: l'archivio ne segna la pagina.
-  // Un solo archivio: quello del progetto aperto. Il suo id è ID, o uno nuovo se il progetto è stato importato dalla
-  // pagina Progetti (lì Ctrl+O ne fa una copia: così succede nell'app installata, che parte da quella pagina).
-  const archivi = readdirSync(join(dati, 'documenti')).filter((id) => existsSync(join(dati, 'documenti', id, 'archivio.sqlite')))
-  expect(archivi).toHaveLength(1)
-  const archivio = new DatabaseSync(join(dati, 'documenti', archivi[0], 'archivio.sqlite'), { readOnly: true })
+  const archivio = new DatabaseSync(join(dati, 'documenti', ID, 'archivio.sqlite'), { readOnly: true })
   try {
     const scansione = archivio.prepare("SELECT state, ocr_pages FROM documents WHERE rel = 'verbale-consegna-chiavi.pdf'").get()
     expect(scansione).toEqual({ state: 'ready', ocr_pages: '[1]' })
