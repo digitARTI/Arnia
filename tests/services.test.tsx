@@ -219,6 +219,27 @@ describe('gestire i servizi AI dalla tastiera', () => {
     )).toBeTruthy()
   })
 
+  it('un servizio noto non mostra l’indirizzo, che resta quello giusto; si può cambiare a richiesta', async () => {
+    const user = userEvent.setup()
+    const { services, state } = fake()
+    render(<App lang="it" services={services} />)
+    act(() => state.menu!('services'))
+    const list = await screen.findByRole('dialog', { name: 'Servizi AI' })
+    await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(2))
+    await user.keyboard('{End}{Enter}')
+    await user.keyboard('{Home}{Enter}')
+    const form = screen.getByRole('dialog', { name: 'Aggiungi OpenAI' })
+    expect(within(form).queryByLabelText('Indirizzo')).toBeNull()
+    const other = within(form).getByRole('button', { name: 'Usa un indirizzo diverso…' })
+    await user.click(other)
+    const url = within(form).getByLabelText<HTMLInputElement>('Indirizzo')
+    expect(url.value).toBe('https://api.openai.com/v1')
+    expect(document.activeElement).toBe(url)
+    expect(within(form).queryByRole('button', { name: 'Usa un indirizzo diverso…' })).toBeNull()
+    await user.type(within(form).getByLabelText('Chiave'), 'sk-prova{Enter}')
+    await waitFor(() => expect(state.saved.at(-1)).toEqual({ name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', key: 'sk-prova' }))
+  })
+
   it('cambia la chiave e rimuove un servizio, ma non quelli predefiniti', async () => {
     const user = userEvent.setup()
     const { services, state } = fake()

@@ -70,7 +70,8 @@ export function servicesFlow(
         title={t('svc.form.title', { name: preset.name[lang] })}
         fields={[
           { id: 'name', label: t('svc.form.name'), type: 'text', required: true },
-          { id: 'baseUrl', label: t('svc.form.url'), help: t('svc.form.urlHelp'), type: 'text', required: true },
+          // Di un servizio noto l'indirizzo è già giusto: non si mostra, ma si può cambiare a richiesta.
+          { id: 'baseUrl', label: t('svc.form.url'), help: t('svc.form.urlHelp'), type: 'text', required: true, ...(custom ? {} : { askFirst: t('svc.form.otherUrl') }) },
           { id: 'key', label: t('svc.form.key'), help: t('svc.form.keyHelp'), type: 'password', required: !custom },
         ]}
         initial={{ name: custom ? '' : preset.name[lang], baseUrl: preset.baseUrl, key: '' }}

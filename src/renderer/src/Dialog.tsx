@@ -294,6 +294,8 @@ export interface FormField {
   required?: boolean
   /** Un campo a più righe: Invio va a capo, Ctrl+Invio conferma. */
   multiline?: boolean
+  /** Un campo che di solito non serve: al suo posto un pulsante con questo testo, che lo mostra e ci porta il fuoco. */
+  askFirst?: string
 }
 
 export function FormDialog(props: {
@@ -307,8 +309,13 @@ export function FormDialog(props: {
 }) {
   const [values, setValues] = useState(props.initial)
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [asked, setAsked] = useState<string[]>([])
   const texts = useContext(DialogTexts)
   const baseId = useId()
+  const reveal = (field: string) => {
+    setAsked((now) => [...now, field])
+    setTimeout(() => document.getElementById(`${baseId}-${field}`)?.focus(), 0)
+  }
   const change = (field: string, value: string) => {
     setValues((v) => ({ ...v, [field]: value }))
     setErrors(({ [field]: _gone, ...rest }) => rest)
@@ -328,6 +335,15 @@ export function FormDialog(props: {
       >
         {props.fields.map((f, i) => {
           const id = `${baseId}-${f.id}`
+          if (f.askFirst && !asked.includes(f.id)) {
+            return (
+              <p key={f.id}>
+                <button type="button" onClick={() => reveal(f.id)}>
+                  {f.askFirst}
+                </button>
+              </p>
+            )
+          }
           const error = errors[f.id]
           const described = [error ? `${id}-error` : '', f.help ? `${id}-help` : ''].filter(Boolean).join(' ') || undefined
           return (

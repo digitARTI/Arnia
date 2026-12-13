@@ -1,20 +1,31 @@
-// La guida: come si lavora nell'editor, in cinque parti.
-import type { ReactNode } from 'react'
+// La guida: come si lavora nell'editor, in cinque parti, una per scheda.
+import { useState, type ReactNode } from 'react'
 import { Dialog } from '../Dialog'
 import type { Translate } from '../i18n'
+import { Tabs } from '../Tabs'
 
-export function helpDialog(ctx: { t: Translate; close: () => void }): ReactNode {
-  const { t, close } = ctx
+const PARTS = ['1', '2', '3', '4', '5'] as const
+type Part = (typeof PARTS)[number]
+
+function Guide(props: { t: Translate; close: () => void }): ReactNode {
+  const { t, close } = props
+  const [part, setPart] = useState<Part>('1')
   return (
     <Dialog title={t('help.title')} onClose={close}>
-      <div className="guide" role="document" aria-label={t('help.title')} tabIndex={0} data-autofocus>
-        {([1, 2, 3, 4, 5] as const).map((n) => (
-          <div key={n} className="guide-part">
-            <h3>{t(`help.${n}.h`)}</h3>
-            <p>{t(`help.${n}.p`)}</p>
-          </div>
-        ))}
-      </div>
+      <Tabs
+        label={t('help.title')}
+        orientation="horizontal"
+        listClassName="tabs-row"
+        panelClassName="tabs-panel guide"
+        autofocus
+        tabs={PARTS.map((n) => ({ id: n, label: t(`help.${n}.h`) }))}
+        selected={part}
+        onSelect={setPart}
+      >
+        {/* Il titolo resta anche dentro la scheda: con lo screen reader si salta da un titolo all'altro. */}
+        <h3>{t(`help.${part}.h`)}</h3>
+        <p>{t(`help.${part}.p`)}</p>
+      </Tabs>
       <div className="dialog-actions">
         <button type="button" onClick={close}>
           {t('help.close')}
@@ -22,4 +33,8 @@ export function helpDialog(ctx: { t: Translate; close: () => void }): ReactNode 
       </div>
     </Dialog>
   )
+}
+
+export function helpDialog(ctx: { t: Translate; close: () => void }): ReactNode {
+  return <Guide t={ctx.t} close={ctx.close} />
 }
