@@ -73,6 +73,23 @@ describe('i Documenti per gli strumenti dei file', () => {
     expect(sourcesOf(inside, grants).filter((f) => f.kind === 'folder')).toHaveLength(2)
   })
 
+  it('una cartella dentro un\'altra già letta con le sottocartelle non si legge due volte', () => {
+    const all = { hasFolder: () => true }
+    const sources = (folders: { path: string; recursive: boolean }[]) => sourcesOf(project(folders), all)
+    // Dentro una cartella con le sottocartelle: basta quella esterna.
+    expect(sources([{ path: '/a/b', recursive: true }, { path: '/a', recursive: true }])).toEqual([
+      { kind: 'folder', path: '/a', recursive: true },
+      { kind: 'uploads' },
+    ])
+    // La stessa cartella due volte: una sola, con le sottocartelle se una delle due le voleva.
+    expect(sources([{ path: '/a', recursive: false }, { path: '/a', recursive: true }])).toEqual([
+      { kind: 'folder', path: '/a', recursive: true },
+      { kind: 'uploads' },
+    ])
+    // Dentro una cartella senza sottocartelle: restano tutte e due; /ab non sta in /a.
+    expect(sources([{ path: '/a', recursive: false }, { path: '/a/b', recursive: true }, { path: '/ab', recursive: true }])).toHaveLength(4)
+  })
+
   it('le radici in cui cerca la Conoscenza: le fonti della copia data, con la cartella dei caricati', () => {
     const s = setup()
     expect(searchRoots(s.p, s.grants, s.userData)).toEqual([s.chosen, uploadsDir(s.userData, 'p1')])

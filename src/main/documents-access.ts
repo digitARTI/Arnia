@@ -40,13 +40,28 @@ const IGNORE_CASE = process.platform === 'darwin'
  */
 export function sourcesOf(project: Project, grants: DocumentsAccessDeps['grants']): DocumentSource[] {
   const limits = project.permissions.folders
-  return [
-    ...(project.documents?.folders ?? [])
-      .filter((f) => isAbsolutePath(f.path) && grants.hasFolder(project.id, f.path))
-      .filter((f) => limits.length === 0 || limits.some((limit) => isInsideFolder(limit, f.path, IGNORE_CASE)))
-      .map((f): DocumentSource => ({ kind: 'folder', path: f.path, recursive: f.recursive })),
-    { kind: 'uploads' },
-  ]
+  const allowed = (project.documents?.folders ?? [])
+    .filter((f) => isAbsolutePath(f.path) && grants.hasFolder(project.id, f.path))
+    .filter((f) => limits.length === 0 || limits.some((limit) => isInsideFolder(limit, f.path, IGNORE_CASE)))
+  return [...withoutNested(allowed), { kind: 'uploads' }]
+}
+
+/**
+ * Le cartelle senza doppioni: la stessa cartella una volta sola (con le sottocartelle se una delle due le voleva), e
+ * niente cartelle che stanno dentro un'altra letta con le sottocartelle (si leggerebbero due volte, e la Conoscenza
+ * darebbe due volte lo stesso brano).
+ */
+function withoutNested(folders: { path: string; recursive: boolean }[]): DocumentSource[] {
+  const same = (a: string, b: string) => isInsideFolder(a, b, IGNORE_CASE) && isInsideFolder(b, a, IGNORE_CASE)
+  const merged: { path: string; recursive: boolean }[] = []
+  for (const f of folders) {
+    const twin = merged.find((m) => same(m.path, f.path))
+    if (twin) twin.recursive ||= f.recursive
+    else merged.push({ path: f.path, recursive: f.recursive })
+  }
+  return merged
+    .filter((f) => !merged.some((g) => g !== f && g.recursive && isInsideFolder(g.path, f.path, IGNORE_CASE)))
+    .map((f): DocumentSource => ({ kind: 'folder', path: f.path, recursive: f.recursive }))
 }
 
 /**
