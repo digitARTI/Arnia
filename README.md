@@ -1,8 +1,15 @@
-# Arnia
+<div align="center">
+  <img src="docs/immagini/arnia.svg" alt="Icona di Arnia: tre celle di favo color ambra su fondo scuro" width="112" />
+
+  <h1>Arnia</h1>
+</div>
 
 Costruttore di agenti AI per Windows e Mac, pensato per essere usato interamente con screen reader e tastiera. Un agente si crea partendo da un template o aggiungendo moduli e collegandoli tra loro.
 
 Stato: tappa 1 in corso. Si può costruire un agente dalla vista struttura con la sola tastiera, salvarlo, riaprirlo ed eseguirlo con un modello sul computer (Ollama o LM Studio) oppure con un servizio a chiave compatibile OpenAI.
+
+<p align="center"><img src="https://raw.githubusercontent.com/digitARTI/Arnia/glancecard/glancecard/Arnia.svg" width="880" alt="Arnia a colpo d'occhio, aggiornato ogni giorno: commit degli ultimi 30 giorni, release, stelle, segnalazioni e richieste di modifica, un anno di commit, il ritmo della settimana, i linguaggi, gli ultimi commit e le ultime release, chi ha contribuito. Le scritte della scheda sono in inglese." /><br>
+<sub>Scheda fatta con <a href="https://github.com/gfazioli/glancecard">glancecard</a> · aggiornata ogni giorno</sub></p>
 
 ## Cosa serve
 
@@ -362,3 +369,16 @@ GPL-3.0 o successive.
 ## Prove con screen reader
 
 Il copione per le prove manuali, passo per passo e con gli annunci attesi, è in [docs/prove-manuali.md](docs/prove-manuali.md). Nessuna di quelle prove è ancora stata eseguita.
+
+---
+
+<p align="center">
+  <a href="https://digitarti.github.io">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://digitarti.github.io/assets/brand/logo-orizzontale-negativo.svg" />
+      <img src="https://digitarti.github.io/assets/brand/logo-orizzontale.svg" alt="digitARTI" width="150" />
+    </picture>
+  </a>
+  <br>
+  <sub>Un progetto digitARTI. Human in the loop, agents in the build.</sub>
+</p>
