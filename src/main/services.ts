@@ -7,14 +7,13 @@ import { join } from 'node:path'
 import type { Lang } from '../shared/modules'
 import { listModels, LlmError, streamChat, type ChatMessage, type ToolSpec } from '../shared/openai'
 import { DEFAULT_SETTINGS, fromRenderer, mergeSettings, type Settings } from '../shared/settings'
-import { DOCUMENT_TEXT_OCR_PAGES } from '../shared/protocol'
 import { Broker, type Sender } from './broker'
 import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { copyUploads, recordProjectText, sweepOrphans } from './documents-files'
-import { documentsTools, fileWatched } from './documents-access'
+import { documentsTools, documentTextFor } from './documents-access'
 import { DocumentsHost } from './documents-host'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
@@ -427,8 +426,9 @@ export function registerServices(): Services {
     },
     automations,
     // Il testo di un documento arrivato in una cartella osservata: solo per un'automazione su cartella consentita e accesa.
-    documentText: async (path) =>
-      fileWatched(grants.activeTriggers(), path) ? documents.extract(path, DOCUMENT_TEXT_OCR_PAGES) : null,
+    // Solo PDF e Word; si ferma se l'automazione si spegne a metà (documents-access.ts).
+    documentText: (path) =>
+      documentTextFor({ triggers: () => grants.activeTriggers(), extract: (file, pages, signal) => documents.extract(file, pages, signal) }, path),
   })
   const engine = new EngineHost({
     spawn: () =>

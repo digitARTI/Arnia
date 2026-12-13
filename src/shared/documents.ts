@@ -26,6 +26,13 @@ export function documentKind(name: string): 'pdf' | 'docx' | 'image' | null {
   return null
 }
 
+/** I primi `max` caratteri (unità UTF-16) di un testo, senza spezzare un carattere di due unità (😀). */
+export function cutText(text: string, max: number): string {
+  if (text.length <= max) return text
+  const end = max > 0 && /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max
+  return text.slice(0, end)
+}
+
 export const E5 = { passage: (t: string) => `passage: ${t}`, query: (t: string) => `query: ${t}` }
 
 const CHILD_CHARS = 1200

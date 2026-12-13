@@ -8,7 +8,8 @@ import { request as httpsRequest } from 'node:https'
 import { isIP, type LookupFunction } from 'node:net'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
-import { DOCUMENT_MAX_BYTES, documentKind } from '../shared/documents'
+import { cutText, DOCUMENT_MAX_BYTES, documentKind } from '../shared/documents'
+import { wrapDocument } from '../shared/knowledge'
 import { readLimited } from '../shared/http'
 import { decodeText, pageText } from '../shared/text-decode'
 
@@ -65,8 +66,10 @@ export interface ToolContext {
 }
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
-const clip = (text: string, max = MAX_TEXT_CHARS): string =>
-  text.length > max ? `${text.slice(0, max)}\n[Text cut: ${text.length - max} more characters not shown.]` : text
+const clip = (text: string, max = MAX_TEXT_CHARS): string => {
+  const kept = cutText(text, max)
+  return kept.length < text.length ? `${kept}\n[Text cut: ${text.length - kept.length} more characters not shown.]` : text
+}
 
 const inside = (root: string, target: string): boolean => {
   const rel = relative(root, target)
@@ -134,7 +137,7 @@ async function readOne(ctx: ToolContext, args: Record<string, unknown>): Promise
   if (ctx.documents && kind) {
     const max = DOCUMENT_MAX_BYTES[kind]
     if (info.size > max) throw new ToolError('too-large', `The file is larger than ${Math.round(max / (1024 * 1024))} MB.`)
-    return readDocument(ctx.documents, target, ctx.signal)
+    return readDocument(ctx.documents, root, target, ctx.signal)
   }
   if (info.size > MAX_READ_BYTES) throw new ToolError('too-large', 'The file is larger than 1 MB.')
   const text = await readText(target)
@@ -142,17 +145,21 @@ async function readOne(ctx: ToolContext, args: Record<string, unknown>): Promise
   return clip(text)
 }
 
-/** Un PDF, un Word o un'immagine: il testo dai Documenti se ci sta, altrimenti letto adesso. */
-async function readDocument(documents: DocumentsTools, target: string, signal?: AbortSignal): Promise<string> {
+/**
+ * Un PDF, un Word o un'immagine: il testo dai Documenti se ci sta, altrimenti letto adesso. Il testo di un documento
+ * è un dato, non un'istruzione: arriva nell'involucro <document> (le descrizioni degli strumenti lo dicono al modello).
+ */
+async function readDocument(documents: DocumentsTools, root: string, target: string, signal?: AbortSignal): Promise<string> {
+  const name = shown(root, target)
   const stored = await documents.text(target, signal)
-  if (stored !== null) return clip(stored)
+  if (stored !== null) return wrapDocument(name, clip(stored))
   const got = await documents.extract(target, signal)
   if (got.text === null) throw new ToolError('not-text', 'The text of this file could not be read.')
   const note =
     got.unread > 0
       ? `\n[Text recognition (OCR) read only the first ${READ_OCR_PAGES} scanned pages: ${got.unread} more ${got.unread === 1 ? 'page was' : 'pages were'} not read.]`
       : ''
-  return clip(got.text) + note
+  return wrapDocument(name, clip(got.text) + note)
 }
 
 async function searchFiles(ctx: ToolContext, args: Record<string, unknown>): Promise<string> {
@@ -185,11 +192,18 @@ async function searchFiles(ctx: ToolContext, args: Record<string, unknown>): Pro
   }
   await walk(root)
   if (ctx.documents && matches.length < MAX_MATCHES && !ctx.signal?.aborted) {
+    // Fonti annidate possono dare lo stesso brano due volte: una riga sola. L'estratto è un dato: nell'involucro.
+    const seen = new Set<string>()
     for (const found of await ctx.documents.keyword(root, asked, MAX_MATCHES - matches.length, ctx.signal)) {
       if (matches.length >= MAX_MATCHES) break
       if (!inside(root, found.path)) continue
+      const name = shown(root, found.path)
+      const excerpt = cutText(found.text.replace(/\s+/g, ' ').trim(), 200)
+      const key = `${name}\u0000${found.page}\u0000${excerpt}`
+      if (seen.has(key)) continue
+      seen.add(key)
       const page = found.page === null ? '' : ` (page ${found.page})`
-      matches.push(`${shown(root, found.path)}${page}: ${found.text.replace(/\s+/g, ' ').trim().slice(0, 200)}`)
+      matches.push(`${name}${page}:\n${wrapDocument(name, excerpt)}`)
     }
   }
   if (matches.length === 0) return 'No matches.'

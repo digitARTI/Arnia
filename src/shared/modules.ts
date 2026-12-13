@@ -46,6 +46,11 @@ export interface FieldDef {
   /** Per una scelta facoltativa: la voce vuota, sempre in elenco, per togliere la scelta. */
   emptyLabel?: Localized
   default?: string | number | boolean
+  /**
+   * Il valore che il campo ha quando manca nella configurazione (un progetto salvato prima che il campo esistesse).
+   * Le Proprietà lo mostrano così, senza scriverlo nel file. Diverso da `default`, che vale per i moduli nuovi.
+   */
+  missing?: string | number | boolean
 }
 
 export type Permission = 'network' | 'files.read' | 'files.write' | 'secrets'
@@ -550,6 +555,7 @@ const knowledge: ModuleDefinition = {
       kind: 'select',
       // Un modulo nuovo cerca nei documenti del progetto; uno salvato senza questo campo, in una cartella (come prima).
       default: 'project',
+      missing: 'folder',
       options: [
         { value: 'project', label: { it: 'I documenti del progetto', en: 'The project documents' } },
         { value: 'folder', label: { it: 'Una cartella', en: 'A folder' } },

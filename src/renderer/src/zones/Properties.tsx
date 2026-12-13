@@ -106,7 +106,8 @@ export function Properties(props: {
   }
   const control = (f: FieldDef) => {
     const id = `${baseId}-${f.id}`
-    const value = config[f.id] ?? ''
+    // Un campo che manca (un progetto di prima) mostra il valore che vale davvero, senza scriverlo nel file.
+    const value = config[f.id] ?? f.missing ?? ''
     const common = {
       id,
       'data-field': f.id,

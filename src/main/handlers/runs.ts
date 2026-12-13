@@ -68,7 +68,7 @@ export interface RunHandlerDeps {
    * Il testo di un documento arrivato in una cartella osservata (document.text): null se non si legge o se il file
    * non sta nella cartella di un'automazione su cartella consentita (services.ts lo controlla). Senza: sempre null.
    */
-  documentText?(path: string): Promise<string | null>
+  documentText?(path: string): Promise<{ text: string; more: number } | null>
   /** Le automazioni (pacchetto S): gate.begin e gate.authorize del motore. Senza, rispondono not-implemented. */
   automations?: Pick<AutomationHandlers, 'gateBegin' | 'gateAuthorize'>
 }
@@ -255,8 +255,8 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         }
         case 'document.text': {
           // Un errore del processo dei documenti vale «non si legge»: il suo messaggio non si annota.
-          const text = deps.documentText ? await deps.documentText(message.path).catch(() => null) : null
-          return engine.reply(message.id, { text })
+          const got = deps.documentText ? await deps.documentText(message.path).catch(() => null) : null
+          return engine.reply(message.id, got ?? { text: null, more: 0 })
         }
         case 'gate.begin':
           return engine.reply(message.id, deps.automations ? deps.automations.gateBegin(message) : { ok: false, code: 'not-implemented' })

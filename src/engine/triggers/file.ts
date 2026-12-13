@@ -22,7 +22,7 @@ import { lstat, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
 import { z } from 'zod'
 import type { Lang } from '../../shared/modules'
-import { DOCUMENT_MAX_BYTES, documentKind } from '../../shared/documents'
+import { cutText, DOCUMENT_MAX_BYTES, documentKind } from '../../shared/documents'
 import { wrapUntrusted } from '../../shared/policy'
 import type { AutomationDef, Trigger, TriggerContext, TriggerFactory } from './types'
 
@@ -38,7 +38,7 @@ const BURST_MS = 60_000
 const MAX_FILES = 20_000
 /**
  * PDF e Word: il testo lo estrae il processo dei documenti (`ctx.documentText`), per file fino ai limiti dei Documenti
- * (PDF 200 MB, Word 50 MB). Il testo che ne esce si taglia a TEXT_MAX caratteri, e il campo dice quanto ne resta.
+ * (PDF 200 MB, Word 50 MB). Il testo arriva già tagliato a TEXT_MAX caratteri, e il campo dice quanto ne resta.
  */
 const DOCUMENT = /\.(pdf|docx)$/i
 
@@ -632,9 +632,11 @@ export function createFileTrigger(options: FileOptions = {}): FileTrigger {
           try {
             if (ctx.documentText && kind) {
               // PDF e Word: il testo lo estrae il processo dei documenti, passando dal principale.
-              const extracted = await ctx.documentText(path).catch(() => null)
-              const cut = extracted !== null && extracted.length > TEXT_MAX ? extracted.length - TEXT_MAX : 0
-              const body = extracted === null ? texts().unreadable : cut > 0 ? `${extracted.slice(0, TEXT_MAX)}\n${texts().cut(cut)}` : extracted
+              // Il principale l'ha già tagliato a TEXT_MAX caratteri; si ricontrolla qui, senza spezzare un carattere.
+              const got = await ctx.documentText(path).catch(() => null)
+              const kept = got === null ? '' : cutText(got.text, TEXT_MAX)
+              const more = got === null ? 0 : got.more + got.text.length - kept.length
+              const body = got === null ? texts().unreadable : more > 0 ? `${kept}\n${texts().cut(more)}` : kept
               text = wrapUntrusted('file', { name }, body)
             } else {
               const decoded = decodeText(await readFile(path))

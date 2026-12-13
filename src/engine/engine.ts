@@ -436,10 +436,10 @@ export class Engine {
   }
 
   /** Il testo di un PDF o Word arrivato in una cartella osservata, dal principale. null se non si legge. */
-  private async documentText(path: string): Promise<string | null> {
+  private async documentText(path: string): Promise<{ text: string; more: number } | null> {
     try {
-      const reply = (await this.request('document.text', { path }, DOCUMENT_TEXT_TIMEOUT)) as { text: string | null }
-      return reply.text
+      const reply = (await this.request('document.text', { path }, DOCUMENT_TEXT_TIMEOUT)) as { text: string | null; more: number }
+      return reply.text === null ? null : { text: reply.text, more: reply.more }
     } catch {
       return null
     }

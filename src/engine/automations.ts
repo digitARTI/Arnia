@@ -110,7 +110,7 @@ export interface AutomationsDeps {
   /** L'account di posta con la password, chiesto al principale (`secret.get { kind: 'imap' }`): per l'innesco email (E). */
   mailLogin?(accountId: string): Promise<MailLogin | null>
   /** Il testo di un PDF o Word arrivato in una cartella osservata, chiesto al principale (document.text). */
-  documentText?(path: string): Promise<string | null>
+  documentText?(path: string): Promise<{ text: string; more: number } | null>
   /** La sorgente di posta: quella vera (imapflow) se manca, una finta nelle prove. */
   mailSource?: MailSource
   /** Il webhook (W): il server del motore e l'impronta della chiave di un'automazione, chiesta al principale. */

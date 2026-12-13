@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
 import type { Services } from '../src/renderer/src/services'
@@ -168,6 +168,19 @@ describe('Conoscenza nell’interfaccia', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent).join(' | ')).toMatch(/Conoscenza/)
     const labels = screen.getAllByRole('treeitem').map((item) => item.getAttribute('aria-label')).join(' | ')
     expect(labels).toMatch(/Documenti\. Conoscenza\. consegna a: Modello/)
+  })
+
+  it('un modulo di prima, senza «Dove cercare», mostra «Una cartella» senza scriverlo nel progetto', async () => {
+    const p = project()
+    render(<App lang="it" initial={p} />)
+    const item = screen.getAllByRole('treeitem').find((i) => i.getAttribute('aria-label')?.startsWith('Documenti.'))!
+    item.focus()
+    const props = await screen.findByRole('region', { name: 'Proprietà' })
+    const where = (await within(props).findByLabelText(/Dove cercare/)) as HTMLSelectElement
+    expect(where.value).toBe('folder')
+    expect([...where.options].map((o) => o.textContent)).toEqual(['I documenti del progetto', 'Una cartella'])
+    expect(within(props).getByLabelText(/Cartella dei documenti/)).toBeTruthy()
+    expect(p.modules.find((m) => m.id === 'documenti')!.config).not.toHaveProperty('source')
   })
 
   it('dice quanti documenti ha letto e da quali vengono i brani', async () => {

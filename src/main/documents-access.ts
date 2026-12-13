@@ -8,7 +8,9 @@
 // messaggio non si annota mai (potrebbe contenere il testo di una domanda).
 import { realpath } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import { cutText, documentKind } from '../shared/documents'
 import { isAbsolutePath, isInsideFolder } from '../shared/paths'
+import { DOCUMENT_TEXT_OCR_PAGES } from '../shared/protocol'
 import type { Project } from '../shared/project'
 import { uploadsDir } from './documents-files'
 import type { DocumentSource } from './documents-host'
@@ -111,4 +113,40 @@ export function fileWatched(triggers: [string, Record<string, unknown>][], path:
     const parent = path.replace(/[\\/]+[^\\/]*$/, '')
     return isInsideFolder(parent, folder) && isInsideFolder(folder, parent)
   })
+}
+
+/** Quanto testo di un documento arriva al motore per l'automazione su cartella: lo stesso limite del campo `testo`. */
+export const TEXT_LIMIT = 1024 * 1024
+
+export interface DocumentTextDeps {
+  /** Gli inneschi delle automazioni consentite e accese (grants.activeTriggers), riletti a ogni controllo. */
+  triggers(): [string, Record<string, unknown>][]
+  extract(path: string, maxOcrPages: number, signal?: AbortSignal): Promise<string | null>
+  /** Ogni quanto ricontrollare che l'automazione sia ancora accesa (ms). Predefinito: 2 s. */
+  checkEvery?: number
+}
+
+/**
+ * La risposta a document.text: il testo di un PDF o Word in una cartella osservata da un'automazione su cartella
+ * consentita e accesa; null per gli altri file, o se non si legge. Spenta l'automazione durante l'estrazione, questa
+ * si ferma. Il testo si taglia a TEXT_LIMIT (senza spezzare un carattere) e `more` dice quanto ne resta.
+ */
+export async function documentTextFor(deps: DocumentTextDeps, path: string): Promise<{ text: string; more: number } | null> {
+  const kind = documentKind(path)
+  if ((kind !== 'pdf' && kind !== 'docx') || !fileWatched(deps.triggers(), path)) return null
+  const controller = new AbortController()
+  const timer = setInterval(() => {
+    if (!fileWatched(deps.triggers(), path)) controller.abort()
+  }, deps.checkEvery ?? 2_000)
+  ;(timer as unknown as { unref?: () => void }).unref?.()
+  try {
+    const text = await deps.extract(path, DOCUMENT_TEXT_OCR_PAGES, controller.signal)
+    if (text === null || controller.signal.aborted) return null
+    const kept = cutText(text, TEXT_LIMIT)
+    return { text: kept, more: text.length - kept.length }
+  } catch {
+    return null
+  } finally {
+    clearInterval(timer)
+  }
 }

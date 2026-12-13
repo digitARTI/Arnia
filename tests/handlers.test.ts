@@ -458,16 +458,16 @@ describe('il motore chiede il testo di un documento arrivato in una cartella oss
       documentText: async (path) => {
         asked.push(path)
         if (path.endsWith('rotto.pdf')) throw { code: 'timeout', message: 'testo segreto' }
-        return path.endsWith('a.pdf') ? 'Il contratto' : null
+        return path.endsWith('a.pdf') ? { text: 'Il contratto', more: 3 } : null
       },
     })
     await runs.engineMessage({ v: 1, type: 'document.text', id: 1, path: '/osservata/a.pdf' })
     await runs.engineMessage({ v: 1, type: 'document.text', id: 2, path: '/osservata/b.docx' })
     await runs.engineMessage({ v: 1, type: 'document.text', id: 3, path: '/osservata/rotto.pdf' })
     expect(replies).toEqual([
-      { re: 1, body: { text: 'Il contratto' } },
-      { re: 2, body: { text: null } },
-      { re: 3, body: { text: null } },
+      { re: 1, body: { text: 'Il contratto', more: 3 } },
+      { re: 2, body: { text: null, more: 0 } },
+      { re: 3, body: { text: null, more: 0 } },
     ])
     expect(asked).toEqual(['/osservata/a.pdf', '/osservata/b.docx', '/osservata/rotto.pdf'])
   })

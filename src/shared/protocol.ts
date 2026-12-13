@@ -361,7 +361,8 @@ const replies = {
   ]),
   'secret.get': z.union([z.strictObject({ ok: z.literal(true), value: text(100_000) }), z.strictObject({ ok: z.literal(false) })]),
   /** null: il testo non si è potuto leggere (documento rovinato, protetto, processo dei documenti fermo). */
-  'document.text': z.strictObject({ text: text(10_000_000).nullable() }),
+  // Il principale taglia il testo a 1 MB di caratteri; `more`: quanti ne restano fuori.
+  'document.text': z.strictObject({ text: text(1024 * 1024).nullable(), more: z.number().int().nonnegative() }),
   // Le automazioni (collegamenti della tappa 3): le risposte del motore che il principale passa all'interfaccia.
   'automation.save': z.union([
     z.strictObject({ ok: z.literal(true), id: code }),

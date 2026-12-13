@@ -5,7 +5,7 @@
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { documentsTools, fileWatched, sourcesOf } from '../src/main/documents-access'
+import { documentTextFor, documentsTools, fileWatched, sourcesOf, TEXT_LIMIT } from '../src/main/documents-access'
 import { uploadsDir } from '../src/main/documents-files'
 import type { Project } from '../src/shared/project'
 import { cartellaTemporanea } from './fixtures/cartelle'
@@ -120,5 +120,53 @@ describe('i file che un’automazione su cartella può far leggere', () => {
     expect(fileWatched(triggers, '/orario/a.pdf')).toBe(false)
     expect(fileWatched(triggers, '/osservata')).toBe(false)
     expect(fileWatched(triggers, 'osservata/a.pdf')).toBe(false)
+  })
+})
+
+describe('document.text nel principale', () => {
+  const watched: [string, Record<string, unknown>][] = [['a1', { kind: 'file', folder: '/osservata', recursive: true }]]
+
+  it('solo PDF e Word di una cartella osservata; il testo lungo si taglia e dice quanto ne resta', async () => {
+    const asked: { path: string; pages: number; signal?: AbortSignal }[] = []
+    const deps = {
+      triggers: () => watched,
+      extract: async (path: string, pages: number, signal?: AbortSignal) => {
+        asked.push({ path, pages, signal })
+        return path.endsWith('lungo.pdf') ? `${'a'.repeat(TEXT_LIMIT - 1)}😀${'b'.repeat(10)}` : 'Il contratto'
+      },
+    }
+    expect(await documentTextFor(deps, '/osservata/a.pdf')).toEqual({ text: 'Il contratto', more: 0 })
+    expect(await documentTextFor(deps, '/osservata/b.docx')).toEqual({ text: 'Il contratto', more: 0 })
+    expect(await documentTextFor(deps, '/osservata/foto.png')).toBeNull()
+    expect(await documentTextFor(deps, '/osservata/nota.txt')).toBeNull()
+    expect(await documentTextFor(deps, '/altrove/a.pdf')).toBeNull()
+    expect(asked.map((a) => [a.path, a.pages])).toEqual([
+      ['/osservata/a.pdf', 5],
+      ['/osservata/b.docx', 5],
+    ])
+    // Il taglio non spezza un carattere di due unità: si ferma prima.
+    const long = await documentTextFor(deps, '/osservata/lungo.pdf')
+    expect(long!.text).toBe('a'.repeat(TEXT_LIMIT - 1))
+    expect(long!.more).toBe(12)
+  })
+
+  it('un’automazione spenta a metà ferma l’estrazione', async () => {
+    let active = true
+    let aborted = false
+    const deps = {
+      triggers: () => (active ? watched : []),
+      extract: (_path: string, _pages: number, signal?: AbortSignal) =>
+        new Promise<string | null>((resolve) => {
+          signal?.addEventListener('abort', () => {
+            aborted = true
+            resolve('troppo tardi')
+          })
+        }),
+      checkEvery: 5,
+    }
+    const pending = documentTextFor(deps, '/osservata/a.pdf')
+    active = false
+    expect(await pending).toBeNull()
+    expect(aborted).toBe(true)
   })
 })
