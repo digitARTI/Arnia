@@ -24,6 +24,8 @@ export function registerProjects(ctx: {
   setSettings: (patch: Partial<Settings>) => void
   /** Duplicare un progetto copia i suoi file caricati nei Documenti. */
   copyDocuments?: (fromId: string, toId: string) => Promise<void>
+  /** Un file di progetto aperto, scritto o duplicato: i Documenti ricordano dove sta. */
+  recorded?: (path: string, text: string) => void
 }) {
   const defaultDir = () => join(app.getPath('documents'), 'Arnia')
   // Solo in sviluppo: una cartella fissa per le prove, e una cartella al posto del cestino.
@@ -41,6 +43,7 @@ export function registerProjects(ctx: {
     origins: ctx.origins,
     approve: ctx.approve,
     ...(ctx.copyDocuments ? { copyDocuments: ctx.copyDocuments } : {}),
+    ...(ctx.recorded ? { recorded: ctx.recorded } : {}),
   })
 
   // Una migrazione alla volta: due richieste insieme (la pagina montata due volte) non copiano due volte.

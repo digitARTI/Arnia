@@ -20,6 +20,11 @@ export function createProjectStore(opts: {
   approve: (path: string) => void
   /** Duplicare un progetto copia anche i suoi file caricati nei Documenti (documents-files.ts); importarlo no. */
   copyDocuments?: (fromId: string, toId: string) => Promise<void>
+  /**
+   * Il file di un progetto appena aperto, scritto o duplicato, con il suo testo: i Documenti ricordano dove sta
+   * (documents-files.ts, recordProjectText) per riconoscere gli archivi orfani. Non deve fallire.
+   */
+  recorded?: (path: string, text: string) => void
 }) {
   const pathOf = (file: string) => join(opts.dir(), file)
   const exists = (path: string) =>
@@ -50,14 +55,14 @@ export function createProjectStore(opts: {
     return true
   }
   /** Scrive un progetto nuovo con un nome di file libero; `trusted` se Arnia lo considera di questo computer. */
-  const add = async (project: Project, trusted: boolean): Promise<{ file: string; path: string }> => {
+  const add = async (project: Project, trusted: boolean): Promise<{ file: string; path: string; text: string }> => {
     await ensureDir()
     const file = uniqueFileName(project.name, await files())
     const path = pathOf(file)
     const text = serializeProject(project)
     await write(path, text)
     if (trusted) opts.origins.saved(path, text)
-    return { file, path }
+    return { file, path, text }
   }
 
   return {
@@ -87,9 +92,10 @@ export function createProjectStore(opts: {
     },
 
     async create(project: Project): Promise<{ file: string; path: string }> {
-      const created = await add(project, true)
-      opts.approve(created.path)
-      return created
+      const { file, path, text } = await add(project, true)
+      opts.approve(path)
+      opts.recorded?.(path, text)
+      return { file, path }
     },
 
     async open(file: string): Promise<OpenedProject | null> {
@@ -99,6 +105,7 @@ export function createProjectStore(opts: {
         if ((await stat(path)).size > MAX_FILE_BYTES) return null
         const text = await readFile(path, 'utf8')
         opts.approve(path)
+        opts.recorded?.(path, text)
         return { file, path, text, origin: opts.origins.of(path) }
       } catch {
         return null
@@ -120,6 +127,7 @@ export function createProjectStore(opts: {
       await write(to, text)
       if (trusted) opts.origins.saved(to, text)
       if (to !== from) await rm(from, { force: true })
+      opts.recorded?.(to, text)
       return { file: next }
     },
 
@@ -130,14 +138,19 @@ export function createProjectStore(opts: {
       const names = (await Promise.all((await files()).map((f) => readProject(pathOf(f))))).flatMap((p) => (p ? [p.name] : []))
       const copy = { ...project, id: newProjectId(), name: uniqueName(`${project.name} (copia)`, names) }
       // La copia eredita la provenienza: un progetto ricevuto, duplicato, chiede ancora prima della prima esecuzione.
-      const { file: created, path } = await add(copy, false)
+      const { file: created, path, text } = await add(copy, false)
       opts.origins.copy(pathOf(file), path)
       // I caricati non stanno nel file: si copiano a parte. Se non riesce la copia del progetto resta, senza.
       if (opts.copyDocuments) {
         await opts.copyDocuments(project.id, copy.id).catch(() => console.error('[arnia] i documenti caricati non si sono copiati nel duplicato'))
       }
+      // Dopo la copia dei caricati: la cartella dei Documenti della copia c'è solo adesso.
+      opts.recorded?.(path, text)
       return { file: created }
     },
+
+    /** Il percorso di un file della cartella. */
+    path: (file: string): string => pathOf(file),
 
     /** Il progetto di un file della cartella, o null se non si legge. */
     async read(file: string): Promise<Project | null> {
@@ -158,6 +171,7 @@ export function createProjectStore(opts: {
       const trusted = opts.origins.of(path) === 'this-computer'
       await write(path, text)
       if (trusted) opts.origins.saved(path, text)
+      opts.recorded?.(path, text)
       return next
     },
 
@@ -211,6 +225,7 @@ export function createProjectStore(opts: {
           continue
         }
         opts.origins.copy(source, path)
+        opts.recorded?.(path, serializeProject(project))
         map[source] = path
       }
       return { copied: Object.keys(map).length, failed, map }

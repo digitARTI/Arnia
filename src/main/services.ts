@@ -12,7 +12,7 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
-import { copyUploads, sweepOrphans } from './documents-files'
+import { copyUploads, recordProjectText, sweepOrphans } from './documents-files'
 import { DocumentsHost } from './documents-host'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
@@ -111,7 +111,10 @@ export function registerServices(): Services {
     )
   setMenu()
 
-  const files = registerFiles(() => t)
+  // Dove sta il file di ogni progetto aperto o salvato, accanto al suo archivio dei Documenti (se ne ha uno): così un
+  // archivio non sembra orfano solo perché il progetto sta in un'altra cartella (documents-files.ts).
+  const recordProject = (path: string, text: string) => void recordProjectText(userData, path, text)
+  const files = registerFiles(() => t, recordProject)
 
   const store = new ProfileStore(join(userData, 'services.json'), systemCrypto, lang)
   ipcMain.handle('profiles:list', () => store.list())
@@ -165,6 +168,7 @@ export function registerServices(): Services {
     settings: () => settings,
     setSettings: (patch) => void applySettings(patch, null),
     copyDocuments: (fromId, toId) => copyUploads(userData, fromId, toId),
+    recorded: recordProject,
   })
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
@@ -301,6 +305,7 @@ export function registerServices(): Services {
   })
   const documentsHandlers = createDocumentsHandlers({
     userData,
+    t: () => t,
     projects: projectStore,
     grants,
     host: documents,
@@ -333,7 +338,7 @@ export function registerServices(): Services {
   ipcMain.handle('documents:rebuild', (_event, file: unknown) => documentsHandlers['documents:rebuild'](file))
   // Gli archivi dei progetti eliminati, una volta all'avvio. Solo se ogni file della cartella si legge: di un file
   // rovinato non si sa il codice, e il suo archivio non si deve cancellare. I progetti aperti in questa sessione
-  // valgono vivi anche se il loro file non sta (più) nella cartella.
+  // valgono vivi anche se il loro file non sta (più) nella cartella; e quelli il cui file registrato c'è ancora.
   const sweepDocuments = async () => {
     try {
       const { ids, complete } = await projectStore.liveIds()

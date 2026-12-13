@@ -38,11 +38,14 @@ beforeEach(() => {
   dir = join(root, 'Arnia')
   origins = new Origins(join(root, 'origini.json'))
   approved.length = 0
+  recorded.length = 0
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
+const recorded: { path: string; id: string }[] = []
 const store = (opts: { trash?: (path: string) => Promise<void>; folder?: string; isDefault?: boolean; userData?: string } = {}) =>
   createProjectStore({
+    recorded: (path, text) => void recorded.push({ path, id: JSON.parse(text).id }),
     ...(opts.userData ? { copyDocuments: (from: string, to: string) => copyUploads(opts.userData!, from, to) } : {}),
     dir: () => opts.folder ?? dir,
     isDefaultDir: () => opts.isDefault ?? true,
@@ -266,5 +269,22 @@ describe('la cartella dei progetti', () => {
     expect(await s.liveIds()).toEqual({ ids: new Set([a.id]), complete: true })
     writeFileSync(join(dir, 'rotto.arnia.json'), 'non è json')
     expect(await s.liveIds()).toEqual({ ids: new Set([a.id]), complete: false })
+  })
+
+  it('dice dove sta il file di ogni progetto che apre, crea, rinomina, duplica, importa o cambia', async () => {
+    const s = store()
+    const p = emptyProject('Uno')
+    const { file, path } = await s.create(p)
+    await s.open(file)
+    const renamed = await s.rename(file, 'Due')
+    const copy = await s.duplicate(renamed!.file)
+    await s.update(renamed!.file, (x) => x)
+    expect(recorded.map((r) => [r.path, r.id])).toEqual([
+      [path, p.id],
+      [path, p.id],
+      [join(dir, 'due.arnia.json'), p.id],
+      [join(dir, copy!.file), json(copy!.file).id],
+      [join(dir, 'due.arnia.json'), p.id],
+    ])
   })
 })

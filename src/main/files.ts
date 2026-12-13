@@ -18,7 +18,8 @@ const isString = (value: unknown): value is string => typeof value === 'string'
 const openDialog = (win: BrowserWindow | null, options: OpenDialogOptions) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
 const saveDialog = (win: BrowserWindow | null, options: SaveDialogOptions) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
 
-export function registerFiles(t: () => Texts) {
+/** `recorded`: un file di progetto appena aperto o salvato, con il suo testo (i Documenti ricordano dove sta). */
+export function registerFiles(t: () => Texts, recorded?: (path: string, text: string) => void) {
   // L'interfaccia può scrivere solo nei file che la persona ha scelto in una finestra di sistema.
   const approved = new Set<string>()
   const filters = () => [{ name: t().filter, extensions: ['json'] }]
@@ -47,7 +48,9 @@ export function registerFiles(t: () => Texts) {
     if ((await stat(path)).size > MAX_FILE_BYTES) return { path, text: null }
     approved.add(path)
     remember(path)
-    return { path, text: await readFile(path, 'utf8'), origin: origins.of(path) }
+    const text = await readFile(path, 'utf8')
+    recorded?.(path, text)
+    return { path, text, origin: origins.of(path) }
   }
 
   // Solo in sviluppo: un percorso fisso al posto delle finestre di sistema, per le prove automatiche.
@@ -132,6 +135,7 @@ export function registerFiles(t: () => Texts) {
     await writeFile(temporary, args.text, 'utf8')
     await rename(temporary, path)
     origins.saved(path, args.text)
+    recorded?.(path, args.text)
     remember(path)
     return path
   })

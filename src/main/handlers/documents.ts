@@ -13,11 +13,34 @@ import type { IndexStatus } from '../../documents/indexer'
 import { isAbsolutePath } from '../../shared/paths'
 import type { Project } from '../../shared/project'
 import type { DocumentSource } from '../documents-host'
-import { addUploads, listUploads, removeUpload, type UploadRefusal } from '../documents-files'
+import { addUploads, listUploads, recordProjectFile, removeUpload, type UploadRefusal } from '../documents-files'
+import type { Texts } from '../texts'
+
+/** I testi delle risposte all'interfaccia, nella lingua dell'app (texts.ts). */
+export type DocumentsTexts = Pick<
+  Texts,
+  | 'documentsNoProject'
+  | 'documentsUnavailable'
+  | 'documentsRestarting'
+  | 'documentsTimeout'
+  | 'documentsNoAnswer'
+  | 'documentsNotAbsolute'
+  | 'documentsFolderUnreadable'
+  | 'documentsBadFolder'
+  | 'documentsCopyFailed'
+  | 'documentsUploadMissing'
+  | 'uploadBadName'
+  | 'uploadNotAFile'
+  | 'uploadUnreadable'
+>
 
 export interface DocumentsHandlerDeps {
   userData: string
+  /** I testi nella lingua dell'app, letti a ogni risposta (la lingua può cambiare). */
+  t: () => DocumentsTexts
   projects: {
+    /** Il percorso del file del progetto nella cartella dei progetti. */
+    path(file: string): string
     read(file: string): Promise<Project | null>
     update(file: string, change: (project: Project) => Project): Promise<Project | null>
   }
@@ -44,29 +67,30 @@ type Failure = { ok: false; message: string }
 
 const isString = (value: unknown): value is string => typeof value === 'string'
 
-const NO_PROJECT: Failure = { ok: false, message: 'Il progetto non si legge: forse è stato spostato o eliminato.' }
-
 /**
  * L'errore del processo in una frase per la persona. Si legge solo il codice: il messaggio del processo non va mai
  * all'interfaccia né al registro (potrebbe contenere il testo di una domanda).
  */
-function failure(error: unknown): Failure {
+function failure(t: DocumentsTexts, error: unknown): Failure {
   const code = (error as { code?: unknown } | null)?.code
-  if (code === 'documents-unavailable') return { ok: false, message: 'I Documenti non sono disponibili: il loro processo si è fermato troppe volte. Riprova tra qualche minuto.' }
-  if (code === 'documents-stopped') return { ok: false, message: 'I Documenti stanno ripartendo. Riprova tra poco.' }
-  if (code === 'timeout') return { ok: false, message: 'I Documenti non hanno risposto in tempo. Riprova tra poco.' }
-  return { ok: false, message: 'I Documenti non hanno risposto. Riprova tra poco.' }
+  if (code === 'documents-unavailable') return { ok: false, message: t.documentsUnavailable }
+  if (code === 'documents-stopped') return { ok: false, message: t.documentsRestarting }
+  if (code === 'timeout') return { ok: false, message: t.documentsTimeout }
+  return { ok: false, message: t.documentsNoAnswer }
 }
 
-const UPLOAD_REASONS: Record<UploadRefusal['reason'], string> = {
-  name: 'nome non valido',
-  'not-a-file': 'non è un file',
-  unreadable: 'non si legge',
+const UPLOAD_REASONS: Record<UploadRefusal['reason'], keyof DocumentsTexts> = {
+  name: 'uploadBadName',
+  'not-a-file': 'uploadNotAFile',
+  unreadable: 'uploadUnreadable',
 }
 
 export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
   /** I progetti aperti nel processo: codice → file, per mandare gli eventi di stato alla finestra giusta. */
   const opened = new Map<string, string>()
+  const t = () => deps.t()
+  const noProject = (): Failure => ({ ok: false, message: t().documentsNoProject })
+  const fail = (error: unknown) => failure(t(), error)
 
   const sourcesOf = (project: Project): DocumentSource[] => [
     ...(project.documents?.folders ?? [])
@@ -78,6 +102,8 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
   /** Apre o riallinea il progetto nel processo dei documenti. */
   const sync = async (file: string, project: Project): Promise<void> => {
     opened.set(project.id, file)
+    // Dove sta il file del progetto, accanto all'archivio: per riconoscere gli archivi orfani (documents-files.ts).
+    await recordProjectFile(deps.userData, project.id, deps.projects.path(file), true).catch(() => undefined)
     await deps.host.open(project.id, sourcesOf(project))
   }
 
@@ -90,50 +116,50 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
   /** Una richiesta semplice al processo per il codice del progetto. */
   const simple = (action: (projectId: string) => Promise<void>) => async (file: unknown) => {
     const project = await projectOf(file)
-    if (!project) return NO_PROJECT
+    if (!project) return noProject()
     try {
       await action(project.id)
       return { ok: true as const }
     } catch (error) {
-      return failure(error)
+      return fail(error)
     }
   }
 
   return {
     'documents:status': async (file: unknown) => {
       const project = await projectOf(file)
-      if (!project) return NO_PROJECT
+      if (!project) return noProject()
       const folders = (project.documents?.folders ?? []).map((f) => ({ ...f, authorized: deps.grants.hasFolder(project.id, f.path) }))
       const uploads = await listUploads(deps.userData, project.id)
       try {
         await sync(file as string, project)
         return { ok: true as const, status: await deps.host.status(project.id), folders, uploads }
       } catch (error) {
-        return { ...failure(error), folders, uploads }
+        return { ...fail(error), folders, uploads }
       }
     },
 
     'documents:skipped': async (file: unknown) => {
       const project = await projectOf(file)
-      if (!project) return NO_PROJECT
+      if (!project) return noProject()
       try {
         return { ok: true as const, skipped: await deps.host.skipped(project.id) }
       } catch (error) {
-        return failure(error)
+        return fail(error)
       }
     },
 
     /** La finestra di sistema, poi l'autorizzazione solo per questo progetto e la cartella scritta nel file. */
     'documents:addFolder': async (file: unknown) => {
       const project = await projectOf(file)
-      if (!project) return NO_PROJECT
+      if (!project) return noProject()
       const folder = await deps.chooseFolder()
       if (!folder) return { ok: true as const, added: null }
-      if (!isAbsolutePath(folder)) return { ok: false as const, message: 'La cartella scelta non ha un percorso completo.' }
+      if (!isAbsolutePath(folder)) return { ok: false as const, message: t().documentsNotAbsolute }
       try {
         deps.probeFolder?.(folder)
       } catch {
-        return { ok: false as const, message: 'La cartella scelta non si legge: controlla i permessi.' }
+        return { ok: false as const, message: t().documentsFolderUnreadable }
       }
       // Scelta con la finestra di sistema: autorizzata, solo per questo progetto.
       deps.grants.addFolder(project.id, folder)
@@ -142,19 +168,19 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
         if (folders.some((f) => f.path === folder)) return current
         return { ...current, documents: { folders: [...folders, { path: folder, recursive: true }] } }
       })
-      if (!updated) return NO_PROJECT
+      if (!updated) return noProject()
       await resync(file as string, updated)
       return { ok: true as const, added: folder }
     },
 
     /** Toglie la cartella dal progetto. L'autorizzazione resta: può servire ad altri moduli dello stesso progetto. */
     'documents:removeFolder': async (file: unknown, path: unknown) => {
-      if (!isString(path)) return { ok: false as const, message: 'Cartella non valida.' }
+      if (!isString(path)) return { ok: false as const, message: t().documentsBadFolder }
       const updated = await deps.projects.update(isString(file) ? file : '', (project) => ({
         ...project,
         documents: { folders: (project.documents?.folders ?? []).filter((f) => f.path !== path) },
       }))
-      if (!updated) return NO_PROJECT
+      if (!updated) return noProject()
       await resync(file as string, updated)
       return { ok: true as const }
     },
@@ -162,24 +188,24 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
     /** Copia (mai sposta) i file scelti nei caricati del progetto; più file insieme, nomi senza doppioni. */
     'documents:upload': async (file: unknown) => {
       const project = await projectOf(file)
-      if (!project) return NO_PROJECT
+      if (!project) return noProject()
       const chosen = await deps.chooseFiles()
       if (chosen.length === 0) return { ok: true as const, added: [], refused: [] }
       let result: Awaited<ReturnType<typeof addUploads>>
       try {
         result = await addUploads(deps.userData, project.id, chosen)
       } catch {
-        return { ok: false as const, message: 'I file non si sono potuti copiare nei Documenti.' }
+        return { ok: false as const, message: t().documentsCopyFailed }
       }
       if (result.added.length > 0) await resync(file as string, project)
-      return { ok: true as const, added: result.added, refused: result.refused.map((r) => ({ name: r.name, reason: UPLOAD_REASONS[r.reason] })) }
+      return { ok: true as const, added: result.added, refused: result.refused.map((r) => ({ name: r.name, reason: t()[UPLOAD_REASONS[r.reason]] })) }
     },
 
     'documents:removeUpload': async (file: unknown, name: unknown) => {
       const project = await projectOf(file)
-      if (!project) return NO_PROJECT
+      if (!project) return noProject()
       if (!isString(name) || !(await removeUpload(deps.userData, project.id, name))) {
-        return { ok: false as const, message: 'Il file caricato non c’è più o ha un nome non valido.' }
+        return { ok: false as const, message: t().documentsUploadMissing }
       }
       await resync(file as string, project)
       return { ok: true as const }

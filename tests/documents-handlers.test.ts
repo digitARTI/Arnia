@@ -6,8 +6,9 @@ import { join } from 'node:path'
 import { Grants } from '../src/main/grants'
 import { automationFingerprint } from '../src/main/handlers/automations'
 import { createDocumentsHandlers } from '../src/main/handlers/documents'
-import { addUploads, projectDir, removeUpload, sweepOrphans, uniqueUploadName, validUploadName } from '../src/main/documents-files'
+import { addUploads, projectDir, recordProjectFile, recordProjectText, removeUpload, sweepOrphans, uniqueUploadName, validUploadName } from '../src/main/documents-files'
 import { Origins } from '../src/main/origins'
+import { texts } from '../src/main/texts'
 import { createProjectStore } from '../src/main/project-store'
 import { sanitizeProject } from '../src/shared/policy'
 import { loadProject, type Project } from '../src/shared/project'
@@ -17,7 +18,7 @@ import { cartellaTemporanea } from './fixtures/cartelle'
 const DAY = 24 * 60 * 60_000
 const STATUS = { ready: 1, reading: 0, skipped: 0, total: 1, paused: false, needsVectors: false, current: null, truncated: false, ocrUnavailable: false }
 
-function setup(opts: { folder?: string | null; files?: string[]; hostFails?: string } = {}) {
+function setup(opts: { folder?: string | null; files?: string[]; hostFails?: string; lang?: 'it' | 'en' } = {}) {
   const root = cartellaTemporanea('arnia-documenti-gestori-')
   const userData = join(root, 'dati')
   const dir = join(root, 'Arnia')
@@ -52,6 +53,7 @@ function setup(opts: { folder?: string | null; files?: string[]; hostFails?: str
   const probed: string[] = []
   const handlers = createDocumentsHandlers({
     userData,
+    t: () => texts[opts.lang ?? 'it'],
     projects: store,
     grants,
     host,
@@ -123,6 +125,8 @@ describe('la sezione Documenti nel principale', () => {
       uploads: [],
     })
     expect(s.calls[0]).toEqual({ type: 'open', projectId: p.id, sources: [{ kind: 'folder', path: '/mia', recursive: true }, { kind: 'uploads' }] })
+    // Il file del progetto si registra accanto all'archivio: serve a riconoscere gli archivi orfani.
+    expect(readFileSync(join(projectDir(s.userData, p.id), 'progetto'), 'utf8')).toBe(join(s.dir, file))
     // Gli eventi del processo arrivano alla finestra con il file del progetto.
     s.handlers.onStatus(p.id, STATUS)
     s.handlers.onStatus('sconosciuto', STATUS)
@@ -143,6 +147,11 @@ describe('la sezione Documenti nel principale', () => {
     expect(JSON.stringify([reply, skipped, errors])).not.toContain('segreto')
     expect(await s.handlers['documents:status']('non-esiste.arnia.json')).toMatchObject({ ok: false, message: expect.stringMatching(/progetto/) })
     expect(await s.handlers['documents:status'](42)).toMatchObject({ ok: false })
+    // Nella lingua dell'app: in inglese con l'app in inglese.
+    const en = setup({ hostFails: '*', lang: 'en' })
+    const { file: f2 } = await en.store.create(emptyProject('Two'))
+    expect(await en.handlers['documents:status'](f2)).toMatchObject({ ok: false, message: texts.en.documentsUnavailable })
+    expect(await en.handlers['documents:removeUpload'](f2, '../x')).toEqual({ ok: false, message: texts.en.documentsUploadMissing })
   })
 
   it('pausa, ripresa e rilettura vanno al processo per il codice del progetto', async () => {
@@ -229,28 +238,37 @@ describe('i file caricati', () => {
 })
 
 describe('gli archivi dei progetti eliminati', () => {
-  const archive = (userData: string, id: string) => {
+  const archive = (userData: string, id: string, recorded?: string) => {
     const dir = projectDir(userData, id)
     mkdirSync(join(dir, 'caricati'), { recursive: true })
     writeFileSync(join(dir, 'archivio.sqlite'), 'x')
+    if (recorded) writeFileSync(join(dir, 'progetto'), recorded)
     return dir
+  }
+  const projectFile = (path: string, id: string) => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, JSON.stringify({ ...emptyProject('P'), id }))
   }
 
   it('un archivio orfano si cancella dopo 30 giorni, e non se il progetto torna', async () => {
-    const userData = cartellaTemporanea('arnia-documenti-orfani-')
+    const root = cartellaTemporanea('arnia-documenti-orfani-')
+    const userData = join(root, 'dati')
     const t0 = Date.UTC(2026, 11, 1)
+    mkdirSync(join(root, 'progetti'), { recursive: true })
     const live = archive(userData, 'vivo')
-    const gone = archive(userData, 'andato')
-    const back = archive(userData, 'tornato')
-    // Prima volta: si scrive la data, nulla si cancella.
+    const gone = archive(userData, 'andato', join(root, 'progetti', 'andato.arnia.json'))
+    const backFile = join(root, 'progetti', 'tornato.arnia.json')
+    const back = archive(userData, 'tornato', backFile)
+    // Prima volta: i file dei progetti non ci sono, si scrive la data, nulla si cancella.
     expect(await sweepOrphans(userData, new Set(['vivo']), t0)).toEqual([])
     expect(existsSync(join(gone, 'orfano')) && existsSync(join(back, 'orfano'))).toBe(true)
     expect(existsSync(join(live, 'orfano'))).toBe(false)
-    // Il progetto torna dal cestino: la data si toglie.
-    expect(await sweepOrphans(userData, new Set(['vivo', 'tornato']), t0 + 10 * DAY)).toEqual([])
+    // Il progetto torna dal cestino al suo posto: la data si toglie, anche se non è nella cartella dei progetti.
+    projectFile(backFile, 'tornato')
+    expect(await sweepOrphans(userData, new Set(['vivo']), t0 + 10 * DAY)).toEqual([])
     expect(existsSync(join(back, 'orfano'))).toBe(false)
     // Prima dei 30 giorni resta.
-    expect(await sweepOrphans(userData, new Set(['vivo', 'tornato']), t0 + 29 * DAY)).toEqual([])
+    expect(await sweepOrphans(userData, new Set(['vivo']), t0 + 29 * DAY)).toEqual([])
     expect(existsSync(gone)).toBe(true)
     // Passati 30 giorni si chiude nel processo e si cancella; il resto non si tocca.
     const closed: string[] = []
@@ -258,14 +276,51 @@ describe('gli archivi dei progetti eliminati', () => {
     expect(closed).toEqual(['andato'])
     expect(existsSync(gone)).toBe(false)
     expect(existsSync(join(live, 'archivio.sqlite'))).toBe(true)
-    // «tornato» è di nuovo orfano: la data riparte da adesso, non da prima.
     expect(existsSync(back)).toBe(true)
+  })
+
+  it('cambiare la cartella dei progetti non rende orfani gli archivi i cui file ci sono ancora', async () => {
+    const root = cartellaTemporanea('arnia-documenti-altra-cartella-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    const old = join(root, 'vecchia', 'progetto.arnia.json')
+    projectFile(old, 'lontano')
+    const dir = archive(userData, 'lontano', old)
+    // Nessun progetto vivo nella cartella nuova, ma il file registrato c'è: non è orfano, mai.
+    for (const days of [0, 31, 200]) expect(await sweepOrphans(userData, new Set(), t0 + days * DAY)).toEqual([])
+    expect(existsSync(join(dir, 'orfano'))).toBe(false)
+    expect(existsSync(join(dir, 'archivio.sqlite'))).toBe(true)
+  })
+
+  it('un file al posto di quello registrato ma di un altro progetto non lo tiene in vita', async () => {
+    const root = cartellaTemporanea('arnia-documenti-altro-id-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    const path = join(root, 'progetti', 'prova.arnia.json')
+    projectFile(path, 'nuovo')
+    const dir = archive(userData, 'vecchio', path)
+    expect(await sweepOrphans(userData, new Set(['nuovo']), t0)).toEqual([])
+    expect(await sweepOrphans(userData, new Set(['nuovo']), t0 + 30 * DAY)).toEqual(['vecchio'])
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('senza il file del progetto registrato, o con la sua cartella sparita, si aspettano 90 giorni', async () => {
+    const root = cartellaTemporanea('arnia-documenti-orfani-90-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    const unknown = archive(userData, 'ignoto')
+    // La cartella del file registrato non c'è più (un disco staccato, una cartella spostata): non si sa.
+    const unplugged = archive(userData, 'staccato', join(root, 'disco', 'p.arnia.json'))
+    expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
+    expect(await sweepOrphans(userData, new Set(), t0 + 89 * DAY)).toEqual([])
+    expect(existsSync(unknown) && existsSync(unplugged)).toBe(true)
+    expect((await sweepOrphans(userData, new Set(), t0 + 90 * DAY)).sort()).toEqual(['ignoto', 'staccato'])
   })
 
   it('una data illeggibile si riscrive; le cartelle con nomi che non sono codici non si toccano', async () => {
     const userData = cartellaTemporanea('arnia-documenti-orfani-2-')
     const t0 = Date.UTC(2026, 11, 1)
-    const dir = archive(userData, 'rotto')
+    const dir = archive(userData, 'rotto', join(userData, 'manca.arnia.json'))
     writeFileSync(join(dir, 'orfano'), 'non una data')
     mkdirSync(join(userData, 'documenti', 'Strana Cartella'))
     expect(await sweepOrphans(userData, new Set(), t0 + 100 * DAY)).toEqual([])
@@ -274,5 +329,20 @@ describe('gli archivi dei progetti eliminati', () => {
     expect(existsSync(join(userData, 'documenti', 'Strana Cartella'))).toBe(true)
     // Senza la cartella dei documenti non c'è nulla da fare.
     expect(await sweepOrphans(cartellaTemporanea('arnia-documenti-vuota-'), new Set(), t0)).toEqual([])
+  })
+
+  it('il file del progetto si registra se l’archivio c’è già, o quando lo si chiede', async () => {
+    const userData = cartellaTemporanea('arnia-documenti-registro-')
+    const text = JSON.stringify({ ...emptyProject('P'), id: 'reg' })
+    await recordProjectText(userData, '/progetti/p.arnia.json', text)
+    expect(existsSync(projectDir(userData, 'reg'))).toBe(false)
+    await recordProjectFile(userData, 'reg', '/progetti/p.arnia.json', true)
+    expect(readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8')).toBe('/progetti/p.arnia.json')
+    await recordProjectText(userData, '/altrove/p.arnia.json', text)
+    expect(readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8')).toBe('/altrove/p.arnia.json')
+    // Testi che non sono progetti e percorsi relativi non si registrano.
+    await recordProjectText(userData, '/x.json', 'non json')
+    await recordProjectFile(userData, 'reg', 'relativo.arnia.json', true)
+    expect(readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8')).toBe('/altrove/p.arnia.json')
   })
 })
