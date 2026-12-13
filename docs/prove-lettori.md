@@ -43,6 +43,10 @@ pausa» e «Riprendi» durante la lettura, la lettura ascoltata fino in fondo, �
 finestra di sistema di Windows, «Togli» su un file caricato con la sua conferma, «Rileggi tutto» annullato con Esc e
 poi confermato, «Togli la cartella». A parte, un progetto con una cartella da autorizzare e «Autorizza».
 
+> **Attenzione.** Questo giro è stato fatto con la regione degli annunci di allora, un annuncio per volta. Dopo le
+> prove con VoiceOver gli annunci di uno stesso momento si dicono insieme: NVDA e Grillo sono stati riprovati solo
+> sugli annunci (vedi «Riprova di NVDA e Grillo» più sotto). Il resto di questa sezione non è stato rifatto.
+
 ### Difetti di Arnia trovati e corretti
 
 | Che cosa si sentiva | Perché | Prova |
@@ -91,23 +95,27 @@ poi confermato, «Togli la cartella». A parte, un progetto con una cartella da 
 
 Terzo giro, 13 dicembre 2026 notte, sul Mac di prova (Intel, macOS 15.8) con VoiceOver: le stesse scene di NVDA e
 Grillo, con la finestra di sistema delle cartelle e dei file sostituita da quella delle prove e-2-e. La voce si legge
-da AppleScript («content of last phrase») attraverso un Terminale della sessione grafica, che ha il consenso
-«Automazione» per VoiceOver; i tasti arrivano alla pagina, quindi i comandi di VoiceOver (Ctrl+Opzione+…) non si
-premono, ma il cursore di VoiceOver si può spostare da AppleScript.
+da AppleScript («content of last phrase», l'ultima frase detta: il braille non è stato guardato) attraverso un
+Terminale della sessione grafica, che ha il consenso «Automazione» per VoiceOver. I tasti arrivano alla pagina, non a
+VoiceOver: nessun comando di VoiceOver (Ctrl+Opzione+…) è stato premuto. Solo per l'elenco «Non letti» il cursore di
+VoiceOver è stato spostato da AppleScript («move right»). Una frase sostituita da un'altra prima di essere letta non
+compare nel registro: «si sente» qui vuol dire «è stata l'ultima frase di VoiceOver almeno un momento».
 
 Difetti trovati e corretti:
 
 | Che cosa si sentiva | Perché | Prova |
 |---|---|---|
 | Dopo «Collega cartella» solo «Cartella … collegata», mai «Lettura dei documenti iniziata» | I due annunci arrivano a pochi millisecondi: il secondo sostituiva il primo nella regione prima che VoiceOver lo leggesse | `tests/documents-ui.test.tsx` |
-| Dopo «Autorizza» solo «Cartella … autorizzata», mai «Lettura dei documenti iniziata» | Lo stesso, nell'altro ordine. Ora gli annunci a meno di un secondo restano tutti nella regione, ognuno un elemento suo, e la regione non è più atomica | `tests/documents-ui.test.tsx` |
+| Dopo «Autorizza» solo «Cartella … autorizzata», mai «Lettura dei documenti iniziata» | Lo stesso, nell'altro ordine | `tests/documents-ui.test.tsx` |
+| (Con la prima correzione) Grillo diceva il primo annuncio due volte: «A», poi «A B» | La prima correzione metteva ogni annuncio in un elemento suo, in una regione non atomica, e Grillo la rilegge tutta. Ora gli annunci si raccolgono per 300 ms e si dicono insieme, in un elemento solo di una regione atomica | `tests/documents-ui.test.tsx` |
 
 Come si comporta:
 
 - **F6** porta su «Collega cartella, pulsante, Comandi dei Documenti, gruppo» e poi dice il riepilogo («318 documenti
   pronti, 3 non letti»).
 - **Gli annunci della lettura**: «Lettura dei documenti iniziata: 320 da leggere Cartella … collegata: Arnia ne
-  legge i documenti.» (i due annunci di fila), poi uno al minuto («Documenti: 27 di 321», «Documenti: 59 di 321», …,
+  legge i documenti.» (i due annunci di fila, in quest'ordine: lo stato della lettura arriva prima della risposta
+al comando), poi uno al minuto («Documenti: 27 di 321», «Documenti: 59 di 321», …,
   sempre a 60 secondi) e alla fine «Documenti pronti: 318, non letti: 3». Mai uno per file. In pausa silenzio.
 - **«Metti in pausa» / «Riprendi»**: VoiceOver dice il nome nuovo sotto il fuoco («Riprendi») e poi «Lettura dei
   documenti in pausa.»; al contrario «Metti in pausa», «Lettura dei documenti ripresa.».
@@ -127,9 +135,26 @@ Come si comporta:
 - Fermo su un pulsante per qualche secondo, VoiceOver aggiunge il suo suggerimento («Per fare clic su questo
   pulsante, premi Controllo-Opzione-Spazio»), anche durante la lettura: è di VoiceOver.
 
-Non provato con VoiceOver: la finestra di sistema vera di «Collega cartella» e «Carica file» (nelle prove è
-sostituita). Dopo la correzione della regione degli annunci NVDA e Grillo non sono stati riprovati: su elitedesk
-davanti c'era «Gestione attività», aperta da qualcun altro, e il banco di prova non è partito.
+Le frasi qui sopra sono state sentite con la prima correzione (ogni annuncio in un elemento suo). Quella finale li
+raccoglie in un elemento solo, e VoiceOver non è stato riprovato: il ponte con il Terminale non c'era più. Un
+annuncio in un elemento nuovo è il caso che VoiceOver ha sempre letto bene (pausa, ripresa, avanzamento). Non provata
+neanche la finestra di sistema vera di «Collega cartella» e «Carica file» (nelle prove è sostituita).
+
+### Riprova di NVDA e Grillo
+
+13 dicembre 2026 notte, su elitedesk, solo gli annunci: «Collega cartella», inizio, pausa e ripresa, avanzamento, fine
+e «Autorizza». La prima prova (ogni annuncio in un elemento suo, regione non atomica) era andata bene con NVDA (un
+annuncio per volta, nessuno ripetuto). Grillo invece rileggeva tutta la regione: dopo «Autorizza» diceva «Cartella …
+autorizzata su questo computer.» e poi «Cartella … autorizzata su questo computer. Lettura dei documenti iniziata: 21
+da leggere». Con la correzione finale, tutti e due:
+
+- **«Autorizza»**: NVDA dice «Togli la cartella …, pulsante», poi «Cartella … autorizzata su questo computer.
+  Lettura dei documenti iniziata: 21 da leggere», una frase sola. Grillo dice lo stesso, senza ripetere niente.
+- **«Collega cartella»**: su Windows l'inizio della lettura arriva più di 300 ms dopo la risposta, quindi si sentono
+  due frasi: «Cartella … collegata: Arnia ne legge i documenti.» e poi «Lettura dei documenti iniziata: 320 da
+  leggere». Sul Mac l'inizio arrivava prima, ed è per questo che VoiceOver sentiva «iniziata… collegata».
+- **Avanzamento** a 19, 79 e 139 secondi («Documenti: 37 di 321», …), poi la fine («Documenti pronti: 318, non
+  letti: 3»). Pausa, silenzio e ripresa come prima.
 
 ## Rifare le prove
 
