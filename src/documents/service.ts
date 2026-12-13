@@ -17,10 +17,12 @@
 //    chiudono dopo 10 minuti senza uso, ma non mentre leggono (allora si rimanda di altri 10 minuti). `status`
 //    non conta come uso: un'interfaccia che chiede lo stato ogni tanto non deve tenere aperto un archivio per sempre.
 //  - Una ricerca passa da `indexer.yieldTo`: va davanti alla lettura, che si ferma al prossimo punto di sosta.
+//  - Una ricerca guarda solo le fonti le cui radici il principale manda in `roots` (la copia approvata
+//    dell'esecuzione): le fonti salvate nell'archivio da un'apertura più recente non entrano.
 //  - documentText e keywordIn (gli strumenti dei file dell'agente) riconoscono un percorso assoluto solo se sta in una
 //    fonte salvata nell'archivio, con il percorso com'è stato dato in project.open (o nella cartella dei caricati).
 import { existsSync, mkdirSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { ftsQueries } from '../shared/documents'
 import {
   parseToDocuments,
@@ -361,8 +363,13 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         const project = await ensure(message.projectId, true)
         const emb = await getEmbedder()
         const { query, mode, maxChars } = message
+        // Solo le fonti date dal principale: l'archivio può avere cartelle collegate dopo il consenso.
+        const allowed = new Set(message.roots.map((root) => resolve(root)))
+        const sources = rootsOf(message.projectId, project)
+          .filter((s) => allowed.has(resolve(s.root)))
+          .map((s) => s.id)
         return project.indexer.yieldTo(() =>
-          searchProject({ store: project.store, embedder: emb, status: () => project.indexer.status() }, { query, mode, maxChars }),
+          searchProject({ store: project.store, embedder: emb, status: () => project.indexer.status() }, { query, mode, maxChars, sources }),
         )
       }
       case 'status': {

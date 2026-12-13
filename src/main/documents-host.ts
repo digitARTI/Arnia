@@ -105,7 +105,7 @@ export class DocumentsHost {
     if (this.child) await this.request('project.close', { projectId })
   }
 
-  search(projectId: string, req: { query: string; mode: 'search' | 'all'; maxChars: number }, signal?: AbortSignal): Promise<KnowledgeResult> {
+  search(projectId: string, req: { query: string; mode: 'search' | 'all'; maxChars: number; roots: string[] }, signal?: AbortSignal): Promise<KnowledgeResult> {
     return this.request('search', { projectId, ...req }, signal)
   }
 

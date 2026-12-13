@@ -2,6 +2,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { searchRoots } from '../src/main/documents-access'
+import { uploadsDir } from '../src/main/documents-files'
 import { knowledge } from '../src/main/knowledge'
 import { ToolError } from '../src/main/tools'
 import { passagesOf, select, stems, type KnowledgeRequest, type KnowledgeResult, type KnowledgeSummary } from '../src/shared/knowledge'
@@ -176,7 +178,7 @@ describe('Conoscenza e i Documenti del progetto', () => {
     const grants = new Grants(join(dir, 'grants.json'))
     const store = new McpStore(join(dir, 'mcp.json'), { available: () => true, encrypt: (t: string) => t, decrypt: (t: string) => t })
     const folders: string[] = []
-    const searched: { projectId: string; req: unknown; signal?: AbortSignal }[] = []
+    const searched: { projectId: string; req: { roots?: string[] } & Record<string, unknown>; signal?: AbortSignal }[] = []
     const h = createToolHandlers({
       gate: new ToolGate({ grants, mcp: store, confirm: async () => true }),
       grants,
@@ -188,10 +190,11 @@ describe('Conoscenza e i Documenti del progetto', () => {
         return { ...empty, text: 'dalla cartella' }
       },
       documents: {
-        search: async (projectId, req, signal) => {
-          searched.push({ projectId, req, signal })
-          return search(projectId)
+        search: async (project, req, signal) => {
+          searched.push({ projectId: project.id, req, signal })
+          return search(project.id)
         },
+        roots: (project) => searchRoots(project, grants, join(dir, 'dati')),
         tools: () => undefined,
       },
       confirm: async () => true,
@@ -200,7 +203,7 @@ describe('Conoscenza e i Documenti del progetto', () => {
       running: new Map(),
       lang: () => 'it',
     })
-    return { h, grants, folders, searched }
+    return { h, grants, folders, searched, userData: join(dir, 'dati') }
   }
 
   it('un progetto di oggi con Conoscenza su una cartella funziona come prima', async () => {
@@ -261,6 +264,25 @@ describe('Conoscenza e i Documenti del progetto', () => {
     expect(s.folders).toEqual([])
     // Con i Documenti la cartella resta vuota: un'altra non passa.
     expect(await s.h['tool:run']({ ...ask, requestId: 'r2', folder: '/docs' })).toMatchObject({ ok: false, code: 'not-allowed' })
+  })
+
+  it('la Conoscenza di un\'esecuzione cerca solo nelle cartelle della sua copia: una collegata dopo resta fuori', async () => {
+    const s = handlers()
+    const approved = { ...projectWith([docsModule({ source: 'project' })]), documents: { folders: [{ path: '/fatture', recursive: true }] } }
+    s.grants.addFolder('progetto', '/fatture')
+    const run = await s.h['run:begin']({ project: approved })
+    if (!run.ok) throw new Error('non registrata')
+    // Dopo l'approvazione la persona collega un'altra cartella al progetto, e la autorizza.
+    s.grants.addFolder('progetto', '/cartelle-cliniche')
+    const ask = { requestId: 'r1', runId: run.runId, name: 'knowledge', args: { query: 'q', source: 'project' }, folder: '', path: ['docs'], inner: false }
+    expect(await s.h['tool:run'](ask)).toMatchObject({ ok: true })
+    expect(s.searched[0].req.roots).toEqual(['/fatture', uploadsDir(s.userData, 'progetto')])
+    // Una cartella della copia fuori dai limiti del progetto non si cerca.
+    const limited = { ...approved, permissions: { ...approved.permissions, folders: ['/altrove'] } }
+    const second = await s.h['run:begin']({ project: limited })
+    if (!second.ok) throw new Error('non registrata')
+    expect(await s.h['tool:run']({ ...ask, requestId: 'r2', runId: second.runId })).toMatchObject({ ok: true })
+    expect(s.searched[1].req.roots).toEqual([uploadsDir(s.userData, 'progetto')])
   })
 
   it('un errore dei Documenti arriva con il suo codice, senza il messaggio del processo', async () => {

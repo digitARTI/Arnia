@@ -5,7 +5,7 @@
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { documentTextFor, documentsTools, fileWatched, sourcesOf, TEXT_LIMIT } from '../src/main/documents-access'
+import { documentTextFor, documentsTools, fileWatched, searchRoots, sourcesOf, TEXT_LIMIT } from '../src/main/documents-access'
 import { uploadsDir } from '../src/main/documents-files'
 import type { Project } from '../src/shared/project'
 import { cartellaTemporanea } from './fixtures/cartelle'
@@ -62,6 +62,22 @@ describe('i Documenti per gli strumenti dei file', () => {
   it('le fonti: le cartelle autorizzate del progetto e i caricati', () => {
     const s = setup()
     expect(sourcesOf(s.p, s.grants)).toEqual([{ kind: 'folder', path: s.chosen, recursive: true }, { kind: 'uploads' }])
+  })
+
+  it('una cartella fuori dai limiti del progetto non è una fonte, anche se autorizzata', () => {
+    const s = setup()
+    const limited = { ...s.p, permissions: { ...s.p.permissions, folders: [s.other] } }
+    const grants = { hasFolder: () => true }
+    expect(sourcesOf(limited, grants)).toEqual([{ kind: 'folder', path: s.other, recursive: true }, { kind: 'uploads' }])
+    const inside = { ...s.p, permissions: { ...s.p.permissions, folders: [join(s.chosen, '..')] } }
+    expect(sourcesOf(inside, grants).filter((f) => f.kind === 'folder')).toHaveLength(2)
+  })
+
+  it('le radici in cui cerca la Conoscenza: le fonti della copia data, con la cartella dei caricati', () => {
+    const s = setup()
+    expect(searchRoots(s.p, s.grants, s.userData)).toEqual([s.chosen, uploadsDir(s.userData, 'p1')])
+    // Una copia senza cartelle (approvata prima di collegarne una): solo i caricati.
+    expect(searchRoots(project([]), { hasFolder: () => true }, s.userData)).toEqual([uploadsDir(s.userData, 'p1')])
   })
 
   it('il testo dall’archivio per un file nelle fonti, con il percorso com’è salvato e il segnale', async () => {

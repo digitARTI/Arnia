@@ -34,6 +34,11 @@ export interface SearchRequest {
   query: string
   mode: 'search' | 'all'
   maxChars: number
+  /**
+   * Le fonti dell'archivio in cui cercare (id di `store.sources()`): quelle consentite all'esecuzione. Senza, tutte.
+   * Un documento di un'altra fonte non entra nel testo, nei nomi, né nei conteggi.
+   */
+  sources?: readonly number[]
 }
 
 function cosineDistance(a: Float32Array, b: Float32Array): number {
@@ -52,29 +57,35 @@ function cosineDistance(a: Float32Array, b: Float32Array): number {
 const label = (document: string, page: number | null) => (page === null ? `[${document}]` : `[${document}, pagina ${page}]`)
 
 /** Ciò che il risultato dice dell'archivio, uguale nei due modi. */
-function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResult['vectors']) {
+function about(store: DocumentStore, status: IndexStatus, vectors: KnowledgeResult['vectors'], sources?: readonly number[]) {
   const tooLarge: string[] = []
   const notText: string[] = []
+  const allowed = sources ? new Set(sources) : null
+  let ready = 0
+  let reading = 0
   for (const d of store.documents()) {
+    if (allowed && !allowed.has(d.source)) continue
+    if (d.state === 'ready') ready++
+    if (d.state === 'pending') reading++
     if (d.state !== 'skipped') continue
     if (d.reason === 'too-large') tooLarge.push(d.rel)
     else if (d.reason === 'unsupported') notText.push(d.rel)
   }
   return {
-    files: status.ready,
+    files: allowed ? ready : status.ready,
     tooLarge: tooLarge.slice(0, MAX_NAMES),
     tooLargeCount: tooLarge.length,
     notText: notText.slice(0, MAX_NAMES),
     notTextCount: notText.length,
     truncated: status.truncated,
-    reading: status.reading,
+    reading: allowed ? reading : status.reading,
     vectors,
   }
 }
 
 /** Tutti i documenti finché ci stanno, come la Conoscenza di oggi in modo 'all'. */
-function everything(store: DocumentStore, maxChars: number): Pick<KnowledgeResult, 'text' | 'passages' | 'used' | 'cut'> {
-  const { parents, more } = store.readyParents(maxChars)
+function everything(store: DocumentStore, maxChars: number, sources?: readonly number[]): Pick<KnowledgeResult, 'text' | 'passages' | 'used' | 'cut'> {
+  const { parents, more } = store.readyParents(maxChars, sources)
   const docs = new Map<string, string[]>()
   for (const p of parents) docs.set(p.document, [...(docs.get(p.document) ?? []), `${label(p.document, p.page)}\n${p.text}`])
   const list: Doc[] = [...docs].map(([name, texts]) => ({ name, text: texts.join('\n\n') }))
@@ -93,19 +104,20 @@ export async function searchProject(deps: SearchDeps, req: SearchRequest): Promi
   const status = deps.status()
   const vectors = vectorsMode(embedder !== null, status.needsVectors, store.vec)
   const semantic = vectors !== 'assenti'
-  if (req.mode === 'all') return { ...everything(store, req.maxChars), ...about(store, status, vectors) }
+  const { sources } = req
+  if (req.mode === 'all') return { ...everything(store, req.maxChars, sources), ...about(store, status, vectors, sources) }
 
   // 1. Parole: prima la frase intera, poi le parole che contano.
   const q = ftsQueries(req.query)
   const byWords: number[] = []
   let phraseHit = false
   if (q.phrase) {
-    const hits = store.keyword(q.phrase, CANDIDATES)
+    const hits = store.keyword(q.phrase, CANDIDATES, sources)
     phraseHit = hits.length > 0
     for (const h of hits) byWords.push(h.chunk)
   }
   if (q.any && byWords.length < CANDIDATES) {
-    for (const h of store.keyword(q.any, CANDIDATES)) {
+    for (const h of store.keyword(q.any, CANDIDATES, sources)) {
       if (byWords.length >= CANDIDATES) break
       if (!byWords.includes(h.chunk)) byWords.push(h.chunk)
     }
@@ -115,7 +127,7 @@ export async function searchProject(deps: SearchDeps, req: SearchRequest): Promi
   let byMeaning: number[] = []
   if (semantic && embedder) {
     const vector = await embedder.query(req.query)
-    const near = store.nearest(vector, CANDIDATES, { needsVectors: false })
+    const near = store.nearest(vector, CANDIDATES, { needsVectors: false }, sources)
     const seen = new Set(near.map((n) => n.chunk))
     const onlyWords = byWords.filter((id) => !seen.has(id))
     const extra = [...store.vectorsOf(onlyWords)].map(([chunk, v]) => ({ chunk, distance: cosineDistance(vector, v) }))
@@ -129,7 +141,7 @@ export async function searchProject(deps: SearchDeps, req: SearchRequest): Promi
   const given = new Set<number>()
   let length = 0
   let cut = false
-  for (const { parent } of store.parentsOf(order)) {
+  for (const { parent } of store.parentsOf(order, sources)) {
     if (given.has(parent.key)) continue
     const separator = blocks.length > 0 ? 2 : 0
     let block = wrapDocument(parent.document, `${label(parent.document, parent.page)}\n${parent.text}`)
@@ -147,5 +159,5 @@ export async function searchProject(deps: SearchDeps, req: SearchRequest): Promi
     if (!used.includes(parent.document)) used.push(parent.document)
     if (cut) break
   }
-  return { text: blocks.join('\n\n'), passages: blocks.length, used, cut, ...about(store, status, vectors) }
+  return { text: blocks.join('\n\n'), passages: blocks.length, used, cut, ...about(store, status, vectors, sources) }
 }

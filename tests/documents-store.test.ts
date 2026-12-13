@@ -77,6 +77,34 @@ for (const [name, loadVec, expectVec] of modes) {
       expect(parents[0].parent).toMatchObject({ text: 'Ricetta della torta di mele.', page: 2, ocr: true, heading: 'Titolo', document: 'contratti/locazione.pdf' })
     })
 
+    it('con un elenco di fonti cerca solo nei loro documenti, per parole, per vicinanza e per intero', () => {
+      const store = open()
+      store.setSources([
+        { kind: 'folder', path: '/approvata', recursive: true },
+        { kind: 'folder', path: '/dopo', recursive: true },
+      ])
+      const [a, b] = store.sources()
+      // Nella fonte non consentita molti brani più vicini alla domanda: non devono mai passare.
+      for (let i = 0; i < 30; i++) {
+        const id = store.markPending(b.id, `riservato-${i}.txt`, sig)
+        store.saveDocument(id, [parent(0, `Referto riservato ${i} sulla locazione.`)], [child(0, `referto locazione ${i}`)], [unit(4, 0)], [])
+      }
+      const id = store.markPending(a.id, 'fattura.txt', sig)
+      store.saveDocument(id, [parent(0, 'Fattura della locazione.')], [child(0, 'fattura locazione')], [unit(4, 1)], [])
+
+      const words = store.keyword('"locazione"', 5, [a.id])
+      expect(words).toHaveLength(1)
+      const near = store.nearest(unit(4, 0), 3, undefined, [a.id])
+      expect(near.map((n) => n.chunk)).toEqual([words[0].chunk])
+      expect(store.parentsOf([...store.keyword('"locazione"', 50).map((w) => w.chunk)], [a.id]).map((p) => p.parent.document)).toEqual(['fattura.txt'])
+      expect(store.readyParents(10_000, [a.id]).parents.map((p) => p.document)).toEqual(['fattura.txt'])
+      // Un elenco vuoto non trova nulla; senza elenco, tutto.
+      expect(store.keyword('"locazione"', 5, [])).toEqual([])
+      expect(store.nearest(unit(4, 0), 3, undefined, [])).toEqual([])
+      expect(store.readyParents(10_000, []).parents).toEqual([])
+      expect(store.keyword('"locazione"', 50)).toHaveLength(31)
+    })
+
     it('«perche» trova «perché»', () => {
       const store = open()
       store.setSources([{ kind: 'uploads', path: '', recursive: false }])

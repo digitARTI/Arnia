@@ -30,14 +30,32 @@ export interface DocumentsAccessDeps {
   }
 }
 
-/** Le fonti dei Documenti di un progetto: le sue cartelle autorizzate su questo computer, più i caricati. */
+/** Sul Mac il disco di solito non distingue le maiuscole (come la regola dei problemi, graph.ts). */
+const IGNORE_CASE = process.platform === 'darwin'
+
+/**
+ * Le fonti dei Documenti di un progetto: le sue cartelle autorizzate su questo computer e dentro i limiti del progetto
+ * (`permissions.folders`, se non è vuoto), più i caricati. Una cartella fuori dai limiti non si legge né si cerca:
+ * l'interfaccia la segnala come problema, ma la regola vale qui, per qualsiasi esecuzione.
+ */
 export function sourcesOf(project: Project, grants: DocumentsAccessDeps['grants']): DocumentSource[] {
+  const limits = project.permissions.folders
   return [
     ...(project.documents?.folders ?? [])
       .filter((f) => isAbsolutePath(f.path) && grants.hasFolder(project.id, f.path))
+      .filter((f) => limits.length === 0 || limits.some((limit) => isInsideFolder(limit, f.path, IGNORE_CASE)))
       .map((f): DocumentSource => ({ kind: 'folder', path: f.path, recursive: f.recursive })),
     { kind: 'uploads' },
   ]
+}
+
+/**
+ * Le radici in cui la Conoscenza di un'esecuzione può cercare: le fonti della copia del progetto registrata per
+ * l'esecuzione (per un'automazione, quella approvata), con la cartella dei caricati. Una cartella collegata dopo
+ * l'approvazione sta nell'archivio, ma non qui.
+ */
+export function searchRoots(project: Project, grants: DocumentsAccessDeps['grants'], userData: string): string[] {
+  return sourcesOf(project, grants).map((s) => (s.kind === 'uploads' ? uploadsDir(userData, project.id) : s.path))
 }
 
 /** `inner` sta dentro `outer` (percorsi veri, quindi le maiuscole come sul disco). */

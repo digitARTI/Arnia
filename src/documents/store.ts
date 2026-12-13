@@ -85,6 +85,16 @@ const vectorOf = (blob: Uint8Array): Float32Array => {
   return new Float32Array(copy.buffer)
 }
 
+/**
+ * La condizione SQL che tiene solo i documenti (`d`) delle fonti date: '' senza elenco (tutte), null con un elenco
+ * vuoto (nessuna). Gli id sono interi dell'archivio: si scrivono nel testo, senza legarli uno per uno.
+ */
+function sourceFilter(sources?: readonly number[]): string | null {
+  if (sources === undefined) return ''
+  const ids = sources.filter((id) => Number.isSafeInteger(id))
+  return ids.length === 0 ? null : `AND d.source IN (${ids.join(',')})`
+}
+
 function cosineDistance(a: Float32Array, b: Float32Array): number {
   let dot = 0
   let na = 0
@@ -379,11 +389,29 @@ export class DocumentStore {
   }
 
   /** `query` è già una MATCH di FTS5 (la costruisce ftsQueries). Il rank di bm25: più basso è meglio. */
-  keyword(query: string, limit: number): { chunk: number; rank: number }[] {
-    const rows = this.db
-      .prepare('SELECT rowid AS chunk, rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?')
-      .all(query, limit) as { chunk: number; rank: number }[]
+  keyword(query: string, limit: number, sources?: readonly number[]): { chunk: number; rank: number }[] {
+    const within = sourceFilter(sources)
+    if (within === null) return []
+    const rows = (
+      within === ''
+        ? this.db.prepare('SELECT rowid AS chunk, rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?')
+        : this.db.prepare(
+            `SELECT chunks_fts.rowid AS chunk, rank FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid JOIN parents p ON p.id = c.parent
+             JOIN documents d ON d.id = p.document WHERE chunks_fts MATCH ? ${within} ORDER BY rank LIMIT ?`,
+          )
+    ).all(query, limit) as { chunk: number; rank: number }[]
     return rows.map((r) => ({ chunk: Number(r.chunk), rank: r.rank }))
+  }
+
+  /** Dei brani dati, solo quelli dei documenti delle fonti date (tutti senza `sources`). */
+  private chunksIn(chunks: number[], sources?: readonly number[]): Set<number> {
+    const within = sourceFilter(sources)
+    if (within === '') return new Set(chunks)
+    if (within === null || chunks.length === 0) return new Set()
+    const get = this.db.prepare(
+      `SELECT 1 FROM chunks c JOIN parents p ON p.id = c.parent JOIN documents d ON d.id = p.document WHERE c.id = ? ${within}`,
+    )
+    return new Set(chunks.filter((id) => get.get(id) !== undefined))
   }
 
   /**
@@ -406,15 +434,42 @@ export class DocumentStore {
    * I brani più vicini per distanza coseno, dal più vicino. Vuoto finché i vettori non sono rifatti dopo un cambio di
    * modello. `known.needsVectors`: chi ha già controllato (una scansione di tutti i brani) lo passa, e non si rifà.
    */
-  nearest(vector: Float32Array, limit: number, known?: { needsVectors: boolean }): { chunk: number; distance: number }[] {
+  nearest(
+    vector: Float32Array,
+    limit: number,
+    known?: { needsVectors: boolean },
+    sources?: readonly number[],
+  ): { chunk: number; distance: number }[] {
     if (vector.length !== this.dims || limit <= 0 || (known ? known.needsVectors : this.needsVectors)) return []
+    const within = sourceFilter(sources)
+    if (within === null) return []
     if (this.vec) {
-      const rows = this.db
-        .prepare('SELECT rowid AS chunk, distance FROM chunks_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance')
-        .all(bytesOf(vector), Math.min(Math.floor(limit), MAX_K)) as { chunk: number; distance: number }[]
-      return rows.map((r) => ({ chunk: Number(r.chunk), distance: r.distance }))
+      // vec0 non filtra per fonte: si chiedono più vicini, si tengono quelli delle fonti date, e se non bastano si
+      // allarga (fino al massimo di vec0). Un brano di un'altra fonte non passa mai.
+      const want = Math.floor(limit)
+      for (let k = Math.min(want, MAX_K); ; k = Math.min(k * 4, MAX_K)) {
+        const rows = this.db
+          .prepare('SELECT rowid AS chunk, distance FROM chunks_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance')
+          .all(bytesOf(vector), k) as { chunk: number; distance: number }[]
+        const all = rows.map((r) => ({ chunk: Number(r.chunk), distance: r.distance }))
+        const keep = this.chunksIn(
+          all.map((r) => r.chunk),
+          sources,
+        )
+        const found = all.filter((r) => keep.has(r.chunk))
+        if (found.length >= want || rows.length < k || k >= MAX_K) return found.slice(0, want)
+      }
     }
-    const rows = this.db.prepare('SELECT chunk, embedding FROM chunk_vectors').all() as { chunk: number; embedding: Uint8Array }[]
+    const rows = (
+      within === ''
+        ? this.db.prepare('SELECT chunk, embedding FROM chunk_vectors').all()
+        : this.db
+            .prepare(
+              `SELECT v.chunk AS chunk, v.embedding AS embedding FROM chunk_vectors v JOIN chunks c ON c.id = v.chunk JOIN parents p ON p.id = c.parent
+               JOIN documents d ON d.id = p.document WHERE 1 ${within}`,
+            )
+            .all()
+    ) as { chunk: number; embedding: Uint8Array }[]
     return rows
       .map((r) => ({ chunk: Number(r.chunk), distance: cosineDistance(vector, vectorOf(r.embedding)) }))
       .sort((a, b) => a.distance - b.distance)
@@ -449,9 +504,11 @@ export class DocumentStore {
   }
 
   /** Per ogni brano il suo genitore (il testo da dare al modello) e il nome del documento. */
-  parentsOf(chunks: number[]): { chunk: number; parent: ParentChunk & { document: string } }[] {
+  parentsOf(chunks: number[], sources?: readonly number[]): { chunk: number; parent: ParentChunk & { document: string } }[] {
+    const within = sourceFilter(sources)
+    if (within === null) return []
     const get = this.db.prepare(
-      'SELECT p.id, p.page, p.heading, p.text, p.ocr, d.rel FROM chunks c JOIN parents p ON p.id = c.parent JOIN documents d ON d.id = p.document WHERE c.id = ?',
+      `SELECT p.id, p.page, p.heading, p.text, p.ocr, d.rel FROM chunks c JOIN parents p ON p.id = c.parent JOIN documents d ON d.id = p.document WHERE c.id = ? ${within}`,
     )
     const out: { chunk: number; parent: ParentChunk & { document: string } }[] = []
     for (const chunk of chunks) {
@@ -466,12 +523,17 @@ export class DocumentStore {
    * `maxChars`: per passare i documenti interi (Conoscenza in modo 'all') senza caricare tutto l'archivio.
    * `more` dice che ne restavano altri.
    */
-  readyParents(maxChars: number): { parents: { document: string; page: number | null; text: string }[]; more: boolean } {
+  readyParents(
+    maxChars: number,
+    sources?: readonly number[],
+  ): { parents: { document: string; page: number | null; text: string }[]; more: boolean } {
     const parents: { document: string; page: number | null; text: string }[] = []
+    const within = sourceFilter(sources)
+    if (within === null) return { parents, more: false }
     let total = 0
     const rows = this.db
       .prepare(
-        "SELECT d.rel AS document, p.page AS page, p.text AS text FROM parents p JOIN documents d ON d.id = p.document WHERE d.state = 'ready' ORDER BY d.rel, p.id",
+        `SELECT d.rel AS document, p.page AS page, p.text AS text FROM parents p JOIN documents d ON d.id = p.document WHERE d.state = 'ready' ${within} ORDER BY d.rel, p.id`,
       )
       .iterate() as Iterable<{ document: string; page: number | null; text: string }>
     for (const row of rows) {

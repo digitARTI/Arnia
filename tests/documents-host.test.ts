@@ -102,7 +102,7 @@ function setup(make: () => FakeChild = () => new FakeChild()) {
 /** L'errore di una richiesta, preso subito: così un rifiuto durante l'avanzare del tempo non resta senza gestore. */
 const caught = (p: Promise<unknown>) => p.then(() => null, (error: unknown) => error)
 
-const ask = { query: 'quando scade?', mode: 'search' as const, maxChars: 4000 }
+const ask = { query: 'quando scade?', mode: 'search' as const, maxChars: 4000, roots: ['/progetto/fonti'] }
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {

@@ -13,7 +13,7 @@ import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
 import { copyUploads, recordProjectText, sweepOrphans } from './documents-files'
-import { documentsTools, documentTextFor } from './documents-access'
+import { documentsTools, documentTextFor, searchRoots } from './documents-access'
 import { DocumentsHost } from './documents-host'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
@@ -262,7 +262,8 @@ export function registerServices(): Services {
     knowledge,
     // I Documenti del progetto in esecuzione: `documents` (il processo) è dichiarato più sotto, si usa solo dopo.
     documents: {
-      search: (projectId, req, signal) => documents.search(projectId, req, signal),
+      search: (project, req, signal) => documents.search(project.id, req, signal),
+      roots: (project) => searchRoots(project, grants, userData),
       tools: (project) => documentsTools({ userData, grants, host: documents }, project),
     },
     confirm,

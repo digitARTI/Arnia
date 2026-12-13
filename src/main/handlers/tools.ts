@@ -37,7 +37,14 @@ export interface ToolHandlerDeps {
    * search_files, i PDF, i Word e le immagini. Senza, la Conoscenza sui Documenti risponde `not-available`.
    */
   documents?: {
-    search(projectId: string, req: { query: string; mode: 'search' | 'all'; maxChars: number }, signal?: AbortSignal): Promise<KnowledgeResult>
+    /** `project`: la copia registrata per l'esecuzione (per un'automazione, quella approvata). */
+    search(
+      project: Project,
+      req: { query: string; mode: 'search' | 'all'; maxChars: number; roots: string[] },
+      signal?: AbortSignal,
+    ): Promise<KnowledgeResult>
+    /** Le radici delle fonti in cui la copia `project` può cercare (documents-access.ts, searchRoots). */
+    roots(project: Project): string[]
     tools(project: Project): DocumentsTools | undefined
   }
   /** Chiede alla persona con una finestra di sistema. */
@@ -85,13 +92,21 @@ export function createToolHandlers(deps: ToolHandlerDeps) {
    * La Conoscenza sui Documenti del progetto. Un errore del processo arriva con il suo codice soltanto: il suo
    * messaggio non va al motore né al Registro (potrebbe contenere il testo della domanda).
    */
-  const searchDocuments = async (projectId: string, args: Record<string, unknown>, signal: AbortSignal): Promise<KnowledgeResult> => {
+  const searchDocuments = async (runId: string, args: Record<string, unknown>, signal: AbortSignal): Promise<KnowledgeResult> => {
     const fail = (code: string) => Object.assign(new Error(''), { code })
     if (!deps.documents) throw fail('not-available')
+    // La copia del progetto registrata per l'esecuzione, non il file di oggi: le sue cartelle sono quelle approvate.
+    const project = deps.gate.projectFor(runId)
+    if (!project) throw fail('unknown-run')
     const maxChars = typeof args.maxChars === 'number' && Number.isInteger(args.maxChars) && args.maxChars > 0 ? Math.min(args.maxChars, 10_000_000) : 6000
-    const req = { query: isString(args.query) ? args.query.slice(0, 10_000) : '', mode: args.mode === 'all' ? ('all' as const) : ('search' as const), maxChars }
+    const req = {
+      query: isString(args.query) ? args.query.slice(0, 10_000) : '',
+      mode: args.mode === 'all' ? ('all' as const) : ('search' as const),
+      maxChars,
+      roots: deps.documents.roots(project),
+    }
     try {
-      return await deps.documents.search(projectId, req, signal)
+      return await deps.documents.search(project, req, signal)
     } catch (error) {
       throw fail(codeOf(error))
     }
@@ -138,7 +153,7 @@ export function createToolHandlers(deps: ToolHandlerDeps) {
       if (!allowed.ok) return failure(allowed.code, allowed.message)
       const result = await abortable(requestId, async (signal) => {
         if (allowed.server) return deps.hub.callTool(allowed.server, allowed.name, allowed.args, signal)
-        if (allowed.name === 'knowledge' && allowed.documents) return JSON.stringify(await searchDocuments(allowed.projectId, allowed.args, signal))
+        if (allowed.name === 'knowledge' && allowed.documents) return JSON.stringify(await searchDocuments(allowed.runId, allowed.args, signal))
         if (allowed.name === 'knowledge') return JSON.stringify(await deps.knowledge(allowed.folder, allowed.args, signal))
         const project = allowed.name === 'read_file' || allowed.name === 'search_files' ? deps.gate.projectFor(allowed.runId) : null
         const documents = project ? deps.documents?.tools(project) : undefined

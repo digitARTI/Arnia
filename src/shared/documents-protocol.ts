@@ -41,6 +41,11 @@ export const toDocuments = z.discriminatedUnion('type', [
     query: z.string().max(10_000),
     mode: z.enum(['search', 'all']),
     maxChars: z.number().int().positive().max(10_000_000),
+    /**
+     * Le radici delle fonti in cui si può cercare: le cartelle consentite all'esecuzione (com'erano nella copia
+     * approvata) e la cartella dei caricati. Le altre fonti dell'archivio restano fuori.
+     */
+    roots: z.array(absolute).max(200),
   }),
   project('status'),
   project('skipped'),

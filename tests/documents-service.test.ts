@@ -108,13 +108,46 @@ describe('il processo dei documenti', () => {
     expect(opened).toMatchObject({ ok: true })
     expect(existsSync(join(userData, 'documenti', 'p1', 'archivio.sqlite'))).toBe(true)
     await settled('p1', 2)
-    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000, roots: [uploads('p1'), folder] })
     // Il significato porta sempre i più vicini: il documento trovato per parole viene prima.
     expect(found).toMatchObject({ ok: true, body: { files: 2, reading: 0 } })
     expect((found as { body: { used: string[] } }).body.used[0]).toBe('contratto.txt')
     expect((found as { body: { text: string } }).body.text).toContain('[contratto.txt]\nIl contratto di locazione scade a marzo.')
-    const torta = await request('search', { projectId: 'p1', query: 'torta', mode: 'search', maxChars: 4000 })
+    const torta = await request('search', { projectId: 'p1', query: 'torta', mode: 'search', maxChars: 4000, roots: [uploads('p1'), folder] })
     expect((torta as { body: { used: string[] } }).body.used[0]).toBe('ricetta.txt')
+  })
+
+  it('cerca solo nelle fonti date dal principale: una cartella collegata dopo non entra', async () => {
+    const { request, hello, uploads, userData, settled } = setup()
+    await hello()
+    mkdirSync(uploads('p1'), { recursive: true })
+    writeFileSync(join(uploads('p1'), 'nota.txt'), 'Nota caricata sulla locazione del magazzino.')
+    const approvata = join(userData, 'fatture')
+    const dopo = join(userData, 'cartelle-cliniche')
+    mkdirSync(approvata)
+    mkdirSync(dopo)
+    writeFileSync(join(approvata, 'fattura.txt'), 'Fattura della locazione di marzo.')
+    writeFileSync(join(dopo, 'referto.txt'), 'Referto riservato sulla locazione del ginocchio.')
+    await request('project.open', {
+      projectId: 'p1',
+      sources: [{ kind: 'uploads' }, { kind: 'folder', path: approvata, recursive: true }, { kind: 'folder', path: dopo, recursive: true }],
+    })
+    await settled('p1', 3)
+    const body = async (mode: 'search' | 'all', roots: string[]) => {
+      const reply = await request('search', { projectId: 'p1', query: 'locazione', mode, maxChars: 4000, roots })
+      expect(reply.ok).toBe(true)
+      return (reply as { body: { text: string; used: string[]; files: number } }).body
+    }
+    for (const mode of ['search', 'all'] as const) {
+      const found = await body(mode, [approvata, uploads('p1')])
+      expect(found.used.sort()).toEqual(['fattura.txt', 'nota.txt'])
+      expect(found.text).not.toContain('Referto')
+      expect(found.files).toBe(2)
+      const none = await body(mode, [])
+      expect(none.used).toEqual([])
+      expect(none.text).toBe('')
+      expect(none.files).toBe(0)
+    }
   })
 
   it('cerca in un progetto chiuso usando il suo archivio; in uno mai aperto risponde not-available', async () => {
@@ -126,9 +159,9 @@ describe('il processo dei documenti', () => {
     await settled('p1', 1)
     await request('project.close', { projectId: 'p1' })
     expect(service.openProjects()).toEqual([])
-    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000, roots: [uploads('p1')] })
     expect(found).toMatchObject({ ok: true, body: { used: ['contratto.txt'] } })
-    expect(await request('search', { projectId: 'p2', query: 'x', mode: 'search', maxChars: 100 })).toMatchObject({ ok: false, code: 'not-available' })
+    expect(await request('search', { projectId: 'p2', query: 'x', mode: 'search', maxChars: 100, roots: [] })).toMatchObject({ ok: false, code: 'not-available' })
   })
 
   it('un archivio aperto su richiesta si chiude dopo un tempo senza uso', async () => {
@@ -139,7 +172,7 @@ describe('il processo dei documenti', () => {
     await request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
     await settled('p1', 1)
     await request('project.close', { projectId: 'p1' })
-    await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000, roots: [uploads('p1')] })
     expect(service.openProjects()).toEqual(['p1'])
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(service.openProjects()).toEqual([])
@@ -187,7 +220,7 @@ describe('il processo dei documenti', () => {
     }
     await request('project.close', { projectId: 'p1' })
     // Riaperto solo per cercare: la riga in attesa resta, ma una lettura non parte (né deve tenerlo aperto).
-    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000, roots: [uploads('p1')] })
     expect(found).toMatchObject({ ok: true, body: { reading: 1 } })
     expect(service.openProjects()).toEqual(['p1'])
     for (let i = 0; i < 100 && service.openProjects().length > 0; i++) await new Promise((resolve) => setTimeout(resolve, 10))
@@ -208,7 +241,7 @@ describe('il processo dei documenti', () => {
       await request('project.open', { projectId: id, sources: [{ kind: 'uploads' }] })
       await settled(id, 1)
     }
-    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000 })
+    const found = await request('search', { projectId: 'p1', query: 'locazione', mode: 'search', maxChars: 4000, roots: [uploads('p1')] })
     expect(found).toMatchObject({ ok: true, body: { used: ['contratto.txt'], vectors: 'assenti' } })
     const logs = sent.filter((m) => m.type === 'log')
     expect(logs.filter((m) => m.type === 'log' && m.text.includes('modello mancante'))).toHaveLength(1)
