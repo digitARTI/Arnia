@@ -16,7 +16,7 @@ import { avviaFintoModello, type FintoModello } from './support/finto-modello'
 
 const ARCHIVIO = join(ROOT, 'tests', 'fixtures', 'documenti', 'archivio')
 /** Quanti documenti ha l'archivio di prova. */
-const DOCUMENTI = 20
+const DOCUMENTI = 21
 const ID = 'domande-documenti'
 
 /** Domanda → Conoscenza (documenti del progetto) → Modello (istruzioni) ← Domanda (richiesta); Modello → Risposta. */
