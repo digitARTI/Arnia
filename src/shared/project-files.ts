@@ -64,6 +64,23 @@ export interface ProjectEntry {
   modules: number | null
   /** Il modello da cui è nato, se c'è (per esempio 'assistente' per l'esempio guidato). */
   template?: string
+  /** La descrizione del progetto, se non è vuota. */
+  description?: string
+  /** I tipi dei suoi moduli, per sapere di quali famiglie è fatto; vuoto se il file non si legge. */
+  types?: string[]
+}
+
+/** La voce dell'elenco di un progetto; senza progetto (il file non si legge) il nome è quello del file. */
+export function projectEntry(file: string, project: Project | null, modified: number): ProjectEntry {
+  return {
+    file,
+    name: project?.name ?? file.slice(0, -PROJECT_EXT.length),
+    modified,
+    modules: project ? project.modules.length : null,
+    ...(project?.template ? { template: project.template } : {}),
+    ...(project?.description?.trim() ? { description: project.description.trim() } : {}),
+    types: project ? project.modules.map((m) => m.type) : [],
+  }
 }
 
 export type ProjectList = { ok: true; entries: ProjectEntry[] } | { ok: false; code: 'missing' | 'unreadable' }

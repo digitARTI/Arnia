@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { serializeProject } from '../src/shared/project'
 import { templates } from '../src/shared/templates'
+import { familiesOf } from '../src/shared/families'
 import { translator } from '../src/renderer/src/i18n'
 import { ProjectsPage } from '../src/renderer/src/pages/ProjectsPage'
 import type { OpenedFile } from '../src/renderer/src/services'
@@ -31,12 +32,44 @@ function setup(files: Record<string, string> = two(), extra = {}, initialAction?
   return { ...fake, opened, announced }
 }
 
+describe('di che cosa è fatto un progetto', () => {
+  it('familiesOf dà le famiglie nell’ordine in cui scorre un progetto, senza doppioni', () => {
+    expect(familiesOf(['output', 'input', 'model', 'model'])).toEqual(['starts', 'thinks', 'answers'])
+  })
+
+  it('la colonna "Fatto di" mostra le icone delle famiglie e le dice a parole', async () => {
+    const made = {
+      ...emptyProject('Bozza'),
+      description: 'Scrive una bozza',
+      modules: [
+        { id: 'domanda', type: 'input', name: 'Domanda', config: { question: '?' } },
+        { id: 'modello', type: 'model', name: 'Modello', config: {} },
+        { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+      ],
+    }
+    setup({ 'bozza.arnia.json': serializeProject(made), 'rotto.arnia.json': '{' })
+    const table = await screen.findByRole('table', { name: 'Progetti' })
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Nome', 'Fatto di', 'Ultima modifica', 'Moduli'])
+    const row = within(table).getByRole('row', { name: /^Bozza/ })
+    const cells = within(row).getAllByRole('cell')
+    expect(cells[0].textContent).toBe('parte, pensa, risponde')
+    expect([...cells[0].querySelectorAll('svg')].map((svg) => svg.getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true'])
+    // La descrizione è la descrizione del pulsante del nome, non parte del nome.
+    const open = within(row).getByRole('button', { name: 'Bozza' })
+    expect(document.getElementById(open.getAttribute('aria-describedby')!)?.textContent).toBe('Scrive una bozza')
+    // Un file che non si legge: la colonna lo dice, senza icone.
+    const broken = within(table).getByRole('row', { name: /^rotto/ })
+    expect(within(broken).getAllByRole('cell')[0].textContent).toBe('non si legge')
+    expect(within(broken).getAllByRole('cell')[0].querySelector('svg')).toBeNull()
+  })
+})
+
 describe('la pagina Progetti', () => {
   it('elenca i progetti in una tabella con i nomi delle colonne; frecce e Invio aprono', async () => {
     const user = userEvent.setup()
     const { opened } = setup()
     const table = await screen.findByRole('table', { name: 'Progetti' })
-    expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Nome', 'Ultima modifica', 'Moduli'])
+    expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Nome', 'Fatto di', 'Ultima modifica', 'Moduli'])
     const first = within(table).getByRole('button', { name: 'Riassunto email' })
     first.focus()
     await user.keyboard('{ArrowDown}')

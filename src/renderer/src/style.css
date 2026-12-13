@@ -890,3 +890,8 @@ form > .module-card { margin-bottom: 0.75rem; }
 @media (forced-colors: active) {
   .settings-tabs [role='tab'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
 }
+
+/* La pagina Progetti: la descrizione sotto il nome, e di quali famiglie è fatto ogni progetto. */
+.project-desc { display: block; font-weight: 400; font-size: 0.75rem; color: var(--text-3); margin-top: 0.125rem; max-width: 48ch; }
+.project-made { display: inline-flex; gap: 0.1875rem; flex-wrap: wrap; }
+.project-made .fam-icon { width: 1.375rem; height: 1.375rem; padding: 0.1875rem; }

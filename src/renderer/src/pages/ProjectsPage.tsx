@@ -2,13 +2,14 @@
 // Una tabella vera: il nome di ogni riga è un pulsante che apre il progetto; le frecce passano da una riga all'altra
 // (come nella tabella delle automazioni), F2 rinomina e Canc elimina. Sotto, le azioni sulla riga scelta.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { familiesOf, familyName } from '../../../shared/families'
 import type { Lang } from '../../../shared/modules'
 import { serializeProject, type Project } from '../../../shared/project'
 import { newProjectId, uniqueName, type ProjectEntry, type ProjectList } from '../../../shared/project-files'
 import { templates } from '../../../shared/templates'
 import { ChoiceDialog, Dialog, PromptDialog } from '../Dialog'
 import { Mark } from '../experience/Hex'
-import { IconAdd, IconProjects } from '../experience/Icons'
+import { FamilyIcon, IconAdd, IconProjects } from '../experience/Icons'
 import type { Translate } from '../i18n'
 import { onTableKeyDown } from '../panel/tableKeys'
 import type { OpenedFile, Services } from '../services'
@@ -55,6 +56,7 @@ export function ProjectsPage(props: {
   const pendingFocus = useRef<string | null>(null)
   const titleId = useId()
   const searchId = useId()
+  const descId = useId()
   // L'ora di arrivo sulla pagina: "oggi" e "ieri" si contano da qui.
   const [now] = useState(() => Date.now())
 
@@ -321,6 +323,7 @@ export function ProjectsPage(props: {
             <thead>
               <tr>
                 <th scope="col">{t('projects.col.name')}</th>
+                <th scope="col">{t('projects.col.made')}</th>
                 <th scope="col">{t('projects.col.modified')}</th>
                 <th scope="col">{t('projects.col.modules')}</th>
               </tr>
@@ -337,10 +340,29 @@ export function ProjectsPage(props: {
                       onFocus={() => setSelected(entry.file)}
                       onKeyDown={onRowKeyDown(entry)}
                       onClick={() => void open(entry)}
+                      aria-describedby={entry.description ? `${descId}-${entry.file}` : undefined}
                     >
                       {entry.name}
                     </button>
+                    {entry.description && (
+                      <span className="project-desc" id={`${descId}-${entry.file}`}>
+                        {entry.description}
+                      </span>
+                    )}
                   </th>
+                  <td>
+                    {entry.modules === null ? (
+                      t('projects.made.unreadable')
+                    ) : (
+                      <span className="project-made">
+                        {/* Le icone si vedono; a parole lo dice il testo nascosto accanto. */}
+                        {familiesOf(entry.types ?? []).map((f) => (
+                          <FamilyIcon key={f} family={f} />
+                        ))}
+                        <span className="visually-hidden">{familiesOf(entry.types ?? []).map((f) => familyName(f, lang).toLowerCase()).join(', ')}</span>
+                      </span>
+                    )}
+                  </td>
                   <td>{relativeDate(entry.modified, now, lang)}</td>
                   <td>{entry.modules ?? t('projects.unreadableRow')}</td>
                 </tr>

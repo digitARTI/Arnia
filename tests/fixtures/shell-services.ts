@@ -1,6 +1,6 @@
 // Servizi finti per la Shell e le pagine Progetti e Benvenuto: una cartella dei progetti in memoria.
 import { serializeProject, type Project } from '../../src/shared/project'
-import { newProjectId, uniqueFileName, type ProjectsApi } from '../../src/shared/project-files'
+import { newProjectId, projectEntry, uniqueFileName, type ProjectsApi } from '../../src/shared/project-files'
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/settings'
 import type { Services } from '../../src/renderer/src/services'
 
@@ -20,8 +20,13 @@ export function fakeShellServices(start: Partial<Settings> = {}, files: Record<s
       ok: true,
       entries: Object.keys(files)
         .map((file) => {
-          const p = JSON.parse(files[file]) as Project
-          return { file, name: p.name, modified: modified[file], modules: p.modules.length, ...(p.template ? { template: p.template } : {}) }
+          let p: Project | null = null
+          try {
+            p = JSON.parse(files[file]) as Project
+          } catch {
+            p = null
+          }
+          return projectEntry(file, p, modified[file])
         })
         .sort((a, b) => b.modified - a.modified),
     }),

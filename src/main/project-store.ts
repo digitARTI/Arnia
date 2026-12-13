@@ -4,7 +4,7 @@
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { loadProject, serializeProject, type Project } from '../shared/project'
-import { isProjectFile, newProjectId, PROJECT_EXT, uniqueFileName, uniqueName, type OpenedProject, type ProjectEntry, type ProjectList } from '../shared/project-files'
+import { isProjectFile, newProjectId, projectEntry, uniqueFileName, uniqueName, type OpenedProject, type ProjectEntry, type ProjectList } from '../shared/project-files'
 import type { Origins } from './origins'
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -67,7 +67,7 @@ export function createProjectStore(opts: {
             const path = pathOf(file)
             const project = await readProject(path)
             const modified = (await stat(path)).mtimeMs
-            return { file, name: project?.name ?? file.slice(0, -PROJECT_EXT.length), modified, modules: project ? project.modules.length : null, ...(project?.template ? { template: project.template } : {}) }
+            return projectEntry(file, project, modified)
           }),
         )
         return { ok: true, entries: entries.sort((a, b) => b.modified - a.modified) }

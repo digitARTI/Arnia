@@ -43,6 +43,24 @@ describe('la cartella dei progetti', () => {
     expect(origins.of(join(dir, a.file))).toBe('this-computer')
   })
 
+  it('l’elenco porta la descrizione e i tipi dei moduli, per la colonna "Fatto di"', async () => {
+    const s = store()
+    const base = emptyProject('Bozza')
+    const modules = [
+      { id: 'domanda', type: 'input', name: 'Domanda', config: { question: '?' } },
+      { id: 'modello', type: 'model', name: 'Modello', config: {} },
+      { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+    ]
+    await s.create({ ...base, description: 'Scrive una bozza', modules })
+    await s.create(emptyProject('Vuoto'))
+    const list = await s.list()
+    const byName = Object.fromEntries((list.ok ? list.entries : []).map((e) => [e.name, e]))
+    expect(byName.Bozza.description).toBe('Scrive una bozza')
+    expect(byName.Bozza.types).toEqual(['input', 'model', 'output'])
+    expect('description' in byName.Vuoto).toBe(false)
+    expect(byName.Vuoto.types).toEqual([])
+  })
+
   it('apre solo nomi di file della cartella', async () => {
     const s = store()
     await s.create(emptyProject('Prova'))

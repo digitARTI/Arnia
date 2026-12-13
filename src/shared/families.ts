@@ -43,3 +43,14 @@ export function familyLabel(type: string, lang: keyof Localized): string {
   const id = familyOf(type)
   return FAMILIES.find((f) => f.id === id)!.label[lang]
 }
+
+/** Le famiglie di un elenco di tipi, nell'ordine in cui scorre un progetto e senza doppioni. */
+export function familiesOf(types: readonly string[]): Family[] {
+  const found = new Set(types.map(familyOf))
+  return FAMILIES.map((f) => f.id).filter((id) => found.has(id))
+}
+
+/** Il nome di una famiglia nella lingua data. */
+export function familyName(id: Family, lang: keyof Localized): string {
+  return FAMILIES.find((f) => f.id === id)!.label[lang]
+}
