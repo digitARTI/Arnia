@@ -170,12 +170,15 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         if (!reply.ok) {
           broker.forget(runId)
           gate.end(runId)
+          deps.runEnded?.(runId)
           return { ok: false, code: reply.code }
         }
         return { ok: true, runId, kept: reply.kept }
       } catch (error) {
+        // Anche il tempo scaduto: l'esecuzione non c'è, i Documenti non la seguono più.
         broker.forget(runId)
         gate.end(runId)
+        deps.runEnded?.(runId)
         const code = (error as { code?: unknown } | null)?.code
         return { ok: false, code: code === 'engine-stopped' ? 'engine-stopped' : 'failed' }
       }
@@ -201,7 +204,10 @@ export function createRunHandlers(deps: RunHandlerDeps) {
 
     /** Il motore si è fermato: le esecuzioni a mano in corso finiscono con "il motore si è fermato". */
     engineStopped: (): void => {
-      for (const runId of broker.all()) end(runId, 'error', 'engine-stopped')
+      const withWindow = new Set(broker.all())
+      for (const runId of withWindow) end(runId, 'error', 'engine-stopped')
+      // Le altre (automazioni, finestre già chiuse) finiscono anche per i Documenti, che non le seguono più.
+      for (const runId of gate.runIds()) if (!withWindow.has(runId)) deps.runEnded?.(runId)
       // Anche le registrazioni senza finestra (automazioni, finestre già chiuse): il motore le rifà ripartendo.
       gate.engineStopped()
       queueChanged()

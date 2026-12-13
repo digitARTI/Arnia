@@ -196,6 +196,11 @@ export class ToolGate {
     return { ok: true, runId, projectId: project.id, dropped }
   }
 
+  /** I codici delle esecuzioni registrate adesso (a mano, di finestre chiuse, di automazioni). */
+  runIds(): string[] {
+    return [...this.runs.keys()]
+  }
+
   end(runId: unknown): void {
     if (!isString(runId)) return
     this.runs.delete(runId)

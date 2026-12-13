@@ -44,7 +44,9 @@ class FakeSender implements Sender {
   }
 }
 
-function setup(options: { origin?: Origin | null; answer?: boolean; engine?: (type: string, body: Record<string, unknown>) => unknown; seen?: unknown[] } = {}) {
+function setup(
+  options: { origin?: Origin | null; answer?: boolean; engine?: (type: string, body: Record<string, unknown>) => unknown; seen?: unknown[]; ended?: string[] } = {},
+) {
   const grants = new Grants(join(dir, 'grants.json'))
   const store = new McpStore(join(dir, 'mcp.json'), crypto)
   const asked: Confirmation[] = []
@@ -84,6 +86,7 @@ function setup(options: { origin?: Origin | null; answer?: boolean; engine?: (ty
     secrets: { profile: (id) => (id === 'openai' ? 'sk-prova' : id === 'ollama' ? '' : null) },
     serverName: (id) => id,
     serverSeen: options.seen ? (projectId, server) => void options.seen!.push({ projectId, server: server.name }) : undefined,
+    runEnded: options.ended ? (runId) => void options.ended!.push(runId) : undefined,
   })
   return { handlers, gate, grants, broker, toEngine, replies, asked, store }
 }
@@ -136,6 +139,16 @@ describe('avviare un’esecuzione', () => {
     const s = setup({ engine: () => Promise.reject({ code: 'engine-stopped' }) })
     expect(await s.handlers['run:start'](new FakeSender(1), startRequest())).toEqual({ ok: false, code: 'engine-stopped' })
   })
+
+  it('un avvio non riuscito (anche per tempo scaduto) chiude l\'esecuzione anche per i Documenti', async () => {
+    const ended: string[] = []
+    const late = setup({ engine: () => Promise.reject({ code: 'timeout' }), ended })
+    expect(await late.handlers['run:start'](new FakeSender(1), startRequest())).toEqual({ ok: false, code: 'failed' })
+    expect(ended).toHaveLength(1)
+    const refused = setup({ engine: () => ({ ok: false, code: 'nothing-to-resume' }), ended })
+    await refused.handlers['run:start'](new FakeSender(1), startRequest())
+    expect(ended).toHaveLength(2)
+  })
 })
 
 describe('eventi e domande', () => {
@@ -173,6 +186,19 @@ describe('eventi e domande', () => {
     await s.handlers.engineMessage({ v, type: 'run.ended', runId, outcome: 'done', summary: '' })
     expect(mine.received.at(-1)).toEqual({ channel: 'run:ended', payload: { runId, outcome: 'done' } })
     expect(s.gate.projectOf(runId)).toBeNull()
+  })
+
+  it('se il motore si ferma, ogni esecuzione registrata finisce anche per i Documenti: a mano, di finestre chiuse, di automazioni', async () => {
+    const ended: string[] = []
+    const s = setup({ ended })
+    const { runId: open } = (await s.handlers['run:start'](new FakeSender(1), startRequest())) as { runId: string }
+    const closing = new FakeSender(2)
+    const { runId: gone } = (await s.handlers['run:start'](closing, startRequest())) as { runId: string }
+    s.handlers.senderGone(closing)
+    const automation = s.gate.begin(project(), { kind: 'automation', automationId: 'a1' })
+    if (!automation.ok) throw new Error('non registrata')
+    s.handlers.engineStopped()
+    expect(ended.sort()).toEqual([open, gone, automation.runId].sort())
   })
 
   it('se il motore si ferma, le esecuzioni a mano finiscono con un errore detto', async () => {
