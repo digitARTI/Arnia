@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { chooseBackend, createEmbedder, type Extractor } from '../src/documents/embedder'
 
@@ -127,6 +128,36 @@ describe('embedder (con un estrattore finto)', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'embedder-unavailable', message: expect.stringContaining('onnxruntime non si carica') })
+  })
+})
+
+describe('vettori di un modello sbagliato', () => {
+  it('con dimensioni diverse da 384 fallisce con embedder-unavailable', async () => {
+    const storto: Extractor = async (texts) => ({ data: new Float32Array(texts.length * 768), dims: [texts.length, 768] })
+    const embedder = await createEmbedder({ modelDir: fakeModelDir(), loadExtractor: async () => storto })
+    await expect(embedder.query('ciao')).rejects.toMatchObject({ code: 'embedder-unavailable' })
+  })
+})
+
+describe('transformers.js: le versioni su cui poggia il motore WASM', () => {
+  const root = join(__dirname, '..')
+  const pinned = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).dependencies as Record<string, string>)[
+    '@huggingface/transformers'
+  ]
+
+  it('la versione in package.json è fissa, senza ^ o ~', () => {
+    expect(pinned).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+
+  it("la versione installata è quella fissata (se cambia, rifare le prove WASM)", () => {
+    const installed = JSON.parse(readFileSync(join(root, 'node_modules', '@huggingface', 'transformers', 'package.json'), 'utf8')).version
+    expect(installed).toBe(pinned)
+  })
+
+  it('il sorgente di transformers.js ha ancora i due punti d\'aggancio del motore WASM', () => {
+    const dist = readFileSync(join(root, 'node_modules', '@huggingface', 'transformers', 'dist', 'transformers.node.mjs'), 'utf8')
+    expect(dist).toContain('Symbol.for("onnxruntime")')
+    expect(dist).toContain('requireFromHere("onnxruntime-node")')
   })
 })
 

@@ -80,7 +80,18 @@ const localRequire = createRequire(join(__dirname, 'embedder.js'))
  */
 function prepareWasm(threads: number): void {
   const nodePath = localRequire.resolve('onnxruntime-node')
-  localRequire.cache[nodePath] = { id: nodePath, filename: nodePath, loaded: true, exports: {}, children: [], paths: [] } as never
+  // Il posto di onnxruntime-node lo prende un modulo che lancia se qualcuno lo usa davvero: così un ritorno al motore
+  // nativo (che su Intel non c'è) non passa inosservato.
+  const trappola = new Proxy(
+    {},
+    {
+      get(_target, key) {
+        if (typeof key === 'symbol' || key === '__esModule' || key === 'then') return undefined
+        throw new Error(`onnxruntime-node usato sul motore WASM: ${String(key)}`)
+      },
+    },
+  )
+  localRequire.cache[nodePath] = { id: nodePath, filename: nodePath, loaded: true, exports: trappola, children: [], paths: [] } as never
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const web: any = localRequire('onnxruntime-web')
   // require.resolve dà dist/ort.node.min.js: i .wasm stanno nella stessa cartella.
@@ -130,6 +141,9 @@ export async function createEmbedder(opts: EmbedderOptions): Promise<Embedder> {
   async function vectors(texts: string[]): Promise<Float32Array[]> {
     const { data, dims } = await extract(texts, { pooling: 'mean', normalize: true })
     const size = dims[dims.length - 1]
+    if (size !== DIMS) {
+      throw new EmbedderUnavailableError(`Il modello in ${modelDir} dà vettori da ${size} dimensioni, non ${DIMS}: cartella sbagliata`)
+    }
     const flat = data instanceof Float32Array ? data : Float32Array.from(data)
     return texts.map((_, i) => flat.slice(i * size, (i + 1) * size))
   }

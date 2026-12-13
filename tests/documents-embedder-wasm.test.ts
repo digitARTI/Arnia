@@ -28,14 +28,15 @@ for (const [name, platform, arch] of [['motore WASM (Mac Intel)', 'darwin', 'x64
       const torta = (await embedder.passages(['Per la torta servono uova, farina e zucchero.']))[0]
       expect(dot(domanda, contratto)).toBeGreaterThan(dot(domanda, torta))
       expect(fetchSpy).not.toHaveBeenCalled()
+      // Ha girato davvero su onnxruntime-web: il motore in uso è quello della versione web (ha env.versions.web), i
+      // file .wasm vengono da node_modules, e il posto di onnxruntime-node è una trappola che lancia se usata
+      // (se fosse stata toccata, sopra sarebbe già fallito).
+      const ort = (globalThis as Record<symbol, { env: { versions: { web?: string; node?: string }; wasm: { wasmPaths: string } } }>)[
+        Symbol.for('onnxruntime')
+      ]
+      expect(ort.env.versions.web).toMatch(/^\d+\.\d+/)
+      expect(ort.env.versions.node).toBeUndefined()
+      expect(ort.env.wasm.wasmPaths).toContain(join('node_modules', 'onnxruntime-web', 'dist'))
     }, 120_000)
   })
 }
-
-describe.skipIf(!present)('il motore WASM è davvero quello in uso', () => {
-  it("onnxruntime-web ha preso il posto di onnxruntime-node e i file .wasm sono locali", () => {
-    const ort = (globalThis as Record<symbol, { env?: { wasm?: { wasmPaths?: unknown } } }>)[Symbol.for('onnxruntime')]
-    expect(ort).toBeDefined()
-    expect(String(ort.env?.wasm?.wasmPaths)).toContain('node_modules')
-  })
-})
