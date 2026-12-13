@@ -32,9 +32,12 @@ export type DocumentsTexts = Pick<
   | 'uploadBadName'
   | 'uploadNotAFile'
   | 'uploadUnreadable'
+  | 'uploadCopyFailed'
+  | 'uploadNameTaken'
 >
 
-export interface DocumentsHandlerDeps {
+/** `Owner`: la finestra che ha chiesto, sopra cui si aprono le finestre di sistema (services.ts: BrowserWindow). */
+export interface DocumentsHandlerDeps<Owner = unknown> {
   userData: string
   /** I testi nella lingua dell'app, letti a ogni risposta (la lingua può cambiare). */
   t: () => DocumentsTexts
@@ -54,9 +57,9 @@ export interface DocumentsHandlerDeps {
     rebuild(projectId: string): Promise<void>
   }
   /** La finestra di sistema per una cartella; null se la persona annulla. */
-  chooseFolder(): Promise<string | null>
+  chooseFolder(owner: Owner | undefined): Promise<string | null>
   /** La finestra di sistema per uno o più file; vuoto se la persona annulla. */
-  chooseFiles(): Promise<string[]>
+  chooseFiles(owner: Owner | undefined): Promise<string[]>
   /** Letta subito dopo la scelta: macOS chiede il permesso adesso, con la persona davanti. */
   probeFolder?(folder: string): void
   /** Un evento di stato del processo, per la finestra: con il file del progetto. */
@@ -83,9 +86,11 @@ const UPLOAD_REASONS: Record<UploadRefusal['reason'], keyof DocumentsTexts> = {
   name: 'uploadBadName',
   'not-a-file': 'uploadNotAFile',
   unreadable: 'uploadUnreadable',
+  'copy-failed': 'uploadCopyFailed',
+  'name-taken': 'uploadNameTaken',
 }
 
-export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
+export function createDocumentsHandlers<Owner = unknown>(deps: DocumentsHandlerDeps<Owner>) {
   /** I progetti aperti nel processo: codice → file, per mandare gli eventi di stato alla finestra giusta. */
   const opened = new Map<string, string>()
   const t = () => deps.t()
@@ -150,10 +155,10 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
     },
 
     /** La finestra di sistema, poi l'autorizzazione solo per questo progetto e la cartella scritta nel file. */
-    'documents:addFolder': async (file: unknown) => {
+    'documents:addFolder': async (file: unknown, owner?: Owner) => {
       const project = await projectOf(file)
       if (!project) return noProject()
-      const folder = await deps.chooseFolder()
+      const folder = await deps.chooseFolder(owner)
       if (!folder) return { ok: true as const, added: null }
       if (!isAbsolutePath(folder)) return { ok: false as const, message: t().documentsNotAbsolute }
       try {
@@ -161,14 +166,16 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
       } catch {
         return { ok: false as const, message: t().documentsFolderUnreadable }
       }
-      // Scelta con la finestra di sistema: autorizzata, solo per questo progetto.
-      deps.grants.addFolder(project.id, folder)
-      const updated = await deps.projects.update(file as string, (current) => {
-        const folders = current.documents?.folders ?? []
-        if (folders.some((f) => f.path === folder)) return current
-        return { ...current, documents: { folders: [...folders, { path: folder, recursive: true }] } }
-      })
+      const updated = await deps.projects
+        .update(file as string, (current) => {
+          const folders = current.documents?.folders ?? []
+          if (folders.some((f) => f.path === folder)) return current
+          return { ...current, documents: { folders: [...folders, { path: folder, recursive: true }] } }
+        })
+        .catch(() => null)
       if (!updated) return noProject()
+      // Scelta con la finestra di sistema e scritta nel file: autorizzata, solo per questo progetto.
+      deps.grants.addFolder(project.id, folder)
       await resync(file as string, updated)
       return { ok: true as const, added: folder }
     },
@@ -176,20 +183,29 @@ export function createDocumentsHandlers(deps: DocumentsHandlerDeps) {
     /** Toglie la cartella dal progetto. L'autorizzazione resta: può servire ad altri moduli dello stesso progetto. */
     'documents:removeFolder': async (file: unknown, path: unknown) => {
       if (!isString(path)) return { ok: false as const, message: t().documentsBadFolder }
-      const updated = await deps.projects.update(isString(file) ? file : '', (project) => ({
-        ...project,
-        documents: { folders: (project.documents?.folders ?? []).filter((f) => f.path !== path) },
-      }))
+      const project = await projectOf(file)
+      if (!project) return noProject()
+      // Una cartella che non è collegata: nulla da scrivere né da riallineare.
+      if (!(project.documents?.folders ?? []).some((f) => f.path === path)) return { ok: true as const }
+      const updated = await deps.projects
+        .update(file as string, (current) => {
+          const folders = (current.documents?.folders ?? []).filter((f) => f.path !== path)
+          // L'ultima cartella tolta toglie anche `documents`: il file (e l'impronta delle automazioni) torna com'era.
+          const next: Project = { ...current, documents: { folders } }
+          if (folders.length === 0) delete next.documents
+          return next
+        })
+        .catch(() => null)
       if (!updated) return noProject()
       await resync(file as string, updated)
       return { ok: true as const }
     },
 
     /** Copia (mai sposta) i file scelti nei caricati del progetto; più file insieme, nomi senza doppioni. */
-    'documents:upload': async (file: unknown) => {
+    'documents:upload': async (file: unknown, owner?: Owner) => {
       const project = await projectOf(file)
       if (!project) return noProject()
-      const chosen = await deps.chooseFiles()
+      const chosen = await deps.chooseFiles(owner)
       if (chosen.length === 0) return { ok: true as const, added: [], refused: [] }
       let result: Awaited<ReturnType<typeof addUploads>>
       try {

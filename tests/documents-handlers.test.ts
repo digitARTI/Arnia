@@ -1,7 +1,7 @@
 // @vitest-environment node
 // La sezione Documenti nel principale: cartelle collegate, file caricati, stato, consenso delle automazioni e
 // archivi dei progetti eliminati.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Grants } from '../src/main/grants'
 import { automationFingerprint } from '../src/main/handlers/automations'
@@ -14,6 +14,17 @@ import { sanitizeProject } from '../src/shared/policy'
 import { loadProject, type Project } from '../src/shared/project'
 import { emptyProject } from '../src/renderer/src/util'
 import { cartellaTemporanea } from './fixtures/cartelle'
+
+// Una copia che non riesce, quando la prova lo chiede: uguale su ogni sistema.
+const copyMock = vi.hoisted(() => ({ impl: null as null | ((from: unknown, to: unknown) => Promise<void>) }))
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    copyFile: (async (...args: Parameters<typeof actual.copyFile>) =>
+      copyMock.impl ? copyMock.impl(args[0], args[1]) : actual.copyFile(...args)) as typeof actual.copyFile,
+  }
+})
 
 const DAY = 24 * 60 * 60_000
 const STATUS = { ready: 1, reading: 0, skipped: 0, total: 1, paused: false, needsVectors: false, current: null, truncated: false, ocrUnavailable: false }
@@ -51,14 +62,21 @@ function setup(opts: { folder?: string | null; files?: string[]; hostFails?: str
     rebuild: async (projectId: string) => void calls.push({ type: 'rebuild', projectId }),
   }
   const probed: string[] = []
+  const owners: unknown[] = []
   const handlers = createDocumentsHandlers({
     userData,
     t: () => texts[opts.lang ?? 'it'],
     projects: store,
     grants,
     host,
-    chooseFolder: async () => (opts.folder === undefined ? join(root, 'cartella') : opts.folder),
-    chooseFiles: async () => opts.files ?? [],
+    chooseFolder: async (owner: unknown) => {
+      owners.push(owner)
+      return opts.folder === undefined ? join(root, 'cartella') : opts.folder
+    },
+    chooseFiles: async (owner: unknown) => {
+      owners.push(owner)
+      return opts.files ?? []
+    },
     probeFolder: (folder) => void probed.push(folder),
     sendStatus: (projectFile, status) => void sent.push({ projectFile, status }),
   })
@@ -67,7 +85,7 @@ function setup(opts: { folder?: string | null; files?: string[]; hostFails?: str
     if (!loaded.ok) throw new Error('progetto non valido')
     return loaded.project
   }
-  return { root, userData, dir, store, grants, host, calls, sent, probed, handlers, read }
+  return { root, userData, dir, store, grants, host, calls, sent, probed, owners, handlers, read }
 }
 
 describe('la sezione Documenti nel principale', () => {
@@ -104,9 +122,34 @@ describe('la sezione Documenti nel principale', () => {
     const { file } = await s.store.create(emptyProject('Uno'))
     const folder = join(s.root, 'cartella')
     await s.handlers['documents:addFolder'](file)
+    const before = readFileSync(join(s.dir, file), 'utf8')
+    const calls = s.calls.length
+    // Una cartella che non c'è: il file non si riscrive e il processo non si riapre.
+    expect(await s.handlers['documents:removeFolder'](file, '/non-collegata')).toEqual({ ok: true })
+    expect(readFileSync(join(s.dir, file), 'utf8')).toBe(before)
+    expect(s.calls.length).toBe(calls)
     expect(await s.handlers['documents:removeFolder'](file, folder)).toEqual({ ok: true })
-    expect(s.read(file).documents).toEqual({ folders: [] })
+    // L'elenco vuoto toglie anche la chiave: il file torna com'era prima di collegare.
+    expect(s.read(file).documents).toBeUndefined()
     expect(s.calls.at(-1)).toMatchObject({ type: 'open', sources: [{ kind: 'uploads' }] })
+  })
+
+  it('la finestra di sistema si apre sopra la finestra che l’ha chiesta', async () => {
+    const s = setup({ files: [] })
+    const { file } = await s.store.create(emptyProject('Uno'))
+    await s.handlers['documents:addFolder'](file, 'finestra-1')
+    await s.handlers['documents:upload'](file, 'finestra-2')
+    expect(s.owners).toEqual(['finestra-1', 'finestra-2'])
+  })
+
+  it('se il file del progetto non si scrive, la cartella non si autorizza', async () => {
+    const s = setup()
+    const p = emptyProject('Uno')
+    const { file } = await s.store.create(p)
+    const update = vi.spyOn(s.store, 'update').mockResolvedValueOnce(null)
+    expect(await s.handlers['documents:addFolder'](file)).toMatchObject({ ok: false })
+    update.mockRestore()
+    expect(s.grants.hasFolder(p.id, join(s.root, 'cartella'))).toBe(false)
   })
 
   it('lo stato apre il progetto con le sole cartelle autorizzate su questo computer e dice quali non lo sono', async () => {
@@ -126,7 +169,7 @@ describe('la sezione Documenti nel principale', () => {
     })
     expect(s.calls[0]).toEqual({ type: 'open', projectId: p.id, sources: [{ kind: 'folder', path: '/mia', recursive: true }, { kind: 'uploads' }] })
     // Il file del progetto si registra accanto all'archivio: serve a riconoscere gli archivi orfani.
-    expect(readFileSync(join(projectDir(s.userData, p.id), 'progetto'), 'utf8')).toBe(join(s.dir, file))
+    expect(readFileSync(join(projectDir(s.userData, p.id), 'progetto'), 'utf8').trim()).toBe(join(s.dir, file))
     // Gli eventi del processo arrivano alla finestra con il file del progetto.
     s.handlers.onStatus(p.id, STATUS)
     s.handlers.onStatus('sconosciuto', STATUS)
@@ -203,13 +246,17 @@ describe('la sezione Documenti nel principale', () => {
     expect(linked).not.toBe(before)
     await s.handlers['documents:upload'](file)
     expect(fingerprint()).toBe(linked)
+    // Scollegata l'ultima cartella, l'impronta torna quella di prima.
+    await s.handlers['documents:removeFolder'](file, join(s.root, 'cartella'))
+    expect(fingerprint()).toBe(before)
   })
 })
 
 describe('i file caricati', () => {
   it('upload rifiuta nomi con separatori o ..', () => {
-    for (const bad of ['', 'a/b.pdf', 'a\\b.pdf', '..', '.', '../a.pdf', 'a..b/c', 'nul\0.pdf', '..\\x', 'a..b.txt']) expect(validUploadName(bad), bad).toBe(false)
-    for (const good of ['nota.pdf', 'Fattura 2026.PDF', 'a.b.txt', '.nascosto']) expect(validUploadName(good), good).toBe(true)
+    const reserved = ['CON', 'prn.txt', 'Aux.pdf', 'nul', 'COM1', 'com9.tar.gz', 'LPT1.doc', 'lpt9']
+    for (const bad of ['', 'a/b.pdf', 'a\\b.pdf', '..', '.', '../a.pdf', 'a..b/c', 'nul\0.pdf', '..\\x', 'a..b.txt', 'C:a.pdf', 'a:b', ...reserved]) expect(validUploadName(bad), bad).toBe(false)
+    for (const good of ['nota.pdf', 'Fattura 2026.PDF', 'a.b.txt', '.nascosto', 'console.txt', 'COM10.txt', 'conto.pdf', 'lpt.txt']) expect(validUploadName(good), good).toBe(true)
   })
 
   it('due file con lo stesso nome diventano nome (2).pdf, nome (3).pdf', () => {
@@ -228,6 +275,29 @@ describe('i file caricati', () => {
     expect(result.added).toEqual(['buono.txt'])
     expect(result.refused.map((r) => r.name)).toEqual(['sorgente', 'manca.txt'])
     expect(await removeUpload(userData, 'progetto', 'a/b')).toBe(false)
+  })
+
+  it('una copia non riuscita non lascia mezzo file, e i nomi sempre occupati lo dicono', async () => {
+    const userData = cartellaTemporanea('arnia-documenti-copia-')
+    const source = join(userData, 'nota.txt')
+    writeFileSync(source, 'x')
+    // Una copia che si interrompe a metà: il file di destinazione resta scritto in parte.
+    copyMock.impl = async (_from, to) => {
+      writeFileSync(String(to), 'mez')
+      throw Object.assign(new Error('disco pieno'), { code: 'ENOSPC' })
+    }
+    const failed = await addUploads(userData, 'progetto', [source])
+    expect(failed).toEqual({ added: [], refused: [{ name: 'nota.txt', reason: 'copy-failed' }] })
+    expect(readdirSync(join(projectDir(userData, 'progetto'), 'caricati'))).toEqual([])
+    // Ogni nome provato è già preso (un altro processo li crea nel frattempo): si dice, e non si cancella nulla.
+    copyMock.impl = async (_from, to) => {
+      writeFileSync(String(to), 'di un altro')
+      throw Object.assign(new Error('esiste'), { code: 'EEXIST' })
+    }
+    const taken = await addUploads(userData, 'progetto', [source])
+    expect(taken).toEqual({ added: [], refused: [{ name: 'nota.txt', reason: 'name-taken' }] })
+    expect(readdirSync(join(projectDir(userData, 'progetto'), 'caricati'))).toHaveLength(5)
+    copyMock.impl = null
   })
 
   it('il codice del progetto non esce dalla cartella dei documenti', () => {
@@ -337,12 +407,78 @@ describe('gli archivi dei progetti eliminati', () => {
     await recordProjectText(userData, '/progetti/p.arnia.json', text)
     expect(existsSync(projectDir(userData, 'reg'))).toBe(false)
     await recordProjectFile(userData, 'reg', '/progetti/p.arnia.json', true)
-    expect(readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8')).toBe('/progetti/p.arnia.json')
+    const recorded = () => readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8').split('\n').filter(Boolean)
+    expect(recorded()).toEqual(['/progetti/p.arnia.json'])
+    // Tutti i percorsi visti, il più recente per primo, senza doppioni.
     await recordProjectText(userData, '/altrove/p.arnia.json', text)
-    expect(readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8')).toBe('/altrove/p.arnia.json')
+    await recordProjectText(userData, '/progetti/p.arnia.json', text)
+    expect(recorded()).toEqual(['/progetti/p.arnia.json', '/altrove/p.arnia.json'])
     // Testi che non sono progetti e percorsi relativi non si registrano.
     await recordProjectText(userData, '/x.json', 'non json')
     await recordProjectFile(userData, 'reg', 'relativo.arnia.json', true)
-    expect(readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8')).toBe('/altrove/p.arnia.json')
+    expect(recorded()).toEqual(['/progetti/p.arnia.json', '/altrove/p.arnia.json'])
+    // Al massimo 20: i più vecchi escono.
+    for (let i = 0; i < 25; i++) await recordProjectFile(userData, 'reg', `/copie/${i}.arnia.json`)
+    expect(recorded()).toHaveLength(20)
+    expect(recorded()[0]).toBe('/copie/24.arnia.json')
+  })
+
+  it('una copia aperta altrove e poi cancellata non rende orfano il progetto vero', async () => {
+    const root = cartellaTemporanea('arnia-documenti-copia-cancellata-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    const real = join(root, 'progetti', 'p.arnia.json')
+    const copy = join(root, 'altrove', 'p.arnia.json')
+    projectFile(real, 'vero')
+    const dir = archive(userData, 'vero')
+    // Il progetto si apre dalla cartella dei progetti, poi una sua copia (stesso codice) si apre altrove.
+    await recordProjectFile(userData, 'vero', real)
+    projectFile(copy, 'vero')
+    await recordProjectFile(userData, 'vero', copy)
+    // La copia si cancella (la sua cartella resta) e la cartella dei progetti cambia: il codice non è più vivo.
+    rmSync(copy)
+    for (const days of [0, 31, 200]) expect(await sweepOrphans(userData, new Set(), t0 + days * DAY)).toEqual([])
+    expect(existsSync(join(dir, 'caricati'))).toBe(true)
+    expect(existsSync(join(dir, 'orfano'))).toBe(false)
+    // Cancellato anche il file vero: ora è orfano, 30 giorni.
+    rmSync(real)
+    expect(await sweepOrphans(userData, new Set(), t0 + 300 * DAY)).toEqual([])
+    expect(await sweepOrphans(userData, new Set(), t0 + 330 * DAY)).toEqual(['vero'])
+  })
+
+  it('se una delle cartelle registrate manca, si aspettano 90 giorni', async () => {
+    const root = cartellaTemporanea('arnia-documenti-una-manca-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    mkdirSync(join(root, 'progetti'))
+    const dir = archive(userData, 'misto', [join(root, 'progetti', 'p.arnia.json'), join(root, 'disco', 'p.arnia.json')].join('\n'))
+    expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
+    expect(await sweepOrphans(userData, new Set(), t0 + 60 * DAY)).toEqual([])
+    expect(existsSync(dir)).toBe(true)
+    expect(await sweepOrphans(userData, new Set(), t0 + 90 * DAY)).toEqual(['misto'])
+  })
+
+  it('un file registrato troppo grande per essere un progetto non si legge e non lo tiene in vita', async () => {
+    const root = cartellaTemporanea('arnia-documenti-grande-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    const big = join(root, 'progetti', 'grande.arnia.json')
+    mkdirSync(join(root, 'progetti'))
+    writeFileSync(big, `{"id":"grosso","x":"${'a'.repeat(5 * 1024 * 1024)}"}`)
+    archive(userData, 'grosso', big)
+    expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
+    expect(await sweepOrphans(userData, new Set(), t0 + 30 * DAY)).toEqual(['grosso'])
+  })
+
+  it('un progetto tornato vivo durante la pulizia non si cancella', async () => {
+    const root = cartellaTemporanea('arnia-documenti-ricontrollo-')
+    const userData = join(root, 'dati')
+    const t0 = Date.UTC(2026, 11, 1)
+    const dir = archive(userData, 'ritorno')
+    expect(await sweepOrphans(userData, new Set(), t0)).toEqual([])
+    const closed: string[] = []
+    const result = await sweepOrphans(userData, new Set(), t0 + 90 * DAY, async (id) => void closed.push(id), async () => true)
+    expect(result).toEqual([])
+    expect(existsSync(dir)).toBe(true)
   })
 })

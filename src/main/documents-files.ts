@@ -2,12 +2,12 @@
 // usa il processo dei documenti, src/documents/service.ts), i file caricati in `caricati/` e gli archivi dei progetti
 // che non ci sono più.
 //
-// Il cestino è quello del sistema e Arnia non sa quando si svuota. Accanto a ogni archivio c'è `progetto`, con
-// l'ultimo percorso noto del file del progetto (si aggiorna quando il principale lo apre, lo salva, lo duplica). Un
-// archivio è orfano solo se il suo progetto non è vivo (nella cartella dei progetti o aperto ora) e quel file non c'è
-// più, o è diventato un altro progetto: allora si tiene 30 giorni da quando Arnia se ne accorge (data in `orfano`),
-// poi si cancella. Senza `progetto`, o se manca la cartella del file registrato (un disco staccato, una cartella
-// spostata), non si sa: si aspettano 90 giorni. Se il progetto torna (ripristinato dal cestino) la data si toglie.
+// Il cestino è quello del sistema e Arnia non sa quando si svuota. Accanto a ogni archivio c'è `progetto`, con i
+// percorsi in cui il principale ha visto il file del progetto (aperto, salvato, duplicato: uno per riga, il più
+// recente per primo, al massimo 20). Un archivio è orfano solo se il suo progetto non è vivo (nella cartella dei
+// progetti o aperto ora) e nessuno di quei file è più il progetto: tutti mancano o sono diventati un altro progetto.
+// Allora si tiene 30 giorni da quando Arnia se ne accorge (data in `orfano`), poi si cancella. Senza `progetto`, o se
+// manca la cartella di uno dei file registrati (un disco staccato, una cartella spostata), non si sa: 90 giorni. Se il progetto torna (ripristinato dal cestino) la data si toglie.
 // I caricati possono essere l'unica copia di un file: nel dubbio si tiene.
 //
 // I caricati si copiano sempre, mai si spostano. Un file più grande dei limiti si copia comunque: lo segna il processo
@@ -20,6 +20,10 @@ import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ORPHAN_FILE = 'orfano'
 const RECORD_FILE = 'progetto'
+/** Quanti percorsi del file del progetto si ricordano. */
+const MAX_RECORDED = 20
+/** Un file più grande non è un progetto (project-store.ts, MAX_FILE_BYTES): non si legge. */
+const MAX_PROJECT_BYTES = 5 * 1024 * 1024
 const DAY_MS = 24 * 60 * 60_000
 /** Quanto si tiene l'archivio di un progetto il cui file non c'è più. */
 export const ORPHAN_DAYS = 30
@@ -37,9 +41,15 @@ export function uploadsDir(userData: string, projectId: string): string {
   return join(projectDir(userData, projectId), 'caricati')
 }
 
-/** Un nome di file caricato: niente separatori, niente `..`, niente NUL, non vuoto, non `.`. */
+/** I nomi riservati di Windows, con qualsiasi estensione (CON, CON.txt, com1.tar.gz). */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
+/**
+ * Un nome di file caricato: niente separatori, niente `:` (le unità e i flussi di Windows), niente `..`, niente NUL,
+ * non vuoto, non `.`, non un nome riservato di Windows.
+ */
 export function validUploadName(name: string): boolean {
-  return name !== '' && name !== '.' && !/[/\\\0]/.test(name) && !name.includes('..')
+  return name !== '' && name !== '.' && !/[/\\:\0]/.test(name) && !name.includes('..') && !RESERVED.test(name)
 }
 
 /** Un nome libero tra quelli presi (senza badare alle maiuscole): `nome.pdf`, poi `nome (2).pdf`, `nome (3).pdf`… */
@@ -64,7 +74,7 @@ export async function listUploads(userData: string, projectId: string): Promise<
   }
 }
 
-export type UploadRefusal = { name: string; reason: 'name' | 'not-a-file' | 'unreadable' }
+export type UploadRefusal = { name: string; reason: 'name' | 'not-a-file' | 'unreadable' | 'copy-failed' | 'name-taken' }
 
 /** Copia i file scelti nei caricati del progetto, con nomi senza doppioni. Ciò che non si copia si dice, con il nome. */
 export async function addUploads(userData: string, projectId: string, sources: readonly string[]): Promise<{ added: string[]; refused: UploadRefusal[] }> {
@@ -89,19 +99,22 @@ export async function addUploads(userData: string, projectId: string, sources: r
       continue
     }
     // COPYFILE_EXCL: un file con lo stesso nome comparso nel frattempo non si sovrascrive, si prova il nome dopo.
-    let copied: string | null = null
-    for (let attempt = 0; attempt < 5 && copied === null; attempt++) {
+    let result: string | UploadRefusal['reason'] = 'name-taken'
+    for (let attempt = 0; attempt < 5 && result === 'name-taken'; attempt++) {
       const name = uniqueUploadName(original, taken)
+      taken.add(name)
       try {
         await copyFile(source, join(dir, name), constants.COPYFILE_EXCL)
-        copied = name
+        result = name
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') break
+        if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') continue
+        // Una copia interrotta (disco pieno, file sparito) non lascia mezzo file. Con EEXIST il file è di un altro.
+        await rm(join(dir, name), { force: true }).catch(() => undefined)
+        result = 'copy-failed'
       }
-      taken.add(name)
     }
-    if (copied) added.push(copied)
-    else refused.push({ name: original, reason: 'unreadable' })
+    if (result === 'name-taken' || result === 'copy-failed') refused.push({ name: original, reason: result })
+    else added.push(result)
   }
   return { added, refused }
 }
@@ -140,8 +153,16 @@ export async function recordProjectFile(userData: string, projectId: string, pat
   if (create) await mkdir(dir, { recursive: true })
   else if (!(await stat(dir).then((info) => info.isDirectory(), () => false))) return
   const record = join(dir, RECORD_FILE)
-  if ((await readFile(record, 'utf8').catch(() => null)) === path) return
-  await writeFile(record, path, 'utf8')
+  const before = await recordedPaths(dir)
+  if (before[0] === path) return
+  const paths = [path, ...before.filter((p) => p !== path)].slice(0, MAX_RECORDED)
+  await writeFile(record, `${paths.join('\n')}\n`, 'utf8')
+}
+
+/** I percorsi registrati accanto all'archivio, il più recente per primo (solo quelli assoluti). */
+async function recordedPaths(dir: string): Promise<string[]> {
+  const text = await readFile(join(dir, RECORD_FILE), 'utf8').catch(() => '')
+  return text.split(/\r?\n/).filter((line) => line !== '' && isAbsolute(line))
 }
 
 /** Il codice del progetto scritto in un testo, se si legge. */
@@ -160,22 +181,38 @@ export async function recordProjectText(userData: string, path: string, text: st
   if (id) await recordProjectFile(userData, id, path).catch(() => undefined)
 }
 
-/** Che cosa si sa del file registrato: c'è ancora con quel progetto, non c'è più, o non si sa. */
-async function recordedState(dir: string, projectId: string): Promise<'alive' | 'gone' | 'unknown'> {
-  const path = await readFile(join(dir, RECORD_FILE), 'utf8').catch(() => null)
-  if (path === null || !isAbsolute(path)) return 'unknown'
-  const text = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => (error?.code === 'ENOENT' ? null : undefined))
+type RecordedState = 'alive' | 'gone' | 'unknown'
+
+/** Che cosa si sa di un file registrato: è ancora il progetto, non lo è più, o non si sa. */
+async function fileState(path: string, projectId: string): Promise<RecordedState> {
+  const info = await stat(path).catch((error: NodeJS.ErrnoException) => (error?.code === 'ENOENT' ? null : undefined))
   // Un file che c'è ma non si legge (permessi, disco lento): nel dubbio è vivo.
-  if (text === undefined) return 'alive'
-  if (text === null) {
+  if (info === undefined) return 'alive'
+  if (info === null) {
     // Manca anche la sua cartella: un disco staccato o una cartella spostata, non si sa.
-    const parent = await stat(dirname(path)).then((info) => info.isDirectory(), () => false)
+    const parent = await stat(dirname(path)).then((p) => p.isDirectory(), () => false)
     return parent ? 'gone' : 'unknown'
   }
+  // Una cartella, o un file troppo grande per essere un progetto: non è più il progetto, e non si legge.
+  if (!info.isFile() || info.size > MAX_PROJECT_BYTES) return 'gone'
+  const text = await readFile(path, 'utf8').catch(() => undefined)
+  if (text === undefined) return 'alive'
   const id = idOfText(text)
   // Illeggibile come progetto: nel dubbio è vivo. Un altro progetto allo stesso posto: questo non c'è più.
   if (id === null) return 'alive'
   return id === projectId ? 'alive' : 'gone'
+}
+
+/**
+ * Che cosa si sa dei file registrati: vivo se uno è ancora il progetto; non si sa se non ce ne sono o se di uno manca
+ * la cartella; altrimenti (tutti mancano o sono un altro progetto) non c'è più.
+ */
+async function recordedState(dir: string, projectId: string): Promise<RecordedState> {
+  const paths = await recordedPaths(dir)
+  if (paths.length === 0) return 'unknown'
+  const states = await Promise.all(paths.map((path) => fileState(path, projectId)))
+  if (states.includes('alive')) return 'alive'
+  return states.includes('unknown') ? 'unknown' : 'gone'
 }
 
 /**
@@ -189,6 +226,8 @@ export async function sweepOrphans(
   liveIds: ReadonlySet<string>,
   now: number,
   beforeDelete?: (projectId: string) => Promise<void>,
+  /** Ricontrollo subito prima di cancellare: vero se il progetto è tornato vivo nel frattempo. */
+  isLive?: (projectId: string) => Promise<boolean>,
 ): Promise<string[]> {
   let names: string[]
   try {
@@ -222,6 +261,8 @@ export async function sweepOrphans(
       // Il processo non l'ha chiuso: si riprova al prossimo avvio, senza cancellare un archivio forse aperto.
       continue
     }
+    // Subito prima di cancellare: il progetto può essere stato aperto o ripristinato durante la pulizia.
+    if ((isLive ? await isLive(id).catch(() => true) : false) || (await recordedState(dir, id)) === 'alive') continue
     try {
       await rm(projectDir(userData, id), { recursive: true, force: true, maxRetries: 3 })
       deleted.push(id)

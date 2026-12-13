@@ -49,5 +49,9 @@ describe('dentro una cartella', () => {
     expect(isInsideFolder('/Lavoro', '/lavoro/doc', true)).toBe(true)
     expect(isInsideFolder('/lavoro', 'C:\\lavoro')).toBe(false)
     expect(isInsideFolder('/lavoro', 'relativa')).toBe(false)
+    // `..` non risale oltre la radice: il disco o la cartella di rete restano.
+    expect(isInsideFolder('C:\\lavoro', 'D:\\..\\C:\\lavoro')).toBe(false)
+    expect(isInsideFolder('\\\\server\\condivisa', '\\\\altro\\x\\..\\..\\server\\condivisa')).toBe(false)
+    expect(isInsideFolder('/lavoro', '/../../lavoro/x')).toBe(true)
   })
 })

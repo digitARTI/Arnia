@@ -9,13 +9,18 @@ export function isAbsolutePath(path: string): boolean {
   return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\/]/.test(path)
 }
 
-/** I pezzi di un percorso assoluto, con `.` e `..` risolti; in minuscolo se le maiuscole non contano. */
+/**
+ * I pezzi di un percorso assoluto, con `.` e `..` risolti; in minuscolo se le maiuscole non contano. `..` non risale
+ * oltre la radice: il disco (`C:`) o la cartella di rete (`\\server\condivisa`) restano.
+ */
 function pathParts(path: string, ignoreCase: boolean): string[] {
+  const root = path.startsWith('/') ? 0 : /^[\\/]{2}/.test(path) ? 2 : 1
   const out: string[] = []
   for (const part of path.split(path.startsWith('/') ? /\/+/ : /[\\/]+/)) {
     if (part === '' || part === '.') continue
-    if (part === '..') out.pop()
-    else out.push(ignoreCase ? part.toLowerCase() : part)
+    if (part === '..') {
+      if (out.length > root) out.pop()
+    } else out.push(ignoreCase ? part.toLowerCase() : part)
   }
   return out
 }

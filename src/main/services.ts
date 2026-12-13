@@ -303,21 +303,22 @@ export function registerServices(): Services {
     }),
     onStatus: (projectId, status) => documentsHandlers.onStatus(projectId, status),
   })
-  const documentsHandlers = createDocumentsHandlers({
+  const documentsHandlers = createDocumentsHandlers<BrowserWindow | null>({
     userData,
     t: () => t,
     projects: projectStore,
     grants,
     host: documents,
-    chooseFolder: async () => {
+    // Sopra la finestra che ha chiesto; senza, quella in primo piano.
+    chooseFolder: async (owner) => {
       if (fixedFolder) return fixedFolder
-      const win = currentWindow()
+      const win = owner ?? currentWindow()
       const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
     },
-    chooseFiles: async () => {
-      const win = currentWindow()
+    chooseFiles: async (owner) => {
+      const win = owner ?? currentWindow()
       const options = { properties: ['openFile' as const, 'multiSelections' as const] }
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       return result.canceled ? [] : result.filePaths
@@ -329,9 +330,9 @@ export function registerServices(): Services {
   })
   ipcMain.handle('documents:status', (_event, file: unknown) => documentsHandlers['documents:status'](file))
   ipcMain.handle('documents:skipped', (_event, file: unknown) => documentsHandlers['documents:skipped'](file))
-  ipcMain.handle('documents:addFolder', (_event, file: unknown) => documentsHandlers['documents:addFolder'](file))
+  ipcMain.handle('documents:addFolder', (event, file: unknown) => documentsHandlers['documents:addFolder'](file, windowOf(event.sender)))
   ipcMain.handle('documents:removeFolder', (_event, file: unknown, path: unknown) => documentsHandlers['documents:removeFolder'](file, path))
-  ipcMain.handle('documents:upload', (_event, file: unknown) => documentsHandlers['documents:upload'](file))
+  ipcMain.handle('documents:upload', (event, file: unknown) => documentsHandlers['documents:upload'](file, windowOf(event.sender)))
   ipcMain.handle('documents:removeUpload', (_event, file: unknown, name: unknown) => documentsHandlers['documents:removeUpload'](file, name))
   ipcMain.handle('documents:pause', (_event, file: unknown) => documentsHandlers['documents:pause'](file))
   ipcMain.handle('documents:resume', (_event, file: unknown) => documentsHandlers['documents:resume'](file))
@@ -344,10 +345,17 @@ export function registerServices(): Services {
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
       for (const id of documentsHandlers.openIds()) ids.add(id)
-      await sweepOrphans(userData, ids, Date.now(), async (id) => {
-        documentsHandlers.forget(id)
-        await documents.close(id)
-      })
+      await sweepOrphans(
+        userData,
+        ids,
+        Date.now(),
+        async (id) => {
+          documentsHandlers.forget(id)
+          await documents.close(id)
+        },
+        // Subito prima di cancellare: aperto nel frattempo, o tornato nella cartella dei progetti.
+        async (id) => documentsHandlers.openIds().includes(id) || (await projectStore.liveIds()).ids.has(id),
+      )
     } catch {
       // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.
     }

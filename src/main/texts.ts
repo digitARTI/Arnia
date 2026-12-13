@@ -68,6 +68,8 @@ export const texts = {
     uploadBadName: 'nome non valido',
     uploadNotAFile: 'non è un file',
     uploadUnreadable: 'non si legge',
+    uploadCopyFailed: 'la copia non è riuscita (spazio sul disco o permessi?)',
+    uploadNameTaken: 'non si è trovato un nome libero nei caricati, riprova',
   },
   en: {
     file: 'File',
@@ -132,6 +134,8 @@ export const texts = {
     uploadBadName: 'invalid name',
     uploadNotAFile: 'not a file',
     uploadUnreadable: 'cannot be read',
+    uploadCopyFailed: 'the copy failed (disk space or permissions?)',
+    uploadNameTaken: 'no free name was found among the uploads, try again',
   },
 } as const
 
