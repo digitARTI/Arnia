@@ -154,4 +154,31 @@ describe('dettaglio degli annunci', () => {
     await user.keyboard('{Escape}')
     expect(labels()[0]).toBe('Domanda')
   })
+
+  it('all’apertura il numero dei problemi è lo stesso della barra di stato, prezzi mancanti compresi', async () => {
+    const user = userEvent.setup()
+    const base = templates('it')[2].project
+    const capped = {
+      ...base,
+      permissions: { ...base.permissions, maxCostUsd: 1 },
+      modules: [
+        { id: 'd', type: 'input', name: 'Domanda', config: { question: 'Che cosa?' } },
+        { id: 'm', type: 'model', name: 'Modello', config: { profile: 'rete', model: 'x' } },
+        { id: 'r', type: 'output', name: 'Risposta', config: { format: 'plain' } },
+      ],
+      connections: [
+        { from: { module: 'd', port: 'text' }, to: { module: 'm', port: 'prompt' } },
+        { from: { module: 'm', port: 'text' }, to: { module: 'r', port: 'text' } },
+      ],
+    }
+    const text = serializeProject(capped)
+    const services = { ...fake(['/p/prezzo.arnia.json'], (path) => ({ path, text })), listProfiles: async () => [{ id: 'rete', name: 'Rete', baseUrl: 'https://x', local: false, hasKey: true, builtin: false }] }
+    render(<App lang="it" services={services} />)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await user.keyboard(RECENT)
+    await screen.findByRole('dialog', { name: 'Progetti recenti' })
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(status()).toBe('Progetto Traduzione aperto. 3 moduli, 1 problema.'))
+    expect(screen.getByRole('group', { name: 'Barra di stato' }).textContent).toContain('1 problema')
+  })
 })

@@ -252,7 +252,7 @@ describe('limite di spesa e servizi senza prezzo', () => {
     const problems = within(screen.getByRole('region', { name: 'Problemi' }))
     await waitFor(() =>
       expect(problems.getAllByRole('button').map((b) => b.textContent)).toEqual([
-        'Per ogni riga › Riassunto: il progetto ha un limite di spesa, ma questo modulo usa un servizio in rete senza prezzo. Scrivi il prezzo nelle proprietà avanzate, oppure togli il limite.',
+        'Per ogni riga › Riassunto: il progetto ha un limite di spesa, ma questo modulo usa un servizio in rete senza prezzo. Scrivi il prezzo nella scheda Costi e riserva, oppure togli il limite.',
       ]),
     )
     await user.keyboard('{F5}')
@@ -264,7 +264,7 @@ describe('limite di spesa e servizi senza prezzo', () => {
     const t = translator('it')
     const text = errorReason({ type: 'error', code: 'max-cost', moduleId: 'ciclo', cause: 'no-price', via: '1 › Riassunto' }, () => ({ name: 'Per ogni riga', type: 'loop' }), t)
     expect(text).toBe(
-      'Per ogni riga › 1 › Riassunto: il progetto ha un limite di spesa, ma questo modulo usa un servizio in rete senza prezzo. Scrivi il prezzo nelle proprietà avanzate, oppure togli il limite.',
+      'Per ogni riga › 1 › Riassunto: il progetto ha un limite di spesa, ma questo modulo usa un servizio in rete senza prezzo. Scrivi il prezzo nella scheda Costi e riserva, oppure togli il limite.',
     )
     expect(translator('en')('run.error.no-price', { module: 'X' })).toMatch(/^X: the project has a spending limit/)
   })

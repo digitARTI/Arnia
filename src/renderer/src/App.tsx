@@ -218,17 +218,23 @@ export function App(props: {
   /** Che cosa si sa dei servizi di questo computer: un servizio che non c'è più vale "non lo so". */
   const fieldCtx = useMemo((): FieldContext => ({ localProfile: (id) => profiles.find((p) => p.id === id)?.local }), [profiles])
   // I problemi del progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
-  const problems = useMemo((): Problem[] => {
-    const isLocal = (id: string) => fieldCtx.localProfile(id) === true
-    // Un modulo in cima porta al campo del prezzo; uno dentro un progetto incluso porta al modulo che lo contiene.
-    const priceProblem = (code: 'no-price' | 'backup-no-price', fieldId: string) => (full: string): Problem => {
-      const outer = project.modules.find((m) => m.name === full.split(' › ')[0])
-      return { code, moduleId: outer?.id, detail: full, ...(full.includes(' › ') ? {} : { fieldId }) }
-    }
-    const unpriced = unpricedModels(project, isLocal).map(priceProblem('no-price', 'priceIn'))
-    const backups = unpricedBackups(project, isLocal).map(priceProblem('backup-no-price', 'backupPriceIn'))
-    return [...validate(project, builtinModules, 0, fieldCtx), ...unpriced, ...backups]
-  }, [project, fieldCtx])
+  /** I problemi di un progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
+   *  Lo stesso conto per la barra di stato e per gli annunci di apertura e di creazione. */
+  const problemsOf = useCallback(
+    (of: Project): Problem[] => {
+      const isLocal = (id: string) => fieldCtx.localProfile(id) === true
+      // Un modulo in cima porta al campo del prezzo; uno dentro un progetto incluso porta al modulo che lo contiene.
+      const priceProblem = (code: 'no-price' | 'backup-no-price', fieldId: string) => (full: string): Problem => {
+        const outer = of.modules.find((m) => m.name === full.split(' › ')[0])
+        return { code, moduleId: outer?.id, detail: full, ...(full.includes(' › ') ? {} : { fieldId }) }
+      }
+      const unpriced = unpricedModels(of, isLocal).map(priceProblem('no-price', 'priceIn'))
+      const backups = unpricedBackups(of, isLocal).map(priceProblem('backup-no-price', 'backupPriceIn'))
+      return [...validate(of, builtinModules, 0, fieldCtx), ...unpriced, ...backups]
+    },
+    [fieldCtx],
+  )
+  const problems = useMemo(() => problemsOf(project), [project, problemsOf])
   const tree = useMemo(() => outline(project), [project])
   const flat = useMemo(() => flatten(tree), [tree])
   const [activeKey, setActiveKey] = useState('0')
@@ -688,7 +694,7 @@ export function App(props: {
     // Il progetto vuoto appena creato dalla pagina Progetti si riempie lì: stesso file, stesso nome, stesso id.
     const fill = project.modules.length === 0 && file.path !== null && services
     const next = fill ? { ...built, id: project.id, name: project.name } : { ...built, id: newProjectId() }
-    const todo = validate(next, builtinModules).length
+    const todo = problemsOf(next).length
     if (fill && file.path) {
       const path = await services.saveProject(file.path, serializeProject(next), next.id).catch(() => null)
       replaceProject(next, path ?? file.path)
@@ -705,7 +711,7 @@ export function App(props: {
     const model = found?.ok ? found.models[0] : undefined
     if (model) for (const id of template.modelModules) next = updateConfig(next, id, 'model', model)
     // Se resta altro da scegliere, per esempio una cartella, lo dice invece di invitare a eseguire.
-    const todo = model ? validate(next, builtinModules).length : 0
+    const todo = model ? problemsOf(next).length : 0
     await placeNew(next)
     announce(
       `${t('tpl.created', { name: template.name, modules: String(next.modules.length) })} ${
@@ -757,7 +763,7 @@ export function App(props: {
     // Le impostazioni che il tipo di un modulo non dichiara non devono poter cambiare nulla: si tolgono, e si dice dove.
     const { project: sane, dropped } = sanitizeProject(loaded.project)
     replaceProject(sane, opened.path)
-    const count = validate(sane, builtinModules).length
+    const count = problemsOf(sane).length
     announce(
       [
         t(count === 1 ? 'file.opened.one' : 'file.opened.other', {

@@ -254,7 +254,7 @@ Serve un server MCP installato da te. Nessun server di altri è stato provato.
 | 19.4 | Ctrl+Z | "Annullato: Cambio dei limiti." |
 | 19.5 | Scrivi una parola al posto di un numero, Invio | "Valori non validi: servono numeri maggiori di zero. Non è cambiato nulla." |
 
-Se hai un servizio a chiave, scrivi i suoi due prezzi nelle proprietà avanzate del Modello e controlla che la spesa detta dal Registro somigli a quella del servizio: non è mai stato fatto.
+Se hai un servizio a chiave, scrivi i suoi due prezzi nella scheda Costi e riserva del Modello e controlla che la spesa detta dal Registro somigli a quella del servizio: non è mai stato fatto.
 
 ## 20. Passo per passo e ripresa
 

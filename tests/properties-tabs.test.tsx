@@ -126,6 +126,12 @@ describe('le Proprietà a schede', () => {
     expect(within(props()).queryByRole('button', { name: 'Nascondi le impostazioni avanzate' })).toBeNull()
   })
 
+  it('il messaggio del prezzo mancante dice in quale scheda scriverlo', async () => {
+    await open(DEFAULT_SETTINGS, 1)
+    select('Agente')
+    await waitFor(() => expect(within(props()).getByRole('button', { name: /Scrivi il prezzo nella scheda Costi e riserva/ })).toBeTruthy())
+  })
+
   it('scegliere un servizio di riserva fa comparire i suoi campi, lo dice, e il fuoco resta sulla scelta', async () => {
     const user = await open()
     select('Classifica')
