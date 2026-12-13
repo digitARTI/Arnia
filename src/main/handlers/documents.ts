@@ -9,6 +9,7 @@
 //
 // Le cartelle stanno nel file del progetto, quindi l'impronta di un'automazione consentita le comprende (collegarne
 // una chiede di nuovo il consenso); i caricati no.
+import { realpathSync } from 'node:fs'
 import type { IndexStatus } from '../../documents/indexer'
 import { isAbsolutePath } from '../../shared/paths'
 import type { Project } from '../../shared/project'
@@ -30,6 +31,8 @@ export type DocumentsTexts = Pick<
   | 'documentsBadFolder'
   | 'documentsCopyFailed'
   | 'documentsUploadMissing'
+  | 'documentsOtherFolder'
+  | 'documentsNotLinked'
   | 'uploadBadName'
   | 'uploadNotAFile'
   | 'uploadUnreadable'
@@ -57,8 +60,8 @@ export interface DocumentsHandlerDeps<Owner = unknown> {
     resume(projectId: string): Promise<void>
     rebuild(projectId: string): Promise<void>
   }
-  /** La finestra di sistema per una cartella; null se la persona annulla. */
-  chooseFolder(owner: Owner | undefined): Promise<string | null>
+  /** La finestra di sistema per una cartella, aperta su `defaultPath` se c'è; null se la persona annulla. */
+  chooseFolder(owner: Owner | undefined, defaultPath?: string): Promise<string | null>
   /** La finestra di sistema per uno o più file; vuoto se la persona annulla. */
   chooseFiles(owner: Owner | undefined): Promise<string[]>
   /** Letta subito dopo la scelta: macOS chiede il permesso adesso, con la persona davanti. */
@@ -70,6 +73,22 @@ export interface DocumentsHandlerDeps<Owner = unknown> {
 type Failure = { ok: false; message: string }
 
 const isString = (value: unknown): value is string => typeof value === 'string'
+
+/** Il percorso vero (senza collegamenti simbolici), o null se non si risolve. */
+function realOf(path: string): string | null {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return null
+  }
+}
+
+/** Due percorsi indicano la stessa cartella: uguali, o con lo stesso percorso vero. */
+function samePlace(a: string, b: string): boolean {
+  if (a === b) return true
+  const ra = realOf(a)
+  return ra !== null && ra === realOf(b)
+}
 
 /**
  * L'errore del processo in una frase per la persona. Si legge solo il codice: il messaggio del processo non va mai
@@ -172,6 +191,29 @@ export function createDocumentsHandlers<Owner = unknown>(deps: DocumentsHandlerD
       deps.grants.addFolder(project.id, folder)
       await resync(file as string, updated)
       return { ok: true as const, added: folder }
+    },
+
+    /**
+     * Autorizza su questo computer una cartella già collegata (per esempio un progetto arrivato da un altro computer).
+     * Solo con la finestra di sistema, aperta su quella cartella: se la persona sceglie proprio lei (stesso percorso
+     * vero) vale per questo progetto; un'altra cartella non cambia nulla, e lo si dice. Il file del progetto non cambia.
+     */
+    'documents:authorize': async (file: unknown, path: unknown, owner?: Owner) => {
+      if (!isString(path)) return { ok: false as const, message: t().documentsBadFolder }
+      const project = await projectOf(file)
+      if (!project) return noProject()
+      if (!(project.documents?.folders ?? []).some((f) => f.path === path)) return { ok: false as const, message: t().documentsNotLinked }
+      const chosen = await deps.chooseFolder(owner, path)
+      if (!chosen) return { ok: true as const, authorized: false }
+      if (!samePlace(chosen, path)) return { ok: false as const, message: t().documentsOtherFolder }
+      try {
+        deps.probeFolder?.(path)
+      } catch {
+        return { ok: false as const, message: t().documentsFolderUnreadable }
+      }
+      deps.grants.addFolder(project.id, path)
+      await resync(file as string, project)
+      return { ok: true as const, authorized: true }
     },
 
     /** Toglie la cartella dal progetto. L'autorizzazione resta: può servire ad altri moduli dello stesso progetto. */

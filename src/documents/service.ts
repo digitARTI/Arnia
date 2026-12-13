@@ -34,7 +34,7 @@ import { createEmbedder, EMBEDDER_MODEL, type Embedder } from './embedder'
 import { extract as realExtract, kindOf } from './extract'
 import { createIndexer, MAX_BYTES, type Indexer, type IndexerDeps, type LogLevel } from './indexer'
 import { createOcr, type Ocr } from './ocr'
-import { searchProject } from './search'
+import { searchProject, vectorsMode } from './search'
 import { DocumentStore, tryLoadSqliteVec } from './store'
 import { watchSources, type SourceWatcher, type WatchFn } from './watch'
 
@@ -185,7 +185,7 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         roots: (id) => roots.get(id) ?? uploads,
         clock,
         onStatus: (status) => {
-          if (!closed) deps.send({ type: 'status.changed', projectId, status })
+          if (!closed) deps.send({ type: 'status.changed', projectId, status: { ...status, vectors: vectorsMode(emb !== null, status.needsVectors, store.vec) } })
         },
         onLog: log,
       })
@@ -365,8 +365,11 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
           searchProject({ store: project.store, embedder: emb, status: () => project.indexer.status() }, { query, mode, maxChars }),
         )
       }
-      case 'status':
-        return (await ensure(message.projectId, false)).indexer.status()
+      case 'status': {
+        const project = await ensure(message.projectId, false)
+        const status = project.indexer.status()
+        return { ...status, vectors: vectorsMode((await getEmbedder()) !== null, status.needsVectors, project.store.vec) }
+      }
       case 'skipped':
         return (await ensure(message.projectId, true)).indexer.skipped()
       case 'pause': {

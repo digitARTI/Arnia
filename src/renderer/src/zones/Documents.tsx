@@ -233,14 +233,17 @@ export function Documents(props: {
     return reply
   }
 
-  const addFolder = async (authorizing?: string) => {
+  const addFolder = async () => {
     const reply = await changeFolders(() => api.addFolder(file))
-    if (!reply?.added) return
-    say(
-      reply.added === authorizing
-        ? t('documents.authorized', { path: reply.added })
-        : t('documents.linked', { path: reply.added }),
-    )
+    if (reply?.added) say(t('documents.linked', { path: reply.added }))
+  }
+
+  /** Autorizza una cartella già collegata: il file del progetto non cambia, quindi niente salvataggio prima. */
+  const authorize = async (path: string) => {
+    const reply = await run(() => api.authorize(file, path))
+    if (!reply) return
+    await refresh()
+    if (reply.authorized) say(t('documents.authorized', { path }))
   }
 
   const removeFolder = async (path: string) => {
@@ -353,7 +356,7 @@ export function Documents(props: {
               {!f.authorized && <span className="documents-flag">{t('documents.toAuthorize')}</span>}
               <span className="documents-row-actions">
                 {!f.authorized && (
-                  <button type="button" aria-label={t('documents.authorize.label', { path: f.path })} onClick={() => void addFolder(f.path)}>
+                  <button type="button" aria-label={t('documents.authorize.label', { path: f.path })} onClick={() => void authorize(f.path)}>
                     {t('documents.authorize')}
                   </button>
                 )}

@@ -82,11 +82,17 @@ function everything(store: DocumentStore, maxChars: number): Pick<KnowledgeResul
   return { ...picked, cut: picked.cut || more }
 }
 
+/** Come si cerca per significato: con sqlite-vec, in memoria (più lento) o per nulla (solo parole). */
+export function vectorsMode(hasEmbedder: boolean, needsVectors: boolean, vec: boolean): NonNullable<KnowledgeResult['vectors']> {
+  if (!hasEmbedder || needsVectors) return 'assenti'
+  return vec ? 'sqlite-vec' : 'memoria'
+}
+
 export async function searchProject(deps: SearchDeps, req: SearchRequest): Promise<KnowledgeResult> {
   const { store, embedder } = deps
   const status = deps.status()
-  const semantic = embedder !== null && !status.needsVectors
-  const vectors: KnowledgeResult['vectors'] = semantic ? (store.vec ? 'sqlite-vec' : 'memoria') : 'assenti'
+  const vectors = vectorsMode(embedder !== null, status.needsVectors, store.vec)
+  const semantic = vectors !== 'assenti'
   if (req.mode === 'all') return { ...everything(store, req.maxChars), ...about(store, status, vectors) }
 
   // 1. Parole: prima la frase intera, poi le parole che contano.

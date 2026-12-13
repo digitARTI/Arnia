@@ -1,7 +1,7 @@
 // @vitest-environment node
 // La sezione Documenti nel principale: cartelle collegate, file caricati, stato, consenso delle automazioni e
 // archivi dei progetti eliminati.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Grants } from '../src/main/grants'
 import { automationFingerprint } from '../src/main/handlers/automations'
@@ -63,14 +63,16 @@ function setup(opts: { folder?: string | null; files?: string[]; hostFails?: str
   }
   const probed: string[] = []
   const owners: unknown[] = []
+  const defaults: (string | undefined)[] = []
   const handlers = createDocumentsHandlers({
     userData,
     t: () => texts[opts.lang ?? 'it'],
     projects: store,
     grants,
     host,
-    chooseFolder: async (owner: unknown) => {
+    chooseFolder: async (owner: unknown, defaultPath?: string) => {
       owners.push(owner)
+      defaults.push(defaultPath)
       return opts.folder === undefined ? join(root, 'cartella') : opts.folder
     },
     chooseFiles: async (owner: unknown) => {
@@ -85,7 +87,26 @@ function setup(opts: { folder?: string | null; files?: string[]; hostFails?: str
     if (!loaded.ok) throw new Error('progetto non valido')
     return loaded.project
   }
-  return { root, userData, dir, store, grants, host, calls, sent, probed, owners, handlers, read }
+  return { root, userData, dir, store, grants, host, calls, sent, probed, owners, defaults, handlers, read }
+}
+
+/** Gli stessi gestori dello stesso setup, con la finestra di sistema che sceglie `folder` (null: annullata). */
+function withFolder(s: ReturnType<typeof setup>, folder: string | null) {
+  return createDocumentsHandlers({
+    userData: s.userData,
+    t: () => texts.it,
+    projects: s.store,
+    grants: s.grants,
+    host: s.host,
+    chooseFolder: async (owner: unknown, defaultPath?: string) => {
+      s.owners.push(owner)
+      s.defaults.push(defaultPath)
+      return folder
+    },
+    chooseFiles: async () => [],
+    probeFolder: (f) => void s.probed.push(f),
+    sendStatus: (projectFile, status) => void s.sent.push({ projectFile, status }),
+  })
 }
 
 describe('la sezione Documenti nel principale', () => {
@@ -105,6 +126,60 @@ describe('la sezione Documenti nel principale', () => {
     // Una seconda volta la stessa cartella non si ripete.
     await s.handlers['documents:addFolder'](file)
     expect(s.read(file).documents?.folders).toHaveLength(1)
+  })
+
+  describe('autorizzare una cartella già collegata', () => {
+    it('la finestra si apre sulla cartella; scelta proprio quella, si autorizza solo per il progetto senza cambiare il file', async () => {
+      const s = setup()
+      const real = join(s.root, 'archivio')
+      mkdirSync(real)
+      const folder = join(s.root, 'scorciatoia')
+      symlinkSync(real, folder)
+      const p = emptyProject('Uno')
+      const { file } = await s.store.create({ ...p, documents: { folders: [{ path: folder, recursive: true }] } })
+      const before = readFileSync(join(s.dir, file), 'utf8')
+      // La persona sceglie la cartella vera dietro il collegamento: è la stessa.
+      const handlers = withFolder(s, real)
+      expect(await handlers['documents:authorize'](file, folder, 'finestra-1')).toEqual({ ok: true, authorized: true })
+      expect(s.defaults.at(-1)).toBe(folder)
+      expect(s.owners.at(-1)).toBe('finestra-1')
+      expect(s.grants.hasFolder(p.id, folder)).toBe(true)
+      expect(readFileSync(join(s.dir, file), 'utf8')).toBe(before)
+      expect(s.calls.at(-1)).toEqual({ type: 'open', projectId: p.id, sources: [{ kind: 'folder', path: folder, recursive: true }, { kind: 'uploads' }] })
+    })
+
+    it('un’altra cartella non autorizza nulla, non cambia il progetto e lo dice', async () => {
+      const s = setup()
+      const folder = join(s.root, 'archivio')
+      mkdirSync(folder)
+      mkdirSync(join(s.root, 'altra'))
+      const p = emptyProject('Uno')
+      const { file } = await s.store.create({ ...p, documents: { folders: [{ path: folder, recursive: true }] } })
+      const before = readFileSync(join(s.dir, file), 'utf8')
+      const handlers = withFolder(s, join(s.root, 'altra'))
+      expect(await handlers['documents:authorize'](file, folder)).toEqual({ ok: false, message: texts.it.documentsOtherFolder })
+      expect(s.grants.hasFolder(p.id, folder)).toBe(false)
+      expect(s.grants.hasFolder(p.id, join(s.root, 'altra'))).toBe(false)
+      expect(readFileSync(join(s.dir, file), 'utf8')).toBe(before)
+      expect(s.calls).toEqual([])
+    })
+
+    it('la finestra annullata non autorizza; una cartella non collegata non apre nemmeno la finestra', async () => {
+      const s = setup()
+      const folder = join(s.root, 'archivio')
+      mkdirSync(folder)
+      const p = emptyProject('Uno')
+      const { file } = await s.store.create({ ...p, documents: { folders: [{ path: folder, recursive: true }] } })
+      expect(await withFolder(s, null)['documents:authorize'](file, folder)).toEqual({ ok: true, authorized: false })
+      expect(s.grants.hasFolder(p.id, folder)).toBe(false)
+      const opened = s.defaults.length
+      expect(await withFolder(s, folder)['documents:authorize'](file, join(s.root, 'mai-collegata'))).toEqual({
+        ok: false,
+        message: texts.it.documentsNotLinked,
+      })
+      expect(s.defaults.length).toBe(opened)
+      expect(await s.handlers['documents:authorize'](file, 42)).toMatchObject({ ok: false })
+    })
   })
 
   it('la finestra annullata non cambia nulla; un percorso non assoluto si rifiuta', async () => {

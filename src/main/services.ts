@@ -316,10 +316,10 @@ export function registerServices(): Services {
     grants,
     host: documents,
     // Sopra la finestra che ha chiesto; senza, quella in primo piano.
-    chooseFolder: async (owner) => {
+    chooseFolder: async (owner, defaultPath) => {
       if (fixedFolder) return fixedFolder
       const win = owner ?? currentWindow()
-      const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
+      const options = { properties: ['openDirectory' as const, 'createDirectory' as const], ...(defaultPath ? { defaultPath } : {}) }
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
     },
@@ -337,6 +337,7 @@ export function registerServices(): Services {
   ipcMain.handle('documents:status', (_event, file: unknown) => documentsHandlers['documents:status'](file))
   ipcMain.handle('documents:skipped', (_event, file: unknown) => documentsHandlers['documents:skipped'](file))
   ipcMain.handle('documents:addFolder', (event, file: unknown) => documentsHandlers['documents:addFolder'](file, windowOf(event.sender)))
+  ipcMain.handle('documents:authorize', (event, file: unknown, path: unknown) => documentsHandlers['documents:authorize'](file, path, windowOf(event.sender)))
   ipcMain.handle('documents:removeFolder', (_event, file: unknown, path: unknown) => documentsHandlers['documents:removeFolder'](file, path))
   ipcMain.handle('documents:upload', (event, file: unknown) => documentsHandlers['documents:upload'](file, windowOf(event.sender)))
   ipcMain.handle('documents:removeUpload', (_event, file: unknown, name: unknown) => documentsHandlers['documents:removeUpload'](file, name))

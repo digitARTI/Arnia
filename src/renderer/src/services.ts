@@ -60,7 +60,7 @@ export interface Draft {
  * Lo stato dell'archivio dei Documenti di un progetto, come lo manda il processo dei documenti. `vectors`, se c'è,
  * dice come cerca per significato: 'memoria' più lenta, 'assenti' solo per parole.
  */
-export type DocumentsIndexStatus = z.infer<typeof indexStatus> & { vectors?: 'sqlite-vec' | 'memoria' | 'assenti' }
+export type DocumentsIndexStatus = z.infer<typeof indexStatus>
 /** Una cartella collegata, con l'autorizzazione su questo computer. */
 export interface DocumentFolderInfo {
   path: string
@@ -82,6 +82,11 @@ export interface DocumentsApi {
   skipped(projectFile: string): Promise<{ ok: true; skipped: { name: string; reason: string }[] } | DocumentsFailure>
   /** Finestra di sistema; `added` null se la persona rinuncia. Scrive la cartella nel file del progetto. */
   addFolder(projectFile: string): Promise<{ ok: true; added: string | null } | DocumentsFailure>
+  /**
+   * Autorizza su questo computer una cartella già collegata: la finestra di sistema si apre su quella cartella, e
+   * vale solo se la persona sceglie proprio lei. `authorized` false se la persona annulla. Il progetto non cambia.
+   */
+  authorize(projectFile: string, path: string): Promise<{ ok: true; authorized: boolean } | DocumentsFailure>
   /** Toglie il collegamento (mai i file) dal file del progetto. */
   removeFolder(projectFile: string, path: string): Promise<{ ok: true } | DocumentsFailure>
   upload(projectFile: string): Promise<{ ok: true; added: string[]; refused: { name: string; reason: string }[] } | DocumentsFailure>
@@ -278,6 +283,7 @@ export function documentsStatusOf(message: unknown): { projectFile: string; stat
   if (!COUNTS.every((k) => Number.isInteger(status[k]) && (status[k] as number) >= 0)) return null
   if (!FLAGS.every((k) => typeof status[k] === 'boolean')) return null
   if (status.current !== null && typeof status.current !== 'string') return null
+  if (status.vectors !== undefined && !['sqlite-vec', 'memoria', 'assenti'].includes(status.vectors as string)) return null
   return { projectFile: message.projectFile, status: status as unknown as DocumentsIndexStatus }
 }
 

@@ -74,6 +74,8 @@ export const indexStatus = z.strictObject({
   current: z.string().nullable(),
   truncated: z.boolean(),
   ocrUnavailable: z.boolean(),
+  /** Come si cerca per significato (la regola di searchProject): lo aggiunge il processo a ogni stato. */
+  vectors: z.enum(['sqlite-vec', 'memoria', 'assenti']).optional(),
 })
 
 const names = z.array(z.string())

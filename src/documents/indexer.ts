@@ -37,6 +37,8 @@ export interface IndexStatus {
   truncated: boolean
   /** L'OCR del sistema non risponde: le pagine scansionate restano senza testo. */
   ocrUnavailable: boolean
+  /** Come si cerca per significato: non lo sa l'indicizzatore, lo aggiunge il servizio (vectorsMode). */
+  vectors?: 'sqlite-vec' | 'memoria' | 'assenti'
 }
 
 export interface IndexLimits {

@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld('arnia', {
     status: (projectFile: string) => ipcRenderer.invoke('documents:status', projectFile),
     skipped: (projectFile: string) => ipcRenderer.invoke('documents:skipped', projectFile),
     addFolder: (projectFile: string) => ipcRenderer.invoke('documents:addFolder', projectFile),
+    authorize: (projectFile: string, path: string) => ipcRenderer.invoke('documents:authorize', projectFile, path),
     removeFolder: (projectFile: string, path: string) => ipcRenderer.invoke('documents:removeFolder', projectFile, path),
     upload: (projectFile: string) => ipcRenderer.invoke('documents:upload', projectFile),
     removeUpload: (projectFile: string, name: string) => ipcRenderer.invoke('documents:removeUpload', projectFile, name),

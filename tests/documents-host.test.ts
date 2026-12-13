@@ -303,6 +303,18 @@ describe('il processo dei documenti visto dal principale', () => {
     expect(logs.some((l) => l.text.includes('SEGRETO'))).toBe(false)
   })
 
+  it('lo stato porta come si cerca per significato; un valore sconosciuto non passa', async () => {
+    const { host, children, statuses } = setup()
+    await host.open('p1', [{ kind: 'uploads' }])
+    children[0].answers.status = { ...status, vectors: 'memoria' }
+    expect(await host.status('p1')).toEqual({ ...status, vectors: 'memoria' })
+    children[0].emit({ type: 'status.changed', projectId: 'p1', status: { ...status, vectors: 'assenti' } })
+    children[0].emit({ type: 'status.changed', projectId: 'p1', status: { ...status, vectors: 'veloce' } })
+    expect(statuses).toEqual([{ projectId: 'p1', status: { ...status, vectors: 'assenti' } }])
+    children[0].answers.status = { ...status, vectors: 'veloce' }
+    await expect(host.status('p1')).rejects.toMatchObject({ code: 'bad-message' })
+  })
+
   it('senza onLog i messaggi non validi vanno sulla console', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const children: FakeChild[] = []

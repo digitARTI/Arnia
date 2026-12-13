@@ -8,7 +8,7 @@ import type { Embedder } from '../src/documents/embedder'
 import { extract as realExtract } from '../src/documents/extract'
 import type { Ocr } from '../src/documents/ocr'
 import { createDocumentsService, type DocumentsService } from '../src/documents/service'
-import type { FromDocuments } from '../src/shared/documents-protocol'
+import { parseFromDocuments, type FromDocuments } from '../src/shared/documents-protocol'
 import { cartellaTemporanea } from './fixtures/cartelle'
 
 const fixture = (name: string) => join(__dirname, 'fixtures', 'documenti', name)
@@ -215,6 +215,35 @@ describe('il processo dei documenti', () => {
     expect(logs.filter((m) => m.type === 'log' && m.text.includes('niente sqlite-vec'))).toHaveLength(1)
     // Il registro non porta mai la domanda né il contenuto dei file.
     expect(logs.some((m) => m.type === 'log' && /locazione|marzo/.test(m.text))).toBe(false)
+  })
+
+  it('lo stato dice come cerca per significato: in memoria senza sqlite-vec, solo parole senza modello', async () => {
+    const lenta = setup({ loadVec: () => ({ ok: false, error: 'niente sqlite-vec' }) })
+    await lenta.hello()
+    mkdirSync(lenta.uploads('p1'), { recursive: true })
+    writeFileSync(join(lenta.uploads('p1'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    await lenta.request('project.open', { projectId: 'p1', sources: [{ kind: 'uploads' }] })
+    await lenta.settled('p1', 1)
+    expect(await lenta.request('status', { projectId: 'p1' })).toMatchObject({ ok: true, body: { vectors: 'memoria' } })
+    // Anche gli stati mandati da soli lo dicono, e passano la convalida del protocollo.
+    const changed = lenta.sent.filter((m) => m.type === 'status.changed')
+    expect(changed.length).toBeGreaterThan(0)
+    for (const m of changed) {
+      expect(m.type === 'status.changed' && m.status.vectors).toBe('memoria')
+      expect(parseFromDocuments(m).ok).toBe(true)
+    }
+    const senza = setup({
+      embedder: async () => {
+        throw new Error('modello mancante')
+      },
+      loadVec: () => ({ ok: false, error: 'niente sqlite-vec' }),
+    })
+    await senza.hello()
+    mkdirSync(senza.uploads('p2'), { recursive: true })
+    writeFileSync(join(senza.uploads('p2'), 'contratto.txt'), 'Il contratto di locazione scade a marzo.')
+    await senza.request('project.open', { projectId: 'p2', sources: [{ kind: 'uploads' }] })
+    await senza.settled('p2', 1)
+    expect(await senza.request('status', { projectId: 'p2' })).toMatchObject({ ok: true, body: { vectors: 'assenti' } })
   })
 
   it('manda gli stati della lettura al principale', async () => {

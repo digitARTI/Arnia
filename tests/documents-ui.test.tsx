@@ -6,7 +6,7 @@ import axe from 'axe-core'
 import { App } from '../src/renderer/src/App'
 import { Documents, SKIP_REASONS, type Clock } from '../src/renderer/src/zones/Documents'
 import { translator } from '../src/renderer/src/i18n'
-import type { DocumentFolderInfo, DocumentsApi, DocumentsIndexStatus } from '../src/renderer/src/services'
+import { documentsStatusOf, type DocumentFolderInfo, type DocumentsApi, type DocumentsIndexStatus } from '../src/renderer/src/services'
 import { emptyProject } from '../src/renderer/src/util'
 import { serializeProject, type Project } from '../src/shared/project'
 import { fakeShellServices } from './fixtures/shell-services'
@@ -28,7 +28,9 @@ const idle = (patch: Partial<DocumentsIndexStatus> = {}): DocumentsIndexStatus =
 })
 
 /** Un'API dei Documenti finta: lo stato si cambia da fuori, gli eventi si mandano con `emit`. */
-function fakeDocs(start: { status?: DocumentsIndexStatus; folders?: DocumentFolderInfo[]; uploads?: string[]; message?: string } = {}) {
+function fakeDocs(
+  start: { status?: DocumentsIndexStatus; folders?: DocumentFolderInfo[]; uploads?: string[]; message?: string; refuseAuthorize?: boolean } = {},
+) {
   const calls: string[] = []
   let handler: ((file: string, status: DocumentsIndexStatus) => void) | null = null
   const state = { status: start.status ?? idle(), folders: start.folders ?? [], uploads: start.uploads ?? [] }
@@ -50,6 +52,12 @@ function fakeDocs(start: { status?: DocumentsIndexStatus; folders?: DocumentFold
       calls.push('addFolder')
       state.folders = [...state.folders, { path: '/Documenti/Nuovi', recursive: true, authorized: true }]
       return { ok: true, added: '/Documenti/Nuovi' }
+    },
+    authorize: async (_file, path) => {
+      calls.push(`authorize ${path}`)
+      if (start.refuseAuthorize) return { ok: false, message: 'Hai scelto un’altra cartella.' }
+      state.folders = state.folders.map((f) => (f.path === path ? { ...f, authorized: true } : f))
+      return { ok: true, authorized: true }
     },
     removeFolder: async (_file, path) => {
       calls.push(`removeFolder ${path}`)
@@ -277,13 +285,40 @@ describe('la sezione Documenti', () => {
     expect(screen.getByText('I file caricati restano su questo computer.')).toBeTruthy()
   })
 
-  it('una cartella da autorizzare ha «Autorizza»', async () => {
+  it('una cartella da autorizzare ha «Autorizza», che autorizza proprio quella', async () => {
     const user = userEvent.setup()
     const docs = fakeDocs({ folders: [{ path: '/Altrove/Archivio', recursive: true, authorized: false }] })
     await show(docs)
+    const said = spoken()
     expect(screen.getByText(/da autorizzare/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove/Archivio' }))
-    await waitFor(() => expect(docs.calls).toContain('addFolder'))
+    await waitFor(() => expect(docs.calls).toContain('authorize /Altrove/Archivio'))
+    expect(docs.calls).not.toContain('addFolder')
+    await waitFor(() => expect(said).toContain('Cartella /Altrove/Archivio autorizzata su questo computer.'))
+    expect(screen.queryByText(/da autorizzare/)).toBeNull()
+  })
+
+  it('se nella finestra si sceglie un’altra cartella, Autorizza lo dice e non cambia nulla', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ folders: [{ path: '/Altrove/Archivio', recursive: true, authorized: false }], refuseAuthorize: true })
+    await show(docs)
+    const said = spoken()
+    await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove/Archivio' }))
+    await waitFor(() => expect(said).toContain('Hai scelto un’altra cartella.'))
+    expect(screen.getByText(/da autorizzare/)).toBeTruthy()
+  })
+
+  it('senza sqlite-vec o senza modello, lo stato del processo fa vedere la nota giusta', async () => {
+    const docs = fakeDocs({ status: { ...idle({ ready: 3, total: 3 }), vectors: 'assenti' } })
+    await show(docs)
+    expect(document.body.textContent).toContain(t('documents.vectors.assenti'))
+  })
+
+  it('un evento di stato si accetta con il modo di ricerca valido, non con uno sconosciuto', () => {
+    const status = idle({ ready: 1, total: 1 })
+    expect(documentsStatusOf({ projectFile: FILE, status: { ...status, vectors: 'memoria' } })?.status.vectors).toBe('memoria')
+    expect(documentsStatusOf({ projectFile: FILE, status: { ...status, vectors: 'veloce' } })).toBeNull()
+    expect(documentsStatusOf({ projectFile: FILE, status })).not.toBeNull()
   })
 
   it('Metti in pausa diventa Riprendi', async () => {

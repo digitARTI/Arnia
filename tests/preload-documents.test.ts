@@ -48,6 +48,7 @@ describe('preload dei Documenti', () => {
     expect(await call('status', 'a.arnia.json')).toEqual({ kind: 'invoke', channel: 'documents:status', args: ['a.arnia.json'] })
     expect(await call('skipped', 'a.arnia.json')).toEqual({ kind: 'invoke', channel: 'documents:skipped', args: ['a.arnia.json'] })
     expect(await call('addFolder', 'a.arnia.json')).toEqual({ kind: 'invoke', channel: 'documents:addFolder', args: ['a.arnia.json'] })
+    expect(await call('authorize', 'a.arnia.json', '/x')).toEqual({ kind: 'invoke', channel: 'documents:authorize', args: ['a.arnia.json', '/x'] })
     expect(await call('removeFolder', 'a.arnia.json', '/x')).toEqual({ kind: 'invoke', channel: 'documents:removeFolder', args: ['a.arnia.json', '/x'] })
     expect(await call('upload', 'a.arnia.json')).toEqual({ kind: 'invoke', channel: 'documents:upload', args: ['a.arnia.json'] })
     expect(await call('removeUpload', 'a.arnia.json', 'n.pdf')).toEqual({ kind: 'invoke', channel: 'documents:removeUpload', args: ['a.arnia.json', 'n.pdf'] })
