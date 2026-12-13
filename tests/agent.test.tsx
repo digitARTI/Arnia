@@ -435,6 +435,7 @@ describe('modulo Agente nell’interfaccia', () => {
     await user.keyboard('{ArrowDown}')
     const properties = screen.getByRole('region', { name: 'Proprietà' })
     expect(problems()).toHaveLength(0)
+    await user.click(within(properties).getByRole('tab', { name: 'Cosa può usare' }))
     await user.click(within(properties).getByLabelText('Può leggere i file della cartella di lavoro'))
     expect(problems()).toHaveLength(1)
     const field = within(properties).getByLabelText<HTMLInputElement>('Cartella di lavoro (obbligatorio)')

@@ -37,7 +37,7 @@ describe('impostazioni', () => {
     act(() => screen.getAllByRole('treeitem')[1].focus())
     const properties = () => screen.getByRole('region', { name: 'Proprietà' })
     expect(within(properties()).queryByLabelText('Variabilità delle risposte')).toBeNull()
-    expect(within(properties()).getByRole('button', { name: 'Mostra altri 12 campi' })).toBeTruthy()
+    expect(within(properties()).getByRole('button', { name: 'Mostra le impostazioni avanzate' })).toBeTruthy()
 
     await user.keyboard(SETTINGS)
     const dialog = screen.getByRole('dialog', { name: 'Impostazioni' })

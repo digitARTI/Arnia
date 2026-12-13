@@ -57,6 +57,8 @@ test.describe('agente con la cartella di lavoro', () => {
     await finestreDiSistema(app, { cartella })
     await page.getByRole('treeitem', { name: /^Agente\./ }).focus()
     const proprieta = page.getByRole('form', { name: 'Proprietà di Agente' })
+    // La cartella sta nella scheda di ciò che l'Agente può usare.
+    await proprieta.getByRole('tab', { name: 'Cosa può usare' }).click()
     await proprieta.getByRole('button', { name: /^Scegli la cartella/ }).click()
     await expect(proprieta.getByRole('textbox', { name: /^Cartella di lavoro/ })).toHaveValue(cartella)
     return cartella

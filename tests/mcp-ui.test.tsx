@@ -275,6 +275,7 @@ describe('server MCP nell’interfaccia', () => {
     const { services } = fake([], [conti()])
     render(<App lang="it" initial={project({ servers: ['conti', 'altrove'] })} services={services} />)
     await user.keyboard('{ArrowDown}')
+    await user.click(await screen.findByRole('tab', { name: 'Cosa può usare' }))
     const group = await screen.findByRole('group', { name: 'Server MCP' })
     await waitFor(() => expect(within(group).getAllByRole('checkbox')).toHaveLength(2))
     const [first, second] = within(group).getAllByRole('checkbox') as HTMLInputElement[]
@@ -300,6 +301,7 @@ describe('server MCP nell’interfaccia', () => {
     }
     render(<App lang="it" initial={project({ servers: ['conti'] })} services={services} />)
     await user.keyboard('{ArrowDown}')
+    await user.click(await screen.findByRole('tab', { name: 'Cosa può usare' }))
     const group = await screen.findByRole('group', { name: 'Server MCP' })
     await within(group).findByLabelText('Conti, 3 strumenti')
     act(() => seen!('altro-progetto', { ...conti(), tools: [] }))

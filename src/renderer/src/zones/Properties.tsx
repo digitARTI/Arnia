@@ -1,8 +1,19 @@
 // Le Proprietà del modulo selezionato: un campo per ogni impostazione.
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { Sign } from '../../../shared/module-card'
-import { fieldNeeded, type FieldDef, type Lang, type ModuleDefinition } from '../../../shared/modules'
+import {
+  FIELD_TABS,
+  fieldNeeded,
+  tabsOf,
+  visibleFields,
+  type FieldContext,
+  type FieldDef,
+  type FieldTab,
+  type Lang,
+  type ModuleDefinition,
+} from '../../../shared/modules'
 import type { Translate } from '../i18n'
+import { Tabs } from '../Tabs'
 import { ModuleCard } from './ModuleCard'
 
 export function Properties(props: {
@@ -17,9 +28,17 @@ export function Properties(props: {
   /** I problemi di questo modulo: ognuno porta al suo campo. */
   problems: { text: string; fieldId?: string }[]
   onProblem: (fieldId?: string) => void
-  /** I campi in più sono aperti: di partenza in modalità avanzata, poi come li lascia la persona. */
+  /** Le impostazioni avanzate sono aperte: di partenza in modalità avanzata, poi come le lascia la persona. */
   moreOpen: boolean
   onMore: () => void
+  /** Che cosa si sa dei servizi: decide quali campi hanno effetto. */
+  fieldCtx: FieldContext
+  /** La scheda scelta: una sola per tutti i moduli, così passando a un altro modulo resta la stessa. */
+  tab: FieldTab
+  onTab: (tab: FieldTab) => void
+  announce: (text: string) => void
+  /** Apre la finestra dei server MCP. */
+  onAddServer: () => void
   config: Record<string, unknown>
   choices: (field: FieldDef) => { value: string; label: string }[] | undefined
   note: (field: FieldDef) => string
@@ -30,9 +49,51 @@ export function Properties(props: {
 }) {
   const { lang, t, def, config, onChange } = props
   const baseId = useId()
-  const extra = def.fields.filter((f) => f.advanced).length
-  const fields = def.fields.filter((f) => props.moreOpen || !f.advanced)
+  const fieldOf = (id?: string) => def.fields.find((f) => f.id === id)
+  // Un problema su un campo avanzato mostra da sé le impostazioni avanzate: il campo da correggere si deve vedere.
+  const advancedOpen = props.moreOpen || props.problems.some((p) => fieldOf(p.fieldId)?.advanced)
+  const fields = visibleFields(def, config, props.fieldCtx, { advanced: advancedOpen })
+  const hasAdvanced = visibleFields(def, config, props.fieldCtx, { advanced: true }).some((f) => f.advanced)
+  const tabs = tabsOf(def, fields)
+  const tabbed = tabs.length >= 2
+  const current = tabs.includes(props.tab) ? props.tab : tabs[0]
+  const inTab = (f: FieldDef) => !tabbed || (f.tab ?? 'main') === current
   const needed = (f: FieldDef) => fieldNeeded(f, config)
+  const tabLabel = (id: FieldTab) => {
+    const name = id === 'main' && def.mainTab ? def.mainTab[lang] : FIELD_TABS.find((x) => x.id === id)!.label[lang]
+    const n = props.problems.filter((p) => (fieldOf(p.fieldId)?.tab ?? 'main') === id && fieldOf(p.fieldId)).length
+    if (n === 0) return name
+    return n === 1 ? t('properties.tab.problems.one', { tab: name }) : t('properties.tab.problems.other', { tab: name, n: String(n) })
+  }
+
+  // Quando una scelta fa comparire o sparire campi lo si dice una volta; il fuoco resta sul controllo cambiato.
+  const shownIds = fields.map((f) => f.id).join(' ')
+  const before = useRef({ ids: shownIds, advanced: advancedOpen })
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    const was = before.current
+    before.current = { ids: shownIds, advanced: advancedOpen }
+    if (was.ids === shownIds || was.advanced !== advancedOpen) return
+    const old = new Set(was.ids.split(' '))
+    const now = new Set(shownIds.split(' '))
+    const names = (ids: string[]) => ids.map((id) => fieldOf(id)?.label[lang] ?? id).join(', ')
+    const appeared = [...now].filter((id) => !old.has(id))
+    const gone = [...old].filter((id) => !now.has(id))
+    const parts = [
+      appeared.length > 0 ? t('properties.shown', { fields: names(appeared) }) : '',
+      gone.length > 0 ? t('properties.hidden', { fields: names(gone) }) : '',
+    ].filter(Boolean)
+    if (parts.length > 0) props.announce(parts.join(' '))
+    // Il controllo con il fuoco è sparito con la sua scheda: il fuoco va alla scheda scelta.
+    if (document.activeElement === document.body) formRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- si guarda solo l'elenco dei campi a vista
+  }, [shownIds, advancedOpen])
+  /** Una riserva in rete senza prezzo non parte mai sotto un limite: "usa la riserva al limite" non ha effetto. */
+  const backupWithoutPrice = () => {
+    const backup = typeof config.backupProfile === 'string' ? config.backupProfile : ''
+    const priced = typeof config.backupPriceIn === 'number' || typeof config.backupPriceOut === 'number'
+    return backup !== '' && props.fieldCtx.localProfile(backup) === false && !priced
+  }
   const control = (f: FieldDef) => {
     const id = `${baseId}-${f.id}`
     const value = config[f.id] ?? ''
@@ -100,21 +161,9 @@ export function Properties(props: {
     }
     return <input {...common} type="text" value={String(value)} onChange={(e) => onChange(f, e.target.value)} />
   }
-  return (
-    <form aria-label={props.title} onSubmit={(e) => e.preventDefault()}>
-      <ModuleCard t={t} lang={lang} type={def.type} name={props.name} signs={props.signs} conditional={false} />
-      {props.problems.length > 0 && (
-        <ul className="problems module-problems">
-          {props.problems.map((p, i) => (
-            <li key={i}>
-              <button type="button" onClick={() => props.onProblem(p.fieldId)}>
-                {p.text}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {fields.map((f) => {
+  const fieldsView = (
+    <>
+      {fields.filter(inTab).map((f) => {
         if (f.kind !== 'servers') return null
         // Un gruppo di caselle: una per server. Resta visibile anche un server scelto che qui non c'è.
         const chosen = Array.isArray(config[f.id]) ? (config[f.id] as unknown[]).filter((s): s is string => typeof s === 'string') : []
@@ -122,10 +171,22 @@ export function Properties(props: {
           ...props.servers,
           ...chosen.filter((id) => !props.servers.some((s) => s.id === id)).map((id) => ({ id, label: t('mcp.field.missing', { id }) })),
         ]
+        if (entries.length === 0) {
+          // Nessun server su questo computer: niente gruppo vuoto, ma il modo di aggiungerne uno.
+          return (
+            <div key={f.id} className="field-empty">
+              <p className="hint" id={`${baseId}-${f.id}-help`}>
+                {f.label[lang]}: {t('mcp.field.none')}
+              </p>
+              <button type="button" data-field={f.id} aria-describedby={`${baseId}-${f.id}-help`} onClick={props.onAddServer}>
+                {t('mcp.field.add')}
+              </button>
+            </div>
+          )
+        }
         return (
           <fieldset key={f.id} data-field={f.id} aria-describedby={`${baseId}-${f.id}-help`}>
             <legend>{f.label[lang]}</legend>
-            {entries.length === 0 && <p className="hint">{t('mcp.field.none')}</p>}
             {entries.map((entry) => (
               <label key={entry.id} className="check">
                 <input
@@ -143,7 +204,7 @@ export function Properties(props: {
           </fieldset>
         )
       })}
-      {fields.filter((f) => f.kind !== 'servers').map((f) => (
+      {fields.filter((f) => f.kind !== 'servers' && inTab(f)).map((f) => (
         <div key={f.id}>
           <label htmlFor={`${baseId}-${f.id}`}>
             {f.label[lang]}
@@ -151,17 +212,46 @@ export function Properties(props: {
           </label>
           {control(f)}
           <p className="help" id={`${baseId}-${f.id}-help`}>
-            {[f.help[lang], props.note(f)].filter(Boolean).join(' ')}
+            {[f.help[lang], props.note(f), f.id === 'backupOnCap' && backupWithoutPrice() ? t('properties.backupOnCap.noPrice') : '']
+              .filter(Boolean)
+              .join(' ')}
           </p>
         </div>
       ))}
-      {extra > 0 && (
-        <button type="button" className="more-fields" aria-expanded={props.moreOpen} onClick={props.onMore}>
-          {props.moreOpen
-            ? t('properties.more.hide')
-            : extra === 1
-              ? t('properties.more.show.one')
-              : t('properties.more.show.other', { n: String(extra) })}
+    </>
+  )
+  return (
+    <form ref={formRef} aria-label={props.title} onSubmit={(e) => e.preventDefault()}>
+      <ModuleCard t={t} lang={lang} type={def.type} name={props.name} signs={props.signs} conditional={false} />
+      {props.problems.length > 0 && (
+        <ul className="problems module-problems">
+          {props.problems.map((p, i) => (
+            <li key={i}>
+              <button type="button" onClick={() => props.onProblem(p.fieldId)}>
+                {p.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {tabbed ? (
+        <Tabs
+          label={t('properties.tabs', { name: props.name })}
+          orientation="horizontal"
+          listClassName="tabs-row"
+          panelClassName="tabs-panel"
+          tabs={tabs.map((id) => ({ id, label: tabLabel(id) }))}
+          selected={current}
+          onSelect={props.onTab}
+        >
+          {fieldsView}
+        </Tabs>
+      ) : (
+        fieldsView
+      )}
+      {hasAdvanced && (
+        <button type="button" className="more-fields" aria-expanded={advancedOpen} onClick={props.onMore}>
+          {advancedOpen ? t('properties.more.hide') : t('properties.more.show')}
         </button>
       )}
     </form>

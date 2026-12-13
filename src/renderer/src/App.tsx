@@ -25,7 +25,7 @@ import type { McpServerInfo } from '../../shared/mcp'
 import { createHistory, record, redo, undo } from '../../shared/history'
 import { testModel } from '../../shared/modeltest'
 import type { ChatLine } from './Chat'
-import { builtinModules, type FieldContext, type Lang, type ModuleDefinition } from '../../shared/modules'
+import { builtinModules, type FieldContext, type FieldTab, type Lang, type ModuleDefinition } from '../../shared/modules'
 import { definitionOf } from '../../shared/modules'
 import { PROFILES } from '../../shared/openai'
 import { loadProject, serializeProject, type Project } from '../../shared/project'
@@ -232,6 +232,8 @@ export function App(props: {
   const tree = useMemo(() => outline(project), [project])
   const flat = useMemo(() => flatten(tree), [tree])
   const [activeKey, setActiveKey] = useState('0')
+  /** La scheda delle Proprietà: una sola per tutti i moduli. */
+  const [propertiesTab, setPropertiesTab] = useState<FieldTab>('main')
   const [focusRequest, setFocusRequest] = useState<{ moduleId: string; fieldId?: string } | null>(null)
   // I campi in più aperti o chiusi a mano, modulo per modulo, finché il programma resta aperto.
   const [moreOpen, setMoreOpen] = useState<ReadonlyMap<string, boolean>>(new Map())
@@ -1211,6 +1213,8 @@ export function App(props: {
     const module = project.modules.find((m) => m.id === request.moduleId)
     const field = module && defOf(module.id)?.fields.find((f) => f.id === request.fieldId)
     if (field?.advanced) setMoreOpen((now) => new Map(now).set(request.moduleId, true))
+    // Il campo sta in un'altra scheda: si apre quella.
+    if (field) setPropertiesTab(field.tab ?? 'main')
     setFocusRequest(request)
   }
 
@@ -1353,6 +1357,11 @@ export function App(props: {
                   .filter((p) => p.moduleId === selected.id)
                   .map((p) => ({ text: problemText(p), fieldId: p.fieldId }))}
                 onProblem={(fieldId) => goTo({ moduleId: selected.id, fieldId })}
+                fieldCtx={fieldCtx}
+                tab={propertiesTab}
+                onTab={setPropertiesTab}
+                announce={(text) => announce(text, false)}
+                onAddServer={() => (services ? setMcpStep({ step: 'list' }) : announce(t('run.unavailable'), false))}
                 moreOpen={moreOpen.get(selected.id) ?? settings.mode === 'advanced'}
                 onMore={() =>
                   setMoreOpen((now) => new Map(now).set(selected.id, !(now.get(selected.id) ?? settings.mode === 'advanced')))
