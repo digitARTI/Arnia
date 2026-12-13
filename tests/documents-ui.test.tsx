@@ -1,0 +1,453 @@
+// La sezione Documenti dell'editor: riepilogo, fonti, non letti con il motivo in parole, conferme e annunci
+// misurati (inizio, fine, uno al minuto), mai uno per file.
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import axe from 'axe-core'
+import { App } from '../src/renderer/src/App'
+import { Documents, SKIP_REASONS, type Clock } from '../src/renderer/src/zones/Documents'
+import { translator } from '../src/renderer/src/i18n'
+import type { DocumentFolderInfo, DocumentsApi, DocumentsIndexStatus } from '../src/renderer/src/services'
+import { emptyProject } from '../src/renderer/src/util'
+import { serializeProject, type Project } from '../src/shared/project'
+import { fakeShellServices } from './fixtures/shell-services'
+
+const t = translator('it')
+const FILE = 'pulito.arnia.json'
+
+const idle = (patch: Partial<DocumentsIndexStatus> = {}): DocumentsIndexStatus => ({
+  ready: 0,
+  reading: 0,
+  skipped: 0,
+  total: 0,
+  paused: false,
+  needsVectors: false,
+  current: null,
+  truncated: false,
+  ocrUnavailable: false,
+  ...patch,
+})
+
+/** Un'API dei Documenti finta: lo stato si cambia da fuori, gli eventi si mandano con `emit`. */
+function fakeDocs(start: { status?: DocumentsIndexStatus; folders?: DocumentFolderInfo[]; uploads?: string[]; message?: string } = {}) {
+  const calls: string[] = []
+  let handler: ((file: string, status: DocumentsIndexStatus) => void) | null = null
+  const state = { status: start.status ?? idle(), folders: start.folders ?? [], uploads: start.uploads ?? [] }
+  const api: DocumentsApi = {
+    status: async (file) => {
+      calls.push(`status ${file}`)
+      return start.message
+        ? { ok: false, message: start.message, folders: state.folders, uploads: state.uploads }
+        : { ok: true, status: state.status, folders: state.folders, uploads: state.uploads }
+    },
+    skipped: async () => ({
+      ok: true,
+      skipped: [
+        { name: 'contratto.pdf', reason: 'protected' },
+        { name: 'scansione.pdf', reason: 'ocr-language' },
+      ],
+    }),
+    addFolder: async () => {
+      calls.push('addFolder')
+      state.folders = [...state.folders, { path: '/Documenti/Nuovi', recursive: true, authorized: true }]
+      return { ok: true, added: '/Documenti/Nuovi' }
+    },
+    removeFolder: async (_file, path) => {
+      calls.push(`removeFolder ${path}`)
+      state.folders = state.folders.filter((f) => f.path !== path)
+      return { ok: true }
+    },
+    upload: async () => {
+      calls.push('upload')
+      return { ok: true, added: ['nota.txt'], refused: [] }
+    },
+    removeUpload: async (_file, name) => {
+      calls.push(`removeUpload ${name}`)
+      state.uploads = state.uploads.filter((u) => u !== name)
+      return { ok: true }
+    },
+    pause: async () => (calls.push('pause'), { ok: true }),
+    resume: async () => (calls.push('resume'), { ok: true }),
+    rebuild: async () => (calls.push('rebuild'), { ok: true }),
+    onStatus: (h) => {
+      handler = h
+      return () => {
+        handler = null
+      }
+    },
+  }
+  const emit = (status: DocumentsIndexStatus, file = FILE) => {
+    state.status = status
+    act(() => handler?.(file, status))
+  }
+  return { api, calls, emit, state }
+}
+
+/** Un orologio finto: il tempo avanza solo con `advance`, che fa scattare i promemoria scaduti. */
+function fakeClock() {
+  let now = 0
+  const timers = new Set<{ ms: number; next: number; fn: () => void }>()
+  const clock: Clock & { advance(ms: number): void } = {
+    now: () => now,
+    every(ms, fn) {
+      const timer = { ms, next: now + ms, fn }
+      timers.add(timer)
+      return () => timers.delete(timer)
+    },
+    advance(ms) {
+      const end = now + ms
+      for (;;) {
+        const due = [...timers].filter((x) => x.next <= end).sort((a, b) => a.next - b.next)[0]
+        if (!due) break
+        now = due.next
+        due.next += due.ms
+        act(() => due.fn())
+      }
+      now = end
+    },
+  }
+  return clock
+}
+
+/** Ogni testo scritto nella regione degli annunci della sezione, nell'ordine. */
+function spoken() {
+  const region = document.querySelector('[data-documents-live]')!
+  const said: string[] = []
+  // Ogni annuncio è un elemento nuovo nella regione: si contano quelli aggiunti, anche se arrivano tutti insieme.
+  const observer = new MutationObserver((records) => {
+    for (const record of records)
+      for (const node of record.addedNodes) {
+        const text = node.textContent?.trim()
+        if (text) said.push(text)
+      }
+  })
+  observer.observe(region, { childList: true })
+  return said
+}
+
+/** Lascia arrivare gli osservatori della pagina, che lavorano dopo il codice in corso. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+const show = async (docs: ReturnType<typeof fakeDocs>, clock?: Clock) => {
+  const view = render(<Documents t={t} api={docs.api} projectFile={FILE} clock={clock} />)
+  await waitFor(() => expect(docs.calls).toContain(`status ${FILE}`))
+  await screen.findByText(/document[oi] pront/)
+  return view
+}
+
+describe('la sezione Documenti', () => {
+  it('mostra il riepilogo', async () => {
+    const docs = fakeDocs({ status: idle({ ready: 312, reading: 4, skipped: 3, total: 319 }) })
+    await show(docs)
+    expect(screen.getByText('312 documenti pronti, 4 in lettura, 3 non letti')).toBeTruthy()
+  })
+
+  it('il riepilogo al singolare e senza lettura in corso', async () => {
+    const docs = fakeDocs({ status: idle({ ready: 1, total: 1 }) })
+    await show(docs)
+    expect(screen.getByText('1 documento pronto')).toBeTruthy()
+  })
+
+  it('c’è una sola regione cortese per la sezione', async () => {
+    const docs = fakeDocs()
+    await show(docs)
+    // Fuori dalla sezione, nel corpo della pagina: si sente anche quando l'editor è inert per una finestra aperta.
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(1)
+    expect(document.querySelector('[aria-live]')?.getAttribute('aria-live')).toBe('polite')
+  })
+
+  it('annuncia l’inizio e la fine, non ogni file', async () => {
+    const clock = fakeClock()
+    const docs = fakeDocs()
+    await show(docs, clock)
+    const said = spoken()
+    // 50 aggiornamenti in 10 secondi: 40 da leggere, poi uno alla volta pronti, alla fine tutti.
+    for (let i = 0; i < 50; i++) {
+      clock.advance(200)
+      const left = i === 49 ? 0 : Math.max(1, 40 - i)
+      docs.emit(idle({ ready: i === 49 ? 37 : 40 - left, reading: left, skipped: i === 49 ? 3 : 0, total: 40 }))
+    }
+    await waitFor(() => expect(said).toHaveLength(2))
+    expect(said).toEqual(['Lettura dei documenti iniziata: 40 da leggere', 'Documenti pronti: 37, non letti: 3'])
+  })
+
+  it('annuncia a che punto è ogni 60 secondi', async () => {
+    const clock = fakeClock()
+    const docs = fakeDocs()
+    await show(docs, clock)
+    const said = spoken()
+    docs.emit(idle({ reading: 300, total: 300 }))
+    clock.advance(30_000)
+    docs.emit(idle({ ready: 110, skipped: 10, reading: 180, total: 300 }))
+    clock.advance(29_000)
+    await settle()
+    expect(said).toEqual(['Lettura dei documenti iniziata: 300 da leggere'])
+    clock.advance(1_000)
+    await waitFor(() => expect(said).toHaveLength(2))
+    expect(said[1]).toBe('Documenti: 120 di 300')
+    docs.emit(idle({ ready: 200, reading: 100, total: 300 }))
+    clock.advance(60_000)
+    await waitFor(() => expect(said).toHaveLength(3))
+    expect(said[2]).toBe('Documenti: 200 di 300')
+  })
+
+  it('in pausa non dice a che punto è', async () => {
+    const clock = fakeClock()
+    const docs = fakeDocs()
+    await show(docs, clock)
+    const said = spoken()
+    docs.emit(idle({ reading: 300, total: 300 }))
+    docs.emit(idle({ reading: 300, total: 300, paused: true }))
+    clock.advance(120_000)
+    await settle()
+    expect(said).toEqual(['Lettura dei documenti iniziata: 300 da leggere'])
+  })
+
+  it('Non letti elenca nome e motivo in parole', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ status: idle({ ready: 5, skipped: 2, total: 7 }) })
+    await show(docs)
+    const button = screen.getByRole('button', { name: /^Non letti/ })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    await user.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const list = await screen.findByRole('list', { name: 'Non letti' })
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'contratto.pdf: protetto da password',
+      'scansione.pdf: scansione senza lingua italiana per l’OCR',
+    ])
+  })
+
+  it('ogni motivo ha le sue parole in italiano e in inglese', () => {
+    const en = translator('en')
+    for (const reason of SKIP_REASONS) {
+      expect(t(`documents.reason.${reason}`)).toMatch(/\w/)
+      expect(en(`documents.reason.${reason}`)).toMatch(/\w/)
+      expect(en(`documents.reason.${reason}`)).not.toBe(t(`documents.reason.${reason}`))
+    }
+  })
+
+  it('Rileggi tutto chiede conferma', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ status: idle({ ready: 3, total: 3 }) })
+    const dialogs: boolean[] = []
+    render(<Documents t={t} api={docs.api} projectFile={FILE} onDialog={(open) => dialogs.push(open)} />)
+    await screen.findByText('3 documenti pronti')
+    const button = screen.getByRole('button', { name: 'Rileggi tutto' })
+    await user.click(button)
+    const dialog = screen.getByRole('dialog', { name: 'Rileggere tutti i documenti?' })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(docs.calls).not.toContain('rebuild')
+    // Esc rinuncia, e il fuoco torna al pulsante.
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+    expect(docs.calls).not.toContain('rebuild')
+    await user.click(button)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Rileggi tutto' }))
+    await waitFor(() => expect(docs.calls).toContain('rebuild'))
+    expect(dialogs).toEqual([true, false, true, false])
+  })
+
+  it('Togli su una cartella toglie solo il collegamento, e lo dice', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ folders: [{ path: '/Documenti/Contratti', recursive: true, authorized: true }] })
+    await show(docs)
+    const said = spoken()
+    await user.click(screen.getByRole('button', { name: 'Togli la cartella /Documenti/Contratti' }))
+    await waitFor(() => expect(docs.calls).toContain('removeFolder /Documenti/Contratti'))
+    await waitFor(() => expect(said.join(' ')).toContain('i suoi file restano dove sono'))
+  })
+
+  it('Togli su un file caricato chiede conferma e dice che l’originale resta', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ uploads: ['nota.txt'] })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: 'Togli il file nota.txt' }))
+    const dialog = screen.getByRole('dialog', { name: 'Togliere nota.txt?' })
+    expect(dialog.textContent).toContain('Il file originale, dove l’hai preso, resta com’è.')
+    expect(docs.calls).not.toContain('removeUpload nota.txt')
+    await user.click(within(dialog).getByRole('button', { name: 'Togli' }))
+    await waitFor(() => expect(docs.calls).toContain('removeUpload nota.txt'))
+  })
+
+  it('sotto File caricati c’è sempre la frase che restano su questo computer', async () => {
+    const docs = fakeDocs()
+    await show(docs)
+    expect(screen.getByRole('heading', { name: 'File caricati: 0' })).toBeTruthy()
+    expect(screen.getByText('I file caricati restano su questo computer.')).toBeTruthy()
+  })
+
+  it('una cartella da autorizzare ha «Autorizza»', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ folders: [{ path: '/Altrove/Archivio', recursive: true, authorized: false }] })
+    await show(docs)
+    expect(screen.getByText(/da autorizzare/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Autorizza la cartella /Altrove/Archivio' }))
+    await waitFor(() => expect(docs.calls).toContain('addFolder'))
+  })
+
+  it('Metti in pausa diventa Riprendi', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({ status: idle({ reading: 4, total: 4 }) })
+    await show(docs)
+    await user.click(screen.getByRole('button', { name: 'Metti in pausa' }))
+    await waitFor(() => expect(docs.calls).toContain('pause'))
+    docs.emit(idle({ reading: 4, total: 4, paused: true }))
+    await user.click(screen.getByRole('button', { name: 'Riprendi' }))
+    await waitFor(() => expect(docs.calls).toContain('resume'))
+  })
+
+  it('dice lo stato che conta: processo fermo, ricerca solo per parole, OCR assente, limite raggiunto', async () => {
+    const stopped = fakeDocs({ message: 'I Documenti non sono disponibili: il loro processo si è fermato troppe volte. Riprova tra qualche minuto.' })
+    const { unmount } = render(<Documents t={t} api={stopped.api} projectFile={FILE} />)
+    expect(await screen.findByText(/si è fermato troppe volte/)).toBeTruthy()
+    unmount()
+    const docs = fakeDocs({ status: { ...idle({ ready: 3, total: 3, needsVectors: true, ocrUnavailable: true, truncated: true }) } })
+    await show(docs)
+    const text = document.body.textContent ?? ''
+    expect(text).toContain(t('documents.vectors.assenti'))
+    expect(text).toContain(t('documents.ocrUnavailable'))
+    expect(text).toContain(t('documents.truncated'))
+  })
+
+  it('la ricerca più lenta si dice, senza allarmare', async () => {
+    const docs = fakeDocs({ status: { ...idle({ ready: 3, total: 3 }), vectors: 'memoria' } })
+    await show(docs)
+    expect(document.body.textContent).toContain(t('documents.vectors.memoria'))
+  })
+
+  it('senza un file nella cartella dei progetti dice di salvarlo', () => {
+    const docs = fakeDocs()
+    render(<Documents t={t} api={docs.api} projectFile={null} />)
+    expect(screen.getByText(t('documents.noFile'))).toBeTruthy()
+    expect(docs.calls).toEqual([])
+  })
+
+  it('nessun problema di accessibilità', async () => {
+    const user = userEvent.setup()
+    const docs = fakeDocs({
+      status: idle({ ready: 5, reading: 1, skipped: 2, total: 8, needsVectors: true }),
+      folders: [
+        { path: '/Documenti/Contratti', recursive: true, authorized: true },
+        { path: '/Altrove/Archivio', recursive: true, authorized: false },
+      ],
+      uploads: ['nota.txt'],
+    })
+    const { container } = await show(docs)
+    await user.click(screen.getByRole('button', { name: /^Non letti/ }))
+    await screen.findByRole('list', { name: 'Non letti' })
+    const rules = { 'color-contrast': { enabled: false }, region: { enabled: false } }
+    expect((await axe.run(container, { rules })).violations).toEqual([])
+    await user.click(screen.getByRole('button', { name: 'Rileggi tutto' }))
+    expect((await axe.run(screen.getByRole('dialog'), { rules })).violations).toEqual([])
+  })
+})
+
+/** Un progetto senza problemi: Domanda → Risposta. */
+const clean: Project = {
+  ...emptyProject('Pulito'),
+  id: 'p-pulito000001',
+  modules: [
+    { id: 'domanda', type: 'input', name: 'Domanda', config: { question: 'Che cosa?' } },
+    { id: 'risposta', type: 'output', name: 'Risposta', config: { format: 'plain' } },
+  ],
+  connections: [{ from: { module: 'domanda', port: 'text' }, to: { module: 'risposta', port: 'text' } }],
+}
+
+/** L'editor con la cartella dei progetti finta: il file su "disco" è `files[FILE]`. */
+function editor(project: Project = clean, folders: DocumentFolderInfo[] = []) {
+  const docs = fakeDocs({ folders })
+  const files: Record<string, string> = { [FILE]: serializeProject(project) }
+  const order: string[] = []
+  // Collegare una cartella scrive nel file del progetto, come fa il principale.
+  docs.api.addFolder = async () => {
+    order.push('addFolder')
+    const onDisk = JSON.parse(files[FILE]) as Project
+    files[FILE] = serializeProject({ ...onDisk, documents: { folders: [{ path: '/Documenti/Nuovi', recursive: true }] } })
+    docs.state.folders = [{ path: '/Documenti/Nuovi', recursive: true, authorized: true }]
+    return { ok: true, added: '/Documenti/Nuovi' }
+  }
+  const shell = fakeShellServices({}, files, {
+    documents: docs.api,
+    saveProject: async (path, text) => {
+      order.push('save')
+      files[FILE] = text
+      return path
+    },
+  })
+  render(<App lang="it" services={shell.services} opened={{ path: `/Arnia/${FILE}`, text: files[FILE], origin: 'this-computer' }} />)
+  return { docs, files, order }
+}
+
+const zoneOf = (el: Element | null) => el?.closest('section')?.querySelector('h2')?.textContent
+
+describe('la sezione Documenti nell’editor', () => {
+  it('F6 raggiunge la sezione Documenti', async () => {
+    const user = userEvent.setup()
+    editor()
+    await screen.findByRole('region', { name: 'Documenti' })
+    await waitFor(() => expect(zoneOf(document.activeElement)).toBe('Struttura'))
+    await user.keyboard('{F6}')
+    expect(zoneOf(document.activeElement)).toBe('Documenti')
+    await user.keyboard('{F6}')
+    expect(zoneOf(document.activeElement)).toBe('Proprietà')
+  })
+
+  it('senza i Documenti nei servizi la sezione non c’è', () => {
+    render(<App lang="it" initial={clean} />)
+    expect(screen.queryByRole('region', { name: 'Documenti' })).toBeNull()
+  })
+
+  it('una modifica non salvata e la cartella nuova sopravvivono tutte e due', async () => {
+    const user = userEvent.setup()
+    const { files, order } = editor()
+    const zone = await screen.findByRole('region', { name: 'Documenti' })
+    const field = screen.getByLabelText<HTMLInputElement>('Domanda da mostrare (obbligatorio)')
+    await user.clear(field)
+    await user.type(field, 'Quale contratto?')
+    await user.click(within(zone).getByRole('button', { name: 'Collega cartella' }))
+    await waitFor(() => expect(order).toEqual(['save', 'addFolder']))
+    // Il file ha la modifica, salvata prima, e la cartella, scritta dopo.
+    let onDisk = JSON.parse(files[FILE]) as Project
+    expect(onDisk.modules[0].config.question).toBe('Quale contratto?')
+    expect(onDisk.documents?.folders.map((f) => f.path)).toEqual(['/Documenti/Nuovi'])
+    await within(zone).findByText('/Documenti/Nuovi')
+    // L'editor ora conosce la cartella: un salvataggio dopo un'altra modifica non la cancella.
+    await waitFor(() => expect(document.title).toBe('Pulito — Arnia'))
+    await user.type(field, ' Ora.')
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() => expect(order).toEqual(['save', 'addFolder', 'save']))
+    onDisk = JSON.parse(files[FILE]) as Project
+    expect(onDisk.modules[0].config.question).toBe('Quale contratto? Ora.')
+    expect(onDisk.documents?.folders.map((f) => f.path)).toEqual(['/Documenti/Nuovi'])
+  })
+
+  it('con la conferma aperta l’editor dietro è inert, e alla chiusura il fuoco torna al pulsante', async () => {
+    const user = userEvent.setup()
+    editor()
+    const zone = await screen.findByRole('region', { name: 'Documenti' })
+    const button = within(zone).getByRole('button', { name: 'Rileggi tutto' })
+    await user.click(button)
+    expect(screen.getByRole('dialog', { name: 'Rileggere tutti i documenti?' })).toBeTruthy()
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(true)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(button))
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(false)
+  })
+
+  it('i comandi dicono il riepilogo quando il fuoco ci entra', async () => {
+    editor()
+    const zone = await screen.findByRole('region', { name: 'Documenti' })
+    await within(zone).findByText('0 documenti pronti')
+    const group = within(zone).getByRole('group', { name: 'Comandi dei Documenti' })
+    expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent).toBe('0 documenti pronti')
+  })
+
+  it('una cartella non autorizzata su questo computer è un problema del progetto', async () => {
+    editor({ ...clean, documents: { folders: [{ path: '/Altrove/Archivio', recursive: true }] } }, [
+      { path: '/Altrove/Archivio', recursive: true, authorized: false },
+    ])
+    const problems = await screen.findByRole('region', { name: 'Problemi' })
+    expect(problems.textContent).toContain('la cartella /Altrove/Archivio non è autorizzata su questo computer')
+  })
+})

@@ -22,7 +22,7 @@ import {
 } from '../../shared/graph'
 import { COMMANDS, matchesCommand, menuHandles, shortcutText, type CommandId, type CommandInfo } from '../../shared/commands'
 import type { McpServerInfo } from '../../shared/mcp'
-import { createHistory, record, redo, undo } from '../../shared/history'
+import { createHistory, mapHistory, record, redo, undo } from '../../shared/history'
 import { testModel } from '../../shared/modeltest'
 import type { ChatLine } from './Chat'
 import { builtinModules, type FieldContext, type FieldTab, type Lang, type ModuleDefinition } from '../../shared/modules'
@@ -37,15 +37,17 @@ import { sanitizeProject, unpricedBackups, unpricedModels, type Dropped } from '
 import { translator, type Translate } from './i18n'
 import {
   bridgeServices,
+  type DocumentFolderInfo,
   type Draft,
   type OpenedFile,
   type ProfileInfo,
   type Services,
 } from './services'
 import { newProjectId } from '../../shared/project-files'
-import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, stopper, usesModel } from './util'
+import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, isWindows, stopper, usesModel } from './util'
 import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
+import { Documents, projectFileOf } from './zones/Documents'
 import { signsOf } from '../../shared/module-card'
 import { describeNode, flatten, nodeView, Tree } from './zones/Tree'
 import { Properties } from './zones/Properties'
@@ -215,8 +217,19 @@ export function App(props: {
   useEffect(() => {
     document.documentElement.lang = lang
   }, [lang])
+  /** Le cartelle dei Documenti con la loro autorizzazione su questo computer, come le dice la sezione Documenti. */
+  const [documentFolders, setDocumentFolders] = useState<DocumentFolderInfo[] | null>(null)
   /** Che cosa si sa dei servizi di questo computer: un servizio che non c'è più vale "non lo so". */
-  const fieldCtx = useMemo((): FieldContext => ({ localProfile: (id) => profiles.find((p) => p.id === id)?.local }), [profiles])
+  const fieldCtx = useMemo(
+    (): FieldContext => ({
+      localProfile: (id) => profiles.find((p) => p.id === id)?.local,
+      // Una cartella che la sezione non ha ancora visto: non si sa, quindi nessun problema.
+      folderAuthorized: (path) => documentFolders?.find((f) => f.path === path)?.authorized,
+      // Sul Mac e su Windows le maiuscole nei percorsi di solito non contano.
+      ignoreCase: isMac || isWindows,
+    }),
+    [profiles, documentFolders],
+  )
   // I problemi del progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
   /** I problemi di un progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
    *  Lo stesso conto per la barra di stato e per gli annunci di apertura e di creazione. */
@@ -561,6 +574,53 @@ export function App(props: {
     setResult('')
     if (next.modules[0]) setFocusRequest({ moduleId: next.modules[0].id })
     else zoneRefs.current.library?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+  }
+
+  // I Documenti: ci sono solo se i servizi li offrono (nelle prove dell'editor di solito no).
+  const documentsApi = typeof services?.documents?.status === 'function' ? services.documents : undefined
+  const [projectsDir, setProjectsDir] = useState<string | null>(null)
+  useEffect(() => {
+    if (!documentsApi || typeof services?.projects?.dir !== 'function') return
+    let alive = true
+    services.projects
+      .dir()
+      .then((dir) => alive && setProjectsDir(dir))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [documentsApi, services])
+  /** Il principale riconosce il progetto dal nome del suo file nella cartella dei progetti. */
+  const projectFile = documentsApi ? projectFileOf(file.path, projectsDir) : null
+  const [documentsDialog, setDocumentsDialog] = useState(false)
+
+  /**
+   * Dopo aver collegato o tolto una cartella il file su disco è cambiato: se ne rileggono le cartelle e si mettono in
+   * ogni stato ricordato, senza un passo da annullare. Così né un salvataggio né Annulla le riportano indietro.
+   * Lo stesso progetto dà sempre lo stesso progetto nuovo: "salvato" e "presente" restano uguali se lo erano.
+   */
+  const reloadDocuments = async () => {
+    if (!projectFile || typeof services?.projects?.open !== 'function') return
+    const opened = await services.projects.open(projectFile).catch(() => null)
+    let documents: Project['documents']
+    try {
+      const loaded = opened ? loadProject(JSON.parse(opened.text)) : null
+      if (!loaded?.ok) return
+      documents = loaded.project.documents
+    } catch {
+      return
+    }
+    const done = new WeakMap<Project, Project>()
+    const withDocuments = (p: Project): Project => {
+      const known = done.get(p)
+      if (known) return known
+      const next: Project = { ...p, documents }
+      if (!documents) delete next.documents
+      done.set(p, next)
+      return next
+    }
+    setHistory((h) => mapHistory(h, withDocuments))
+    setFile((f) => ({ ...f, saved: withDocuments(f.saved) }))
   }
 
   const doSave = async (asNew: boolean): Promise<boolean> => {
@@ -1130,7 +1190,7 @@ export function App(props: {
   const overrides = settings.shortcuts
   const live = useRef({ actions, saveAndClose, busy: false, overrides })
   const busy =
-    dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || unknownAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null
+    dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || unknownAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null || documentsDialog
   // Le scorciatoie leggono sempre i valori dell'ultimo disegno.
   useLayoutEffect(() => {
     live.current = { actions, saveAndClose, busy, overrides }
@@ -1323,7 +1383,7 @@ export function App(props: {
           onCommand={(command: BarCommand) => actions[command]()}
         />
         <p className="visually-hidden zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
-        <div className={['zones', showDiagram ? '' : 'no-diagram', problems.length > 0 ? 'has-problems' : ''].filter(Boolean).join(' ')}>
+        <div className={['zones', showDiagram ? '' : 'no-diagram', problems.length > 0 ? 'has-problems' : '', documentsApi ? 'has-documents' : ''].filter(Boolean).join(' ')}>
           <ZoneSection zone="library" t={t} register={registerZone} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />
           </ZoneSection>
@@ -1349,6 +1409,20 @@ export function App(props: {
               />
             )}
           </ZoneSection>
+          {documentsApi && (
+            <ZoneSection zone="documents" t={t} register={registerZone} current={currentZone === 'documents'}>
+              <Documents
+                t={t}
+                api={documentsApi}
+                projectFile={projectFile}
+                // Prima di cambiare il file del progetto si salvano le modifiche: un salvataggio dopo lo riscriverebbe.
+                beforeChange={async () => (dirty ? doSave(false) : true)}
+                afterChange={reloadDocuments}
+                onFolders={setDocumentFolders}
+                onDialog={setDocumentsDialog}
+              />
+            </ZoneSection>
+          )}
           <ZoneSection zone="properties" t={t} register={registerZone} current={currentZone === 'properties'}>
             {selected && selectedDef ? (
               <Properties

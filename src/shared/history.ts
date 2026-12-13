@@ -62,3 +62,12 @@ export function redo<T>(history: History<T>): { history: History<T>; label: stri
     },
   }
 }
+
+/**
+ * Cambia ogni stato ricordato, senza aggiungere un passo: per ciò che non si annulla, come le cartelle dei Documenti
+ * già scritte nel file del progetto. Annulla e Ripeti non le toccano più.
+ */
+export function mapHistory<T>(history: History<T>, change: (state: T) => T): History<T> {
+  const step = (s: Step<T>): Step<T> => ({ ...s, state: change(s.state) })
+  return { past: history.past.map(step), present: change(history.present), future: history.future.map(step) }
+}

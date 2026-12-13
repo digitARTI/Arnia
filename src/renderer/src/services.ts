@@ -8,6 +8,8 @@ import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings'
 import type { AutomationServices } from './automations/api'
 import type { ProjectsApi } from '../../shared/project-files'
+import type { indexStatus } from '../../shared/documents-protocol'
+import type { z } from 'zod'
 import { automationServices, type AutomationBridge } from './automations/bridge'
 
 export type ModelsResult =
@@ -52,6 +54,44 @@ export interface RunWatcher {
 export interface Draft {
   path: string | null
   text: string
+}
+
+/**
+ * Lo stato dell'archivio dei Documenti di un progetto, come lo manda il processo dei documenti. `vectors`, se c'è,
+ * dice come cerca per significato: 'memoria' più lenta, 'assenti' solo per parole.
+ */
+export type DocumentsIndexStatus = z.infer<typeof indexStatus> & { vectors?: 'sqlite-vec' | 'memoria' | 'assenti' }
+/** Una cartella collegata, con l'autorizzazione su questo computer. */
+export interface DocumentFolderInfo {
+  path: string
+  recursive: boolean
+  authorized: boolean
+}
+export type DocumentsFailure = { ok: false; message: string }
+/** Lo stato chiesto: anche quando il processo non risponde arrivano cartelle e caricati, per mostrare le fonti. */
+export type DocumentsStatusReply =
+  | { ok: true; status: DocumentsIndexStatus; folders: DocumentFolderInfo[]; uploads: string[] }
+  | (DocumentsFailure & { folders?: DocumentFolderInfo[]; uploads?: string[] })
+
+/**
+ * La sezione Documenti di un progetto (window.arnia.documents). Il progetto si indica con il nome del suo file nella
+ * cartella dei progetti. Gli errori arrivano già come frasi nella lingua dell'app.
+ */
+export interface DocumentsApi {
+  status(projectFile: string): Promise<DocumentsStatusReply>
+  skipped(projectFile: string): Promise<{ ok: true; skipped: { name: string; reason: string }[] } | DocumentsFailure>
+  /** Finestra di sistema; `added` null se la persona rinuncia. Scrive la cartella nel file del progetto. */
+  addFolder(projectFile: string): Promise<{ ok: true; added: string | null } | DocumentsFailure>
+  /** Toglie il collegamento (mai i file) dal file del progetto. */
+  removeFolder(projectFile: string, path: string): Promise<{ ok: true } | DocumentsFailure>
+  upload(projectFile: string): Promise<{ ok: true; added: string[]; refused: { name: string; reason: string }[] } | DocumentsFailure>
+  /** Cancella la copia nei dati di Arnia; l'originale non si tocca. */
+  removeUpload(projectFile: string, name: string): Promise<{ ok: true } | DocumentsFailure>
+  pause(projectFile: string): Promise<{ ok: true } | DocumentsFailure>
+  resume(projectFile: string): Promise<{ ok: true } | DocumentsFailure>
+  rebuild(projectFile: string): Promise<{ ok: true } | DocumentsFailure>
+  /** Gli aggiornamenti dello stato, con il file del progetto a cui si riferiscono. */
+  onStatus(handler: (projectFile: string, status: DocumentsIndexStatus) => void): () => void
 }
 
 export interface LlmFailure {
@@ -131,6 +171,8 @@ export interface Services {
   notify(title: string, body: string): void
   /** Le automazioni: il pannello, la cronologia, la coda. Manca nelle prove che non le usano. */
   automations?: AutomationServices
+  /** I Documenti dei progetti. Manca nelle prove che non li usano: allora la sezione non c'è. */
+  documents?: DocumentsApi
 }
 
 export interface ToolFailure {
@@ -143,7 +185,8 @@ export interface ToolFailure {
   message: string
 }
 
-interface Bridge extends Omit<Services, 'chat' | 'startRun' | 'onSettingsChanged' | 'onServerSeen'> {
+interface Bridge extends Omit<Services, 'chat' | 'startRun' | 'onSettingsChanged' | 'onServerSeen' | 'documents'> {
+  documents?: Omit<DocumentsApi, 'onStatus'> & { onStatus(handler: (message: unknown) => void): () => void }
   onServerSeen?(handler: (message: unknown) => void): () => void
   onSettingsChanged?(handler: (message: unknown) => void): () => void
   chat(
@@ -225,6 +268,19 @@ export function serverSeenOf(message: unknown): { projectId: string; server: Mcp
   return { projectId: message.projectId, server: server as unknown as McpServerInfo }
 }
 
+const COUNTS = ['ready', 'reading', 'skipped', 'total'] as const
+const FLAGS = ['paused', 'needsVectors', 'truncated', 'ocrUnavailable'] as const
+
+/** Un evento `documents:status` valido, o null: un messaggio storto non cambia la sezione. */
+export function documentsStatusOf(message: unknown): { projectFile: string; status: DocumentsIndexStatus } | null {
+  if (!isRecord(message) || typeof message.projectFile !== 'string' || !isRecord(message.status)) return null
+  const status = message.status
+  if (!COUNTS.every((k) => Number.isInteger(status[k]) && (status[k] as number) >= 0)) return null
+  if (!FLAGS.every((k) => typeof status[k] === 'boolean')) return null
+  if (status.current !== null && typeof status.current !== 'string') return null
+  return { projectFile: message.projectFile, status: status as unknown as DocumentsIndexStatus }
+}
+
 export function bridgeServices(): Services | null {
   const bridge = (globalThis as { arnia?: Bridge }).arnia
   if (!bridge?.chat) return null
@@ -290,5 +346,17 @@ export function bridgeServices(): Services | null {
     setToolPolicy: (id, tool, policy, projectId) => bridge.setToolPolicy(id, tool, policy, projectId),
     notify: (title, body) => bridge.notify(title, body),
     automations: automationServices(bridge as unknown as AutomationBridge),
+    ...(bridge.documents
+      ? {
+          documents: {
+            ...bridge.documents,
+            onStatus: (handler: (projectFile: string, status: DocumentsIndexStatus) => void) =>
+              bridge.documents!.onStatus((message) => {
+                const event = documentsStatusOf(message)
+                if (event) handler(event.projectFile, event.status)
+              }),
+          },
+        }
+      : {}),
   }
 }
