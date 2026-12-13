@@ -43,6 +43,8 @@ export function Dialog(props: {
   description?: string
   /** Come description, ma la frase è già scritta nella finestra: l'identificativo del suo elemento. */
   describedBy?: string
+  /** Ctrl+Invio, da qualunque punto della finestra: come Esc per onClose. */
+  onConfirm?: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -79,6 +81,11 @@ export function Dialog(props: {
     if (event.key === 'Escape') {
       event.preventDefault()
       props.onClose()
+      return
+    }
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && props.onConfirm) {
+      event.preventDefault()
+      props.onConfirm()
       return
     }
     if (event.key !== 'Tab' || !ref.current) return
@@ -495,7 +502,13 @@ export function ReviewDialog(props: {
   const messageId = useId()
   const keysId = useId()
   return (
-    <Dialog title={props.title} header={props.header} description={props.description} onClose={() => props.onAnswer({ approved: false, text: props.text })}>
+    <Dialog
+      title={props.title}
+      header={props.header}
+      description={props.description}
+      onClose={() => props.onAnswer({ approved: false, text: props.text })}
+      onConfirm={() => props.onAnswer({ approved: true, text })}
+    >
       {props.message && <p id={messageId}>{props.message}</p>}
       <label className="review-label">
         <span>{props.label}</span>
@@ -507,12 +520,6 @@ export function ReviewDialog(props: {
           readOnly={!props.allowEdit}
           aria-describedby={props.message ? `${messageId} ${keysId}` : keysId}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault()
-              props.onAnswer({ approved: true, text })
-            }
-          }}
         />
       </label>
       <p className="hint" id={keysId}>

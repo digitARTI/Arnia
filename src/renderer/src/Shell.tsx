@@ -78,7 +78,8 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A ogni pagina nuova (non l'editor, che ha il suo focus) il focus va sul titolo.
+  // A ogni pagina nuova (non l'editor, che ha il suo focus) il focus va sul titolo. Anche quando la pagina Progetti
+  // si ridisegna da capo (Progetti chiesto mentre ci si è già): il fuoco era su un elemento che non c'è più.
   useEffect(() => {
     if (page === 'loading' || page === 'editor') return
     const title = document.querySelector<HTMLElement>('[data-page-title]')
@@ -87,7 +88,7 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
     // altrimenti si sentirebbe due volte.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- l'annuncio del titolo segue il cambio di pagina, come il focus.
     if (title?.textContent && document.activeElement !== title) announce(title.textContent)
-  }, [page, announce])
+  }, [page, projectsKey, announce])
 
   const goProjects = useCallback(
     async (action?: 'new' | 'import' | 'welcome') => {

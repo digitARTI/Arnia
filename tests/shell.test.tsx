@@ -49,6 +49,16 @@ describe('le tre pagine', () => {
     expect(await screen.findByRole('tree')).toBeTruthy()
   })
 
+  it('Progetti richiesto quando si è già sulla pagina Progetti: il fuoco torna sul titolo, non si perde', async () => {
+    const user = userEvent.setup()
+    const fake = fakeShellServices({ onboarded: true }, { 'prova.arnia.json': serializeProject(withModules('Prova')) })
+    render(<Shell lang="it" services={fake.services} settings={fake.settings} />)
+    await screen.findByRole('button', { name: 'Prova' })
+    screen.getByRole('button', { name: 'Prova' }).focus()
+    await user.keyboard('{Control>}{Shift>}k{/Shift}{/Control}')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Progetti' })))
+  })
+
   it('sulla pagina Progetti: Nuovo chiede il nome, Apri cerca altrove, Impostazioni mostra la cartella', async () => {
     const user = userEvent.setup()
     const files = { 'prova.arnia.json': serializeProject(withModules('Prova')) }

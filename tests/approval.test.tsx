@@ -238,6 +238,16 @@ describe('Approvazione umana nell’interfaccia', () => {
     expect(steps()).toContain('Scartato. Non eseguito: era su una strada non scelta.')
   })
 
+  it('Ctrl+Invio approva da qualunque punto della finestra, non solo dal testo', async () => {
+    const user = await start(checked(), 'Gentile cliente')
+    const dialog = await screen.findByRole('dialog', { description: /^Da Controllo,/ })
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Rifiuta' }))
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(status()).toBe('Esecuzione terminata. Invia: Gentile cliente'))
+  })
+
   it('il pulsante Approva lascia passare il testo com’è', async () => {
     const user = await start(checked(), 'Gentile cliente')
     const dialog = await screen.findByRole('dialog', { description: /^Da Controllo,/ })
