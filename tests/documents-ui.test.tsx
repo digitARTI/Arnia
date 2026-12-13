@@ -963,6 +963,16 @@ describe('la sezione Documenti nell’editor', () => {
     expect((JSON.parse(files[FILE]) as Project).documents).toBeUndefined()
   })
 
+  it('aprendo il progetto, il numero dei problemi aspetta le autorizzazioni delle cartelle', async () => {
+    editor({ ...clean, documents: { folders: [{ path: '/Altrove/Archivio', recursive: true }] } }, [
+      { path: '/Altrove/Archivio', recursive: true, authorized: false },
+    ])
+    const opened = () => screen.queryAllByRole('status').map((s) => s.textContent?.trim() ?? '').find((x) => x.includes('aperto'))
+    await waitFor(() => expect(opened()).toBeTruthy())
+    // Il primo annuncio è già quello giusto: non «0 problemi» e poi un numero diverso nella barra.
+    expect(opened()).toBe('Progetto Pulito aperto. 2 moduli, 1 problema.')
+  })
+
   it('una cartella non autorizzata su questo computer è un problema del progetto', async () => {
     editor({ ...clean, documents: { folders: [{ path: '/Altrove/Archivio', recursive: true }] } }, [
       { path: '/Altrove/Archivio', recursive: true, authorized: false },

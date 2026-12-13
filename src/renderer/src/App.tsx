@@ -102,6 +102,8 @@ function useModels(services: Services | null, profileId: string, t: Translate, v
 }
 
 const NO_MODELS = { list: [] as string[], note: '' }
+/** Quanto l'annuncio di apertura aspetta le autorizzazioni delle cartelle dei Documenti, prima di contare i problemi. */
+const FOLDERS_WAIT_MS = 3000
 
 export function App(props: {
   lang: Lang
@@ -233,9 +235,9 @@ export function App(props: {
   // I problemi del progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
   /** I problemi di un progetto, più i moduli che il limite di spesa fermerebbe: servizi in rete senza prezzo.
    *  Lo stesso conto per la barra di stato e per gli annunci di apertura e di creazione. */
-  const problemsOf = useCallback(
-    (of: Project): Problem[] => {
-      const isLocal = (id: string) => fieldCtx.localProfile(id) === true
+  const problemsWith = useCallback(
+    (of: Project, ctx: FieldContext): Problem[] => {
+      const isLocal = (id: string) => ctx.localProfile(id) === true
       // Un modulo in cima porta al campo del prezzo; uno dentro un progetto incluso porta al modulo che lo contiene.
       const priceProblem = (code: 'no-price' | 'backup-no-price', fieldId: string) => (full: string): Problem => {
         const outer = of.modules.find((m) => m.name === full.split(' › ')[0])
@@ -243,10 +245,11 @@ export function App(props: {
       }
       const unpriced = unpricedModels(of, isLocal).map(priceProblem('no-price', 'priceIn'))
       const backups = unpricedBackups(of, isLocal).map(priceProblem('backup-no-price', 'backupPriceIn'))
-      return [...validate(of, builtinModules, 0, fieldCtx), ...unpriced, ...backups]
+      return [...validate(of, builtinModules, 0, ctx), ...unpriced, ...backups]
     },
-    [fieldCtx],
+    [],
   )
+  const problemsOf = useCallback((of: Project): Problem[] => problemsWith(of, fieldCtx), [problemsWith, fieldCtx])
   const problems = useMemo(() => problemsOf(project), [project, problemsOf])
   const tree = useMemo(() => outline(project), [project])
   const flat = useMemo(() => flatten(tree), [tree])
@@ -831,19 +834,44 @@ export function App(props: {
     // Le impostazioni che il tipo di un modulo non dichiara non devono poter cambiare nulla: si tolgono, e si dice dove.
     const { project: sane, dropped } = sanitizeProject(loaded.project)
     replaceProject(sane, opened.path)
-    const count = problemsOf(sane).length
-    announce(
-      [
-        t(count === 1 ? 'file.opened.one' : 'file.opened.other', {
-          name: sane.name,
-          modules: String(sane.modules.length),
-          problems: String(count),
-        }),
-        droppedText(dropped),
-      ]
-        .filter(Boolean)
-        .join(' '),
-    )
+    /** L'annuncio di apertura, con i problemi contati sapendo (se si sa) quali cartelle sono autorizzate qui. */
+    const said = (folders: DocumentFolderInfo[] | null) => {
+      const ctx = folders ? { ...fieldCtx, folderAuthorized: (path: string) => folders.find((f) => f.path === path)?.authorized } : fieldCtx
+      const count = problemsWith(sane, ctx).length
+      announce(
+        [
+          t(count === 1 ? 'file.opened.one' : 'file.opened.other', {
+            name: sane.name,
+            modules: String(sane.modules.length),
+            problems: String(count),
+          }),
+          droppedText(dropped),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+    }
+    // Con cartelle collegate ai Documenti, il numero dei problemi dipende dalle autorizzazioni su questo computer:
+    // le si chiede prima di contare (al più un attimo), così il numero detto è quello che resta nella barra.
+    if ((sane.documents?.folders.length ?? 0) > 0 && documentsApi && typeof services?.projects?.dir === 'function') {
+      const dirOf = services.projects.dir
+      void (async () => {
+        let folders: DocumentFolderInfo[] | null = null
+        try {
+          const file = projectFileOf(opened.path, await dirOf())
+          if (file) {
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), FOLDERS_WAIT_MS)))
+            const reply = await Promise.race([documentsApi.status(file), late]).finally(() => clearTimeout(timer))
+            if (reply?.folders) folders = reply.folders
+          }
+        } catch {
+          // Il processo dei documenti non risponde: si conta senza, come prima.
+        }
+        if (folders) setDocumentFolders(folders)
+        said(folders)
+      })()
+    } else said(null)
     // Un progetto ricevuto (scaricato, copiato): prima di eseguirlo si legge che cosa può fare.
     if (opened.origin === 'received') {
       setFocusRequest(null)
