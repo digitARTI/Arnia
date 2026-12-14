@@ -463,6 +463,8 @@ describe('la sezione Memoria', () => {
     const cell = screen.getByRole('gridcell', { name: line })
     expect(cell).toBe(items('Ricordi di clienti')[0])
     expect(cell.tabIndex).toBe(0)
+    // La scelta segue il fuoco: Grillo diceva «non selezionato» su ogni riga.
+    expect(items('Ricordi di clienti').map((c) => c.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false'])
     // I due pulsanti stanno nella seconda cella della riga.
     const row = rowsOf('Ricordi di clienti')[0]
     expect(within(row).getAllByRole('gridcell')).toHaveLength(2)

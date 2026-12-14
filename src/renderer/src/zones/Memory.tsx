@@ -155,9 +155,12 @@ export function Memory(props: {
     [t],
   )
 
-  /** Rilegge i quaderni; resta scelto `prefer`, o quello di prima, o il primo. */
+  /**
+   * Rilegge i quaderni; resta scelto `prefer`, o quello di prima, o il primo. `then` è dove va il fuoco dopo, deciso
+   * nello stesso disegno che cambia l'elenco: così il fuoco non resta su un pulsante che sparisce (vedi focusTo).
+   */
   const refreshNotebooks = useCallback(
-    async (file: string, prefer?: string | null): Promise<NotebookInfo[] | null> => {
+    async (file: string, prefer?: string | null, then?: { key: string; then?: string }): Promise<NotebookInfo[] | null> => {
       let reply: Awaited<ReturnType<MemoryApi['notebooks']>> | null
       try {
         reply = await api.notebooks(file)
@@ -176,6 +179,7 @@ export function Memory(props: {
       }
       const items = reply.items
       setNotebooks(items)
+      if (then) setFocusTo(then)
       outside.current.onNotebooks?.(items.map((nb) => nb.notebook))
       const all = listedNotebooks(items, outside.current.used ?? [])
       const has = (name: string | null | undefined) => !!name && all.some((nb) => nb.notebook === name)
@@ -273,19 +277,17 @@ export function Memory(props: {
     }
   }, [usedKey, notebooks, say, t])
 
-  /** Il fuoco sull'elemento segnato `key`, se c'è. */
-  const focusKey = useCallback((key: string) => {
-    ;[...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === key)?.focus()
-  }, [])
-
   // Il fuoco va dove il comando ha deciso, dopo che gli elenchi si sono ridisegnati (un tentativo solo); poi l'annuncio.
-  useEffect(() => {
+  // Un effetto di layout: nello stesso momento in cui una voce o un pulsante col fuoco spariscono, prima che il lettore
+  // veda il fuoco sul corpo della pagina (NVDA diceva «documento, sconosciuto»).
+  useLayoutEffect(() => {
     if (!focusTo) return
-    focusKey(focusTo.key)
+    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === focusTo.key)
+    target?.focus()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- il passaggio del fuoco è fatto: si dimentica
     setFocusTo(null)
     if (focusTo.then) say(focusTo.then)
-  }, [focusTo, notebooks, memories, results, say, focusKey])
+  }, [focusTo, notebooks, memories, results, say])
 
   if (!projectFile) return <p>{t('memory.noFile')}</p>
   const file = projectFile
@@ -467,29 +469,24 @@ export function Memory(props: {
       const list = shown
       const target = neighbour(list, list.findIndex((m) => m.id === what.memory.id), (m) => `mem:${m.id}`, 'memories-heading')
       if (!(await run(() => api.delete(file, what.memory.id)))) return
-      // Prima il fuoco sulla vicina, poi la voce sparisce: con il fuoco su una voce tolta NVDA diceva «documento».
-      focusKey(target)
+      // La voce sparisce e il fuoco va alla vicina nello stesso disegno.
       setMemories((l) => l?.filter((m) => m.id !== what.memory.id) ?? l)
       setResults((r) => (r ? { ...r, items: r.items.filter((m) => m.id !== what.memory.id) } : r))
-      await refreshNotebooks(file)
       setFocusTo({ key: target, then: t('memory.deleted') })
+      await refreshNotebooks(file)
     } else if (what.kind === 'deleteTests') {
       const reply = await run(() => api.deleteTests(file, what.notebook))
       if (!reply) return
-      // Senza più prove il pulsante da cui si è partiti sparisce: il fuoco va prima sul quaderno.
-      focusKey(`nb:${what.notebook}`)
-      await refreshNotebooks(file)
+      // Senza più prove il pulsante da cui si è partiti sparisce: il fuoco va sul quaderno nello stesso disegno.
+      await refreshNotebooks(file, undefined, { key: `nb:${what.notebook}`, then: count(t, 'memory.testsDeleted', reply.removed, { name: what.notebook }) })
       setReload((n) => n + 1)
-      setFocusTo({ key: `nb:${what.notebook}`, then: count(t, 'memory.testsDeleted', reply.removed, { name: what.notebook }) })
     } else if (what.kind === 'deleteNotebook') {
       const list = listed ?? []
       const target = neighbour(list, list.findIndex((nb) => nb.notebook === what.notebook), (nb) => nb.notebook, '')
       const reply = await run(() => api.deleteNotebook(file, what.notebook))
       if (!reply) return
-      // Il pulsante può sparire (il vicino è un quaderno ancora vuoto): il fuoco va prima dove deve andare.
-      focusKey(target ? `nb:${target}` : 'notebooks-heading')
-      await refreshNotebooks(file, target || null)
-      setFocusTo({
+      // Il pulsante può sparire (il vicino è un quaderno ancora vuoto): il fuoco va dove deve nello stesso disegno.
+      await refreshNotebooks(file, target || null, {
         key: target ? `nb:${target}` : 'notebooks-heading',
         then: count(t, 'memory.notebookDeleted', reply.removed, { name: what.notebook }),
       })
@@ -813,6 +810,8 @@ function MemoryList(props: {
           <span
             role="gridcell"
             className="documents-path memory-line"
+            // La scelta segue il fuoco, come nei quaderni. Senza, Grillo diceva «non selezionato» a ogni riga.
+            aria-selected={i === current}
             tabIndex={i === current ? 0 : -1}
             data-memory-cell=""
             data-focus={`mem:${item.id}`}
