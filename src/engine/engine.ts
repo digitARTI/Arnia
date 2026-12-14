@@ -1076,7 +1076,7 @@ export class Engine {
     const test = TEST_KINDS.has(kind)
     return {
       // Nelle prove i ricordi di prova si vedono sempre.
-      recall: (req) => this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: runId, includeTests: test || req.includeTests }),
+      recall: (req, signal) => this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: runId, includeTests: test || req.includeTests }, signal),
       save: async (req) => {
         const store = this.store
         const notebook = normalizeNotebook(req.notebook)
@@ -1086,7 +1086,8 @@ export class Engine {
           notebook,
           text: req.text,
           origin: originOf(kind),
-          originName: kind === 'automation' ? (originName ?? '').slice(0, 200) : null,
+          // Al più 200 caratteri (punti di codice, come lo schema del ricordo).
+          originName: kind === 'automation' ? [...(originName ?? '')].slice(0, 200).join('') : null,
           runId,
           test,
           at: this.now(),
@@ -1108,27 +1109,38 @@ export class Engine {
     question: string,
     limit: number,
     scope: { excludeRun: string; includeTests: boolean },
-  ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors }> {
+    signal: AbortSignal,
+  ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors | null }> {
     const store = this.store
     const name = normalizeNotebook(notebook)
     if (!store || name === null) return { memories: [], vectors: 'assenti' }
     let order: string[]
-    let vectors: MemoryVectors = 'assenti'
+    let vectors: MemoryVectors | null = 'assenti'
     if (question.trim() === '') {
-      // Domanda vuota: i più recenti, senza cercare per significato.
+      // Domanda vuota: i più recenti, senza cercare per significato (null: la ricerca per significato non serviva).
       order = store.memoryWords(projectId, name, '', { limit, ...scope })
+      vectors = null
     } else {
       const byWords = store.memoryWords(projectId, name, question, { limit: MEMORY_CANDIDATES, ...scope })
       // I candidati: i ricordi del quaderno che si possono richiamare, dal più recente (al più MEMORY_SCOPE).
       const candidates = store.memoryWords(projectId, name, '', { limit: MEMORY_SCOPE, ...scope })
       let byMeaning: string[] = []
-      if (candidates.length > 0) {
+      if (candidates.length > 0 && !signal.aborted) {
+        // Un'esecuzione fermata non aspetta i vettori.
+        let onAbort = (): void => {}
+        const stopped = new Promise<never>((_resolve, reject) => {
+          onAbort = () => reject({ code: 'stopped' })
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
         try {
-          const near = (await this.request(
-            'memory.nearest',
-            { projectId, notebook: name, question: question.slice(0, 10_000), limit: MEMORY_CANDIDATES, candidates },
-            this.deps.memoryWait ?? MEMORY_WAIT,
-          )) as { items: { id: string; fingerprint: string }[]; vectors: MemoryVectors }
+          const near = (await Promise.race([
+            this.request(
+              'memory.nearest',
+              { projectId, notebook: name, question: question.slice(0, 10_000), limit: MEMORY_CANDIDATES, candidates },
+              this.deps.memoryWait ?? MEMORY_WAIT,
+            ),
+            stopped,
+          ])) as { items: { id: string; fingerprint: string }[]; vectors: MemoryVectors }
           // Un vettore conta solo se il suo ricordo è ancora tra i candidati di questo quaderno, con la stessa impronta:
           // il vettore di un ricordo cambiato dopo è del testo vecchio, e finché non si rifà non conta.
           const allowed = new Set(candidates)
@@ -1137,7 +1149,9 @@ export class Engine {
           byMeaning = hits.filter((hit) => current.get(hit.id) === hit.fingerprint).map((hit) => hit.id)
           vectors = near.vectors
         } catch {
-          // Processo dei Documenti assente, lento o senza modello: si cerca solo per parole.
+          // Processo dei Documenti assente, lento o senza modello (o esecuzione fermata): si cerca solo per parole.
+        } finally {
+          signal.removeEventListener('abort', onAbort)
         }
       }
       const numbers = new Map<string, number>()

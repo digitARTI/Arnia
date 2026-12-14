@@ -1,7 +1,8 @@
 // @vitest-environment node
 // La memoria nel motore: i moduli Ricordi e Salva nella memoria, il richiamo (parole + vettori dal principale) e il
 // salvataggio automatico. Il motore vero, con l'archivio, un finto principale e un modello finto (fixtures/motore-r).
-import type { ModelCall } from '../src/shared/engine'
+import { runProject, type ModelCall } from '../src/shared/engine'
+import { loadProject } from '../src/shared/project'
 import type { Store } from '../src/engine/store'
 import { archiveFile, FakeClock, fire, never, Rig, saveAutomation, settle, type Message } from './fixtures/motore-r'
 
@@ -44,9 +45,9 @@ const recallSaveProject = (id = 'prova-memoria', recall: Record<string, unknown>
     link('modello.text', 'risposta.text'),
   ])
 
-async function rig(answer: (call: { messages: ModelCall['messages'] }, n: number) => { text: string } | Promise<{ text: string }> = () => ({ text: 'Fatto' })) {
+async function rig(answer: (call: { messages: ModelCall['messages'] }, n: number) => { text: string } | Promise<{ text: string }> = () => ({ text: 'Fatto' }), memoryWait = 30) {
   const calls: ModelCall['messages'][] = []
-  const r = new Rig(archiveFile(), new FakeClock(), (req, n) => (calls.push(req.messages), answer(req, n)), () => {}, { memoryWait: 30 })
+  const r = new Rig(archiveFile(), new FakeClock(), (req, n) => (calls.push(req.messages), answer(req, n)), () => {}, { memoryWait })
   await r.hello()
   const store = (r.engine as unknown as { store: Store }).store
   return { r, calls, store }
@@ -181,6 +182,60 @@ describe('la memoria nel motore', () => {
     expect(all(store, 'esterno')).toEqual([])
   })
 
+  describe('il salvataggio automatico dei progetti inclusi vale solo se tutta l’esecuzione riesce', () => {
+    const loopOf = (config: Record<string, unknown> = {}) =>
+      project('esterno', [input, { id: 'ciclo', type: 'loop', name: 'Ciclo', config: { project: recallProject('interno'), split: 'line', maxItems: 5, ...config } }, output], [
+        link('domanda.text', 'ciclo.text'),
+        link('ciclo.text', 'risposta.text'),
+      ])
+
+    it('un ciclo riuscito di 3 salva 3 ricordi nel progetto incluso', async () => {
+      const { r, store } = await rig((_req, n) => ({ text: `Risposta ${n}` }))
+      expect((await runManual(r, loopOf(), { domanda: 'uno\ndue\ntre' })).outcome).toBe('done')
+      expect(all(store, 'interno').map((m) => m.text).sort()).toEqual([
+        'Richiesta:\ndue\n\nRisposta:\nRisposta 2',
+        'Richiesta:\ntre\n\nRisposta:\nRisposta 3',
+        'Richiesta:\nuno\n\nRisposta:\nRisposta 1',
+      ])
+      expect(all(store, 'esterno')).toEqual([])
+    })
+
+    it('un ciclo con un elemento che non riesce non salva niente', async () => {
+      const { r, store } = await rig((_req, n) => (n === 3 ? Promise.reject(new Error('servizio giù')) : { text: `Risposta ${n}` }))
+      expect((await runManual(r, loopOf(), { domanda: 'uno\ndue\ntre' })).outcome).toBe('error')
+      expect(all(store, 'interno')).toEqual([])
+    })
+
+    it('un ciclo rifatto dopo un tentativo fallito salva una volta sola', async () => {
+      // Il motore condiviso con un ospite semplice: nel motore vero la ripetizione dal registro rifarebbe lo stesso
+      // errore registrato nel giro rifatto (stesso identificativo), quindi qui il servizio non ha registro.
+      const saved: { projectId: string; notebook: string; text: string }[] = []
+      let n = 0
+      const loaded = loadProject(loopOf({ retries: 1 }))
+      if (!loaded.ok) throw new Error('progetto non valido')
+      const outcome = await runProject(loaded.project, {
+        askInput: async () => 'uno\ndue\ntre',
+        chat: async () => (++n === 2 ? Promise.reject(new Error('servizio giù')) : { text: 'Fatto' }),
+        emit: () => {},
+        retryDelayMs: 1,
+        notebooks: { recall: async () => ({ memories: [], vectors: 'assenti' }), save: async (req) => (saved.push(req), { cut: false }) },
+      })
+      expect(outcome).toBe('done')
+      expect(n).toBe(5)
+      expect(saved.map((x) => `${x.projectId}:${x.text.split('\n')[1]}`).sort()).toEqual(['interno:due', 'interno:tre', 'interno:uno'])
+    })
+  })
+
+  it('un’esecuzione fermata non aspetta i vettori', async () => {
+    const { r, store } = await rig(undefined, 60_000)
+    seed(store, 'prova-memoria', 'Rossi ha pagato')
+    const runId = `m${++runs}`
+    await r.request({ type: 'run.start', runId, project: recallProject(), kind: 'manual', mode: { step: false, resume: false }, answers: { domanda: 'Rossi' } })
+    await r.until((m) => m.type === 'memory.nearest')
+    r.send({ type: 'run.stop', runId })
+    expect(await r.ended(runId)).toMatchObject({ outcome: 'stopped' })
+  })
+
   it('le prove sono segnate e fuori dalle prove non si richiamano', async () => {
     const { r, calls, store } = await rig(() => ({ text: 'Rossi vuole lo sconto' }))
     await runManual(r, recallProject(), { domanda: 'Rossi' })
@@ -255,8 +310,8 @@ describe('la memoria nel motore', () => {
     expect(system.indexOf('Terzo')).toBeGreaterThan(-1)
     expect(system.indexOf('Terzo')).toBeLessThan(system.indexOf('Secondo'))
     expect(system).not.toContain('Primo')
-    expect(memoryStep(r, runId)[0]).toMatchObject({ recalled: 2 })
-    // Senza domanda non si cerca per significato.
+    // Senza domanda non si cerca per significato: il passo non dice «solo per parole» (nessun `vectors`).
+    expect(memoryStep(r, runId)).toEqual([{ notebook: 'principale', recalled: 2 }])
     expect(r.received.some((m) => m.type === 'memory.nearest')).toBe(false)
   })
 

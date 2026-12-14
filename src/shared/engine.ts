@@ -237,7 +237,10 @@ export interface ReviewVerdict {
 /** Come si è cercato per significato: con i vettori dei ricordi ('memoria'), oppure solo per parole ('assenti'). */
 export type MemoryVectors = 'sqlite-vec' | 'memoria' | 'assenti'
 
-/** Ciò che il Registro dice di un passo di Ricordi (`recalled`, `vectors`) o di Salva nella memoria (`saved`, `cut`). */
+/**
+ * Ciò che il Registro dice di un passo di Ricordi (`recalled`, `vectors`) o di Salva nella memoria (`saved`, `cut`).
+ * Senza `vectors` in un passo di Ricordi la ricerca per significato non serviva (domanda vuota: i più recenti).
+ */
 export interface MemorySummary {
   notebook: string
   recalled?: number
@@ -256,7 +259,7 @@ export interface RunNotebooks {
   recall(
     req: { projectId: string; notebook: string; question: string; limit: number; includeTests: boolean },
     signal: AbortSignal,
-  ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors }>
+  ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors | null }>
   save(req: { projectId: string; notebook: string; text: string }): Promise<{ cut: boolean }>
 }
 
@@ -322,6 +325,18 @@ export interface RunHost {
   budgetMs?: number
   /** Riceve il tempo di lavoro rimasto quando comincia un'attesa della persona e alla fine di ogni modulo. */
   onBudget?(leftMs: number): void
+  /**
+   * Per i progetti inclusi: i ricordi del salvataggio automatico non si scrivono subito ma passano al progetto esterno,
+   * che li tiene solo se il modulo che li contiene riesce. Il primo livello li scrive tutti alla fine riuscita.
+   */
+  onAutoSave?(saves: AutoSave[]): void
+}
+
+/** Un ricordo del salvataggio automatico, in attesa della fine riuscita dell'esecuzione. */
+export interface AutoSave {
+  projectId: string
+  notebook: string
+  text: string
 }
 
 export type RunOutcome = 'done' | 'stopped' | 'error'
@@ -522,17 +537,23 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
    * degli Ingressi (la richiesta) e il testo delle Uscite (la risposta). Si legge dai valori, anche quelli tenuti da
    * una ripresa, così un'esecuzione ripresa salva una volta, alla fine. Un errore dell'archivio non ferma niente.
    */
+  // I salvataggi automatici dei progetti inclusi riusciti, passati su dai moduli Sotto-agente e Per ogni elemento.
+  const innerSaves: AutoSave[] = []
   const autoSave = async (): Promise<void> => {
     if (!host.notebooks) return
+    const saves = [...innerSaves]
     const notebooks = autoSaveNotebooks(project)
-    if (notebooks.length === 0) return
-    const request = project.modules.filter((m) => m.type === 'input').map((m) => ({ name: m.name, text: text(values.get(`${m.id}.text`)) }))
-    const answer = project.modules.filter((m) => m.type === 'output').map((m) => ({ name: m.name, text: text(input(m, 'text')) }))
-    const remembered = autoMemoryText(request, answer, host.language ?? 'en')
-    if (remembered.trim() === '') return
-    for (const notebook of notebooks) {
+    if (notebooks.length > 0) {
+      const request = project.modules.filter((m) => m.type === 'input').map((m) => ({ name: m.name, text: text(values.get(`${m.id}.text`)) }))
+      const answer = project.modules.filter((m) => m.type === 'output').map((m) => ({ name: m.name, text: text(input(m, 'text')) }))
+      const remembered = autoMemoryText(request, answer, host.language ?? 'en')
+      if (remembered.trim() !== '') for (const notebook of notebooks) saves.push({ projectId: project.id, notebook, text: remembered })
+    }
+    // Un progetto incluso passa i suoi al progetto esterno: si scrivono solo se tutta l'esecuzione riesce.
+    if (host.onAutoSave) return host.onAutoSave(saves)
+    for (const save of saves) {
       try {
-        await host.notebooks.save({ projectId: project.id, notebook, text: remembered })
+        await host.notebooks.save(save)
       } catch {
         // Il ricordo automatico non è il lavoro dell'esecuzione: se non si salva, l'esecuzione resta riuscita.
       }
@@ -544,6 +565,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
   const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '', signal: AbortSignal = controller.signal) => {
     const outputs = new Map<string, string>()
+    const saves: AutoSave[] = []
     const state: { failure: ErrorEvent | null } = { failure: null }
     const outerSite = (site: string | undefined): string => `${outerId}${prefix ? `[${prefix}]` : ''}/${site ?? ''}`
     const via = (event: { moduleId?: string; via?: string }): string =>
@@ -574,6 +596,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
         // I quaderni si scelgono con il progetto del modulo (quello incluso), che la richiesta porta con sé.
         notebooks: host.notebooks,
+        onAutoSave: (got) => void saves.push(...got),
         knowledge: host.knowledge
           ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])], site: outerSite(request.site) }, signal)
           : undefined,
@@ -608,7 +631,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       signal,
       depth + 1,
     )
-    return { outcome, outputs, failure: state.failure }
+    return { outcome, outputs, failure: state.failure, saves }
   }
 
   try {
@@ -804,7 +827,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
           const recalled = memories.length > 0 ? wrapUntrusted('memory', { notebook }, formatRecalled(memories, host.language ?? 'en', zone)) : ''
           values.set(`${module.id}.text`, recalled)
-          host.emit({ type: 'step', moduleId: module.id, received: [question], produced: recalled, memory: { notebook, recalled: memories.length, vectors } })
+          host.emit({ type: 'step', moduleId: module.id, received: [question], produced: recalled, memory: { notebook, recalled: memories.length, ...(vectors ? { vectors } : {}) } })
         } else if (module.type === 'memorySave') {
           const remembered = text(input(module, 'text'))
           const notebook = notebookOf(module.config)
@@ -862,6 +885,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             if (inner.outcome === 'error') {
               throw new Failure(inner.failure ?? { type: 'error', code: 'module', moduleId: module.id })
             }
+            // Il modulo è riuscito: i salvataggi automatici del progetto incluso valgono, se l'esecuzione finisce bene.
+            innerSaves.push(...inner.saves)
             // Solo le Uscite raggiunte producono un valore: le altre lasciano ferma la loro strada.
             for (const [outputId, value] of inner.outputs) values.set(`${module.id}.${outputId}`, value)
             host.emit({ type: 'step', moduleId: module.id, received, produced: [...inner.outputs.values()].join('\n\n'), usage: usage.get(module.id) })
@@ -909,6 +934,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             const done = results.filter(Boolean)
             if (done.some((r) => r.outcome === 'stopped')) return ended()
             // Di ogni elemento si tiene il testo dell'ultima Uscita raggiunta.
+            for (const r of done) innerSaves.push(...r.saves)
             const joined = done.map((r) => [...r.outputs.values()].at(-1) ?? '').join('\n\n')
             values.set(`${module.id}.text`, joined)
             host.emit({ type: 'step', moduleId: module.id, received: [list], produced: joined, usage: usage.get(module.id) })
