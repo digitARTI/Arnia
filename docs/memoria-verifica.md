@@ -35,7 +35,7 @@ conteggio dei caratteri fuori dalla descrizione del campo), i testi, lo stile, `
 `e2e/memoria.spec.ts` (cerca la griglia e le righe). Su 8b59200: vitest sul Mac di sviluppo (2078 passate, 1
 saltata), tipi e lint puliti; `e2e/memoria.spec.ts` su elitedesk passata; NVDA 2026.3.2 e Grillo su elitedesk, uno
 alla volta ([prove-lettori.md](prove-lettori.md), «La sezione Memoria»). b6b3b20 cambia solo i documenti.
-**VoiceOver non è ancora stato provato** (Task 9, parte 2).
+VoiceOver: vedi sotto (Task 9, parte 2).
 
 **Correzioni della revisione finale (99a97f3..3fea1f1, poi solo documenti).** I ricordi non contano nel tetto dei 500 MB della
 cronologia (`src/engine/retention.ts`, `Store.memoryBytes`); la pulizia tiene i ricordi dei progetti inclusi (Sotto-agente,
@@ -46,6 +46,16 @@ a parole nel Registro e nei Problemi; una prova con un Sotto-agente dentro un So
 destra e sinistra passano dal testo ai pulsanti della riga, il limite dei caratteri si annuncia, e se i quaderni non si
 rileggono dopo una cancellazione il fuoco va al titolo dei quaderni. Prove su 3fea1f1: vitest sul Mac di sviluppo (2094: 2093 passate, 1 saltata), tipi e lint puliti; su elitedesk, con `npx electron-vite build` di 3fea1f1, `e2e/memoria.spec.ts` e `e2e/tasti.spec.ts` passate tutte e 3 (memoria 4,7 s). Non rifatti: vitest su Windows e oldshark, l'intero giro e2e. Con i lettori non sono
 state riprovate le frecce destra e sinistra né l'annuncio del limite.
+
+**Task 9, parte 2: VoiceOver (39850fc, e7527c4, acdb2a1).** Le scene di NVDA e Grillo con VoiceOver sul Mac di prova
+(oldshark), più destra e sinistra, il limite dei caratteri e il Registro dopo un'esecuzione
+([prove-lettori.md](prove-lettori.md), «VoiceOver»). Due correzioni in `Memory.tsx` (e `Dialog.tsx`, la proprietà
+`returnFocus`): confermata un'eliminazione il fuoco va dritto al ricordo vicino, senza passare dalla riga che sparisce
+(VoiceOver diceva «vuoto»); una frase uguale alla precedente cambia con uno spazio indivisibile in fondo (VoiceOver
+taceva il secondo «Ricordo eliminato.»). e7527c4 svuotava la regione per 30 ms: con VoiceOver non bastava, acdb2a1 lo
+sostituisce. Prove su acdb2a1: vitest sul Mac di sviluppo (2096: 2095 passate, 1 saltata), tipi e lint puliti; su
+oldshark `npx electron-vite build` e VoiceOver sulle scene toccate (le eliminazioni, la stessa ricerca rifatta) e su
+tutte le altre. Non rifatti dopo queste correzioni: `e2e/memoria.spec.ts`, NVDA e Grillo.
 
 **Sull'ultimo commit di codice del Task 8 (2bb5b0f):**
 
@@ -103,6 +113,7 @@ Sul Mac di sviluppo l'app non si avvia mai (regola del progetto).
 
 - La prova completa usa un modello finto: dice che i ricordi arrivano al modello, non che un modello vero li usi bene.
 - NVDA e Grillo sono stati provati con la sezione Memoria su 8b59200 (Task 9, [prove-lettori.md](prove-lettori.md));
-  le note della Memoria nel Registro con nessun lettore, e VoiceOver con niente: è ancora da fare. Le frecce destra e sinistra nella griglia e
-  l'annuncio del limite dei caratteri, venuti dopo, non sono stati riprovati con nessun lettore.
+  VoiceOver su acdb2a1, compresi destra e sinistra nella griglia, il limite dei caratteri e le note della Memoria nel
+  Registro. Queste tre non con NVDA e Grillo, né le ultime correzioni. Aperti: VoiceOver non dice a che riga della
+  griglia si è; un annuncio della ricerca a volte si perde sotto il suggerimento di VoiceOver.
 - Il pacchetto installato non è stato provato con la Memoria; la prova gira sull'app compilata in `out/`.

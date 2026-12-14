@@ -236,12 +236,87 @@ anche ogni focusin e focusout.
 
 Dopo queste prove (correzioni della revisione finale) nella griglia dei ricordi destra e sinistra passano dal testo ai
 pulsanti della riga, la sezione annuncia quando il testo di un ricordo arriva al limite di caratteri, e se i quaderni
-non si rileggono dopo una cancellazione il fuoco va al titolo dei quaderni: provati solo con le prove automatiche, non
-con i lettori.
+non si rileggono dopo una cancellazione il fuoco va al titolo dei quaderni: provati con le prove automatiche e, i
+primi due, con VoiceOver (sotto), non con NVDA e Grillo.
 
 ### VoiceOver
 
-Da fare: le stesse scene sul Mac di prova, con il ponte nel Terminale.
+14 dicembre 2026 sera, sul Mac di prova (Intel, macOS 15.8) con VoiceOver, sul codice di 5213472 e poi con le due
+correzioni qui sotto (acdb2a1). Come per i Documenti: Arnia avviata da Playwright nella sessione grafica, con un
+archivio preparato prima dell'avvio come per NVDA e Grillo (lo stesso progetto, gli stessi sei ricordi); i tasti
+arrivano alla pagina, non a VoiceOver; la voce si legge da AppleScript («content of last phrase») attraverso il ponte
+nel Terminale. Solo per il Registro il cursore di VoiceOver è stato spostato da AppleScript («move right»). Le scene
+sono quelle di NVDA e Grillo, più destra e sinistra nella griglia, il limite dei caratteri, la stessa ricerca rifatta e
+le note della Memoria nel Registro dopo un'esecuzione (F5). Non provati: i suggerimenti dei quaderni nelle Proprietà.
+
+#### Difetti trovati e corretti
+
+| Che cosa si sentiva | Perché | Prova |
+|---|---|---|
+| Eliminato un ricordo, prima della voce vicina: «vuoto, Ricordi di clienti, tabella» (dal tasto Canc) o «pulsante, Ricordi di clienti, tabella» (dal pulsante Elimina) | La conferma si chiudeva subito e riportava il fuoco alla riga eliminata, che spariva un attimo dopo (registro del fuoco: 10 ms sulla riga). Ora la conferma resta aperta finché il principale risponde e si chiude nello stesso disegno che toglie la riga, senza riportare il fuoco a chi l'ha aperta (`returnFocus` di `Dialog`) | `tests/memory-zone.test.tsx` |
+| Il secondo «Ricordo eliminato.» di fila non si sentiva, e neanche la stessa ricerca rifatta («4 ricordi trovati per «zzzz».» con Invio di nuovo) | Il testo della regione non cambiava (un elemento nuovo con la stessa frase non basta). Svuotare la regione per 30 ms prima di riscriverla, come fa l'annunciatore dell'app, non bastava: VoiceOver taceva ancora. Ora la frase uguale alla precedente ha in fondo uno spazio indivisibile, una volta sì e una no | `tests/memory-zone.test.tsx` |
+
+Riprovati con VoiceOver dopo le correzioni: le eliminazioni (dal tasto Canc, dal pulsante, l'ultima riga) e la stessa
+ricerca rifatta. Ora si sente la voce vicina e poi «Ricordo eliminato.» ogni volta, e la ricerca rifatta si ridice.
+
+#### Come si comporta (sull'ultima versione)
+
+- **F6** porta sul quaderno scelto: «clienti, 4 ricordi, 2 di prova, selezionato (1 di 3), Memoria, regione».
+- **I quaderni** con le frecce: «idee, usato dai moduli, ancora vuoto, selezionato (2 di 3)», «principale, 2 ricordi,
+  selezionato (3 di 3)»; sull'ultimo la freccia giù tace, e dopo un attimo VoiceOver aggiunge il suo «selezionabile
+  (null), posizione attuale, all'interno di: riquadro elenco.» (il «(null)» è di VoiceOver). Inizio torna a «clienti».
+  Sul quaderno vuoto Tab passa da «Nuovo ricordo, pulsante, Comandi del quaderno idee, gruppo», «Rinomina», «Cerca nel
+  quaderno idee …» e «Cerca» alle Proprietà.
+- **I ricordi**: Invio sul quaderno porta alla griglia: «14 dic 2026, 17:15, esecuzione dall'editor, prova: Richiesta:
+  qual è l'indirizzo del condominio? (1 di 2) Ricordi di clienti, tabella 2 colonne, 4 righe». Con le frecce solo il
+  testo e «(1 di 2)», che è la colonna: **VoiceOver non dice mai a che riga si è** (NVDA dice «riga N», Grillo niente).
+  Aperto. Sull'ultima riga la freccia giù tace.
+- **Destra e sinistra**: destra dalla cella del testo «Leggi e modifica il ricordo del …, pulsante», ancora destra
+  «Elimina il ricordo del …, pulsante», in fondo tace; sinistra torna indietro allo stesso modo, sul testo tace. Su e
+  giù da un pulsante passano alla cella del testo della riga vicina.
+- **«Leggi e modifica»** (Invio sulla cella o il pulsante): «Ricordo del 13 dic 2026, 19:24, finestra di dialogo con 2
+  elementi, Testo del ricordo, Origine: esecuzione dall'editor, prova. Ultima modifica: …. Al massimo 8000 caratteri:
+  oltre, il testo si taglia. Invio va a capo, Ctrl più Invio salva., campo di testo modificabile» e il testo. Scrivendo
+  si sentono le lettere e le parole, mai il conteggio. Ctrl+Invio: la cella («…, Ricordi di clienti, tabella 2
+  colonne, 4 righe») e poi «Ricordo salvato.». Esc con il testo cambiato chiude senza chiedere (il testo si perde).
+- **Il limite dei caratteri**: incollati 7995 caratteri e poi una lettera per volta, alla quinta (8000) si sente una
+  volta «Raggiunto il limite di 8000 caratteri: il testo oltre si taglia.», tra la lettera e la parola; oltre, solo le
+  lettere.
+- **Elimina**: «Eliminare questo ricordo? finestra di dialogo con 4 elementi, Annulla, pulsante». Esc torna alla cella
+  o al pulsante da cui si era partiti, ridetti con la tabella. Confermato: la voce vicina («…, Ricordi di clienti,
+  tabella 2 colonne, 3 righe») e poi «Ricordo eliminato.».
+- **La ricerca**: «1 ricordo trovato per «caldaia».» e poi VoiceOver ridice il campo («caldaia»); «Mostra tutti i
+  ricordi» riporta nel campo («caldaia, Cursore alla fine del testo, Cerca nel quaderno clienti, …»). Tab sui
+  risultati: «…, Risultati per «caldaia», tabella 2 colonne, 1 riga». Tre volte su quindici ricerche l'annuncio non si
+  è sentito: arrivava insieme al suggerimento di VoiceOver sul campo («campo di testo, posizione attuale. Per
+  inserire del testo in questo campo, scrivi. …»), detto un secondo dopo l'ultima lettera, e VoiceOver diceva solo
+  quello. Non sempre (la stessa ricerca, altre volte, si sente prima o dopo il suggerimento): aperto.
+- **«Cancella i ricordi delle prove»**: «Cancellare i ricordi delle prove di clienti? finestra di dialogo con 4
+  elementi, Annulla, pulsante». Confermato: «clienti, 2 ricordi, selezionato (1 di 3), Memoria, regione» e «2 ricordi di
+  prova cancellati da clienti.». In uno dei due giri, prima, un attimo di «pulsante, Comandi del quaderno clienti,
+  gruppo» (come il pulsante di partenza con Grillo).
+- **«Rinomina»**: il campo con il nome selezionato («clienti selezionato»; titolo e testo della finestra non si
+  sentono: VoiceOver comincia subito dal campo). Dopo Invio: «clienti abituali, 4 ricordi, 2 di prova, selezionato (1
+  di 3)» e «Quaderno clienti rinominato clienti abituali. Aggiornato 1 modulo: salva il progetto.». Niente «Rinomina,
+  pulsante» in mezzo.
+- **Cmd+Z dopo «Rinomina»**: «Quaderni: 4» (il titolo dell'elenco cambia), «Annullato: nuovo nome del quaderno clienti
+  nei moduli.» e «I moduli usano di nuovo il quaderno clienti; i ricordi restano in clienti abituali. Per riportarli,
+  rinomina clienti abituali in clienti.», una volta ciascuna. Cmd+Maiusc+Z: «Quaderni: 3», «Ripetuto: nuovo nome del
+  quaderno clienti nei moduli.».
+- **Il Registro dopo un'esecuzione** (F5, «caldaia»): «Esecuzione avviata.», poi «Esecuzione terminata. Risposta:
+  <memory notebook="clienti"> [11 dicembre 2026, automazione «Posta del mattino»] Il signor Rossi … </memory>»: nel
+  progetto di prova i Ricordi vanno dritti alla Risposta, e l'involucro per il modello si legge com'è. Il fuoco resta
+  sul quaderno, che si rilegge in silenzio (5 ricordi, 3 di prova: il salvataggio automatico). F6 fino al Registro:
+  «Registro, regione» e la risposta. Con il cursore di VoiceOver: «livello intestazione 3, Passi dell'ultima
+  esecuzione», «elenco 4 elementi», «Domanda. 1 di 4», «Ha prodotto: caldaia», «Ricordi. 2 di 4», «Ha ricevuto:
+  caldaia Ha prodotto: <memory …> … 1 ricordo dal quaderno clienti.», «Salva nella memoria. 3 di 4», «Ha ricevuto:
+  caldaia Salvato nel quaderno idee.», «Risposta. 4 di 4». La nota della Memoria si sente in fondo al passo.
+- Fermo per qualche secondo su un pulsante o un campo, VoiceOver aggiunge il suo suggerimento («Per fare clic su questo
+  pulsante, premi Controllo-Opzione-Spazio.»), come nei Documenti.
+
+Nota sul banco: in un giro la finestra davanti era un'altra (non di Arnia) e VoiceOver leggeva quella; la scena è
+stata rifatta. L'annunciatore dell'app (`App.tsx`) usa ancora lo svuotamento di 30 ms per una frase uguale alla
+precedente, che con la Memoria VoiceOver non sentiva: non provato con VoiceOver fuori dalla Memoria.
 
 ## Rifare le prove
 
