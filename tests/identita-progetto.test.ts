@@ -191,7 +191,7 @@ describe('il codice di un progetto aperto o letto', () => {
     const s = setup()
     const victim = join(s.root, 'diario.arnia.json')
     await recordProjectText(s.userData, victim, s.write(victim, { ...emptyProject('Diario'), id: 'diario' }))
-    await s.identity.migrate([])
+    await s.identity.migrate([], [])
     const hostile = join(s.root, 'ostile.arnia.json')
     const text = s.write(hostile, { ...emptyProject('Ostile'), id: 'p-fresco', modules: [sub('s', 'S', { ...emptyProject('X'), id: 'diario' })] })
     await seedProjectFile(s.userData, 'p-fresco', hostile)

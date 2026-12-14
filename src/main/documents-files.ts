@@ -236,8 +236,9 @@ export async function seedProjectFile(userData: string, projectId: string, path:
 }
 
 /**
- * Il testo di un file di progetto, entro `timeoutMs`: `gone` se il file non c'è (ma la sua cartella sì) o non è un
- * progetto; `unknown` se non si sa (un disco staccato, un errore, un disco di rete che non risponde in tempo).
+ * Il testo di un file di progetto, entro `timeoutMs`: `gone` se il file non c'è (anche con la sua cartella: una
+ * chiavetta staccata vale come un file che non c'è più) o non è un progetto; `unknown` se non si sa (un errore, un
+ * disco di rete che non risponde in tempo).
  */
 export async function readProjectWithin(path: string, timeoutMs: number): Promise<{ text: string } | 'gone' | 'unknown'> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -246,8 +247,7 @@ export async function readProjectWithin(path: string, timeoutMs: number): Promis
     if (!isAbsolute(path)) return 'gone'
     const info = await stat(path).catch((error: NodeJS.ErrnoException) => (error?.code === 'ENOENT' ? null : undefined))
     if (info === undefined) return 'unknown'
-    if (info === null) return (await stat(dirname(path)).then((p) => p.isDirectory(), () => false)) ? 'gone' : 'unknown'
-    if (!info.isFile() || info.size > MAX_PROJECT_BYTES) return 'gone'
+    if (info === null || !info.isFile() || info.size > MAX_PROJECT_BYTES) return 'gone'
     return readFile(path, 'utf8').then((text) => ({ text }), () => 'unknown' as const)
   })()
   try {

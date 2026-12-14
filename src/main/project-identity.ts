@@ -22,7 +22,7 @@
 // riaperto in un'altra sessione, il file riceve gli stessi codici (i suoi ricordi e file caricati non restano orfani)
 // e l'avviso non si ripete. Ogni scrittura di Arnia in quel percorso (`saved`), o il percorso registrato con il codice
 // che il file ha ora, la toglie. Niente Electron qui.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { newProjectId, type IdentityNotice } from '../shared/project-files'
@@ -38,6 +38,10 @@ const MAX_CHANGED = 200
 const MAX_APPROVED = 1000
 /** Quanto si aspetta un file all'avvio (un disco di rete che non risponde): poi si salta. */
 const SEED_TIMEOUT_MS = 2000
+/** Quanto al più chi apre un progetto aspetta la semina all'avvio. */
+const SEED_CAP_MS = 10_000
+/** Dopo quanti tentativi incompleti la migrazione degli inclusi si chiude comunque. */
+const MAX_MIGRATION_ATTEMPTS = 5
 
 export type Claimed = { text: string; identity?: IdentityNotice }
 export type ProjectIdentity = ReturnType<typeof createProjectIdentity>
@@ -147,6 +151,17 @@ function readApproved(file: string): Map<string, Set<string>> {
   return approved
 }
 
+/** La migrazione in corso, letta dal file; null se non è mai cominciata (o il file non si legge). */
+function readMigration(file: string): { paths: string[]; folderListed: boolean; attempts: number } | null {
+  try {
+    const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (!isObject(data) || !Array.isArray(data.paths) || typeof data.attempts !== 'number') return null
+    return { paths: data.paths.filter((p): p is string => typeof p === 'string'), folderListed: data.folderListed === true, attempts: data.attempts }
+  } catch {
+    return null
+  }
+}
+
 /** Il testo di un progetto come oggetto, o null. */
 function parsed(text: string): Json | null {
   try {
@@ -166,6 +181,8 @@ export function createProjectIdentity(userData: string, opts: { maxApproved?: nu
   const approved = readApproved(approvedFile)
   /** Il segno che gli inclusi dei file già presenti al primo avvio dopo questo cambiamento sono stati approvati. */
   const migratedMark = join(userData, 'inclusi-migrati')
+  /** La migrazione non ancora conclusa: i file di allora rimasti da leggere, e quanti tentativi. */
+  const migrationFile = join(userData, 'inclusi-migrazione.json')
   /** Chi apre aspetta la semina del registro all'avvio (seedKnownProjects). */
   let ready: Promise<unknown> = Promise.resolve()
 
@@ -306,23 +323,34 @@ export function createProjectIdentity(userData: string, opts: { maxApproved?: nu
     },
 
     /**
-     * Una volta sola, al primo avvio dopo questo cambiamento: gli inclusi dei file già presenti (cartella dei progetti,
-     * recenti) sono approvati, perché c'erano prima e sono della persona.
+     * Una volta sola, dopo questo cambiamento: gli inclusi dei file già presenti (recenti, cartella dei progetti) sono
+     * approvati, perché c'erano prima e sono della persona. Il primo tentativo fissa l'elenco dei file di allora
+     * (`inclusi-migrazione.json`); i tentativi dopo guardano solo quelli rimasti da leggere, mai un file arrivato dopo.
+     * Fa eccezione la cartella dei progetti non leggibile al primo tentativo: i suoi file entrano nell'elenco la prima
+     * volta che si legge. Un file che manca (anche con la sua cartella, una chiavetta staccata) è fatto; uno che non
+     * risponde si riprova all'avvio dopo. Dopo 5 tentativi la migrazione si chiude comunque.
      */
-    async migrate(paths: readonly string[], how: { listed: boolean; timeoutMs?: number } = { listed: true }): Promise<void> {
+    async migrate(recent: readonly string[], folder: readonly string[] | null, timeoutMs = SEED_TIMEOUT_MS): Promise<void> {
       if (existsSync(migratedMark)) return
-      // Il segno si scrive solo se si è letto tutto: la cartella dei progetti (`listed`) e ogni file, o si sa che non
-      // c'è più. Altrimenti (cartella staccata, disco che non risponde) si riprova al prossimo avvio.
-      let complete = how.listed
-      for (const path of paths) {
-        const read = await readProjectWithin(path, how.timeoutMs ?? SEED_TIMEOUT_MS)
-        if (read === 'unknown') complete = false
-        const raw = read === 'gone' || read === 'unknown' ? null : parsed(read.text)
-        if (!raw) continue
-        const key = resolve(path)
-        approve(key, new Set([...(approved.get(key) ?? []), ...includedIds(raw)]))
+      const state = readMigration(migrationFile)
+      const paths = new Set(state ? state.paths : recent.map((p) => resolve(p)))
+      let folderListed = state?.folderListed ?? false
+      if (!folderListed && folder) {
+        for (const p of folder) paths.add(resolve(p))
+        folderListed = true
       }
-      if (complete) writeJson(migratedMark, { at: new Date().toISOString() })
+      const attempts = (state?.attempts ?? 0) + 1
+      const pending: string[] = []
+      for (const path of paths) {
+        const read = await readProjectWithin(path, timeoutMs)
+        if (read === 'unknown') pending.push(path)
+        const raw = read === 'gone' || read === 'unknown' ? null : parsed(read.text)
+        if (raw) approve(path, new Set([...(approved.get(path) ?? []), ...includedIds(raw)]))
+      }
+      if ((pending.length === 0 && folderListed) || attempts >= MAX_MIGRATION_ATTEMPTS) {
+        writeJson(migratedMark, { at: new Date().toISOString() })
+        rmSync(migrationFile, { force: true })
+      } else writeJson(migrationFile, { paths: pending, folderListed, attempts })
     },
 
     /** Chi apre aspetta `work` (la semina all'avvio) prima di decidere. */
@@ -343,7 +371,7 @@ export function seedKnownProjects(
   userData: string,
   recent: readonly string[],
   folderFiles: () => Promise<readonly { path: string; id: string }[]>,
-  opts: { timeoutMs?: number } = {},
+  opts: { timeoutMs?: number; capMs?: number } = {},
 ): Promise<void> {
   const timeoutMs = opts.timeoutMs ?? SEED_TIMEOUT_MS
   const work = (async () => {
@@ -354,8 +382,11 @@ export function seedKnownProjects(
     // Un file che non risponde in tempo si salta: né registrato né approvato.
     for (const path of recent) await seedProjectFromFile(userData, path, timeoutMs)
     for (const { path, id } of folder ?? []) await seedProjectFile(userData, id, path)
-    await identity.migrate([...recent, ...(folder ?? []).map((f) => f.path)], { listed: folder !== null, timeoutMs })
+    await identity.migrate(recent, folder ? folder.map((f) => f.path) : null, timeoutMs)
   })().catch(() => undefined)
-  identity.after(work)
+  // Chi apre aspetta anche la migrazione (i propri inclusi aperti prima di lei cambierebbero codice), ma al più `capMs`.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const capped = Promise.race([work, new Promise<void>((done) => (timer = setTimeout(done, opts.capMs ?? SEED_CAP_MS)))]).finally(() => clearTimeout(timer))
+  identity.after(capped)
   return work
 }
