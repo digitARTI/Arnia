@@ -1,0 +1,146 @@
+// @vitest-environment node
+// I vettori dei ricordi nel processo dei Documenti: archivio a parte, embedder finto.
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Embedder } from '../src/documents/embedder'
+import { createDocumentsService, type DocumentsService } from '../src/documents/service'
+import type { FromDocuments } from '../src/shared/documents-protocol'
+import { cartellaTemporanea } from './fixtures/cartelle'
+
+/** Tre «significati»: gatti, auto, cibo. Il testo punta verso la parola chiave che contiene. */
+const TOPICS = ['gatto', 'auto', 'pizza']
+const vec = (text: string) => {
+  const v = new Float32Array(3)
+  TOPICS.forEach((t, i) => {
+    if (text.includes(t)) v[i] = 1
+  })
+  if (v.every((x) => x === 0)) v[0] = 0.01
+  return v
+}
+
+function fakeEmbedder(modelId = 'finto-a', seen: string[] = []): Embedder {
+  return {
+    model: { id: modelId, dims: 3 },
+    async passages(texts) {
+      seen.push(...texts)
+      return texts.map(vec)
+    },
+    async query(text) {
+      seen.push(text)
+      return vec(text)
+    },
+  }
+}
+
+const fp = (n: number) => String(n).padStart(64, '0')
+
+const services: DocumentsService[] = []
+afterEach(async () => {
+  for (const service of services.splice(0)) await service.close()
+})
+
+async function setup(opts: { userData?: string; embedder?: Embedder | null } = {}) {
+  const userData = opts.userData ?? cartellaTemporanea('arnia-memoria-vettori-')
+  const sent: FromDocuments[] = []
+  let nextId = 1
+  const service = createDocumentsService({
+    send: (m) => void sent.push(m),
+    createEmbedder: async () => {
+      if (opts.embedder === null) throw new Error('modello assente')
+      return opts.embedder ?? fakeEmbedder()
+    },
+    model: { id: 'finto-a', dims: 3 },
+  })
+  services.push(service)
+  const request = async (type: string, body: Record<string, unknown> = {}) => {
+    const id = nextId++
+    await service.handle({ type, id, ...body })
+    const reply = sent.find((m) => m.type === 'reply' && m.re === id)
+    if (!reply || reply.type !== 'reply') throw new Error(`nessuna risposta a ${type}`)
+    return reply
+  }
+  await request('hello', { userData, resources: join(userData, 'risorse'), lang: 'it' })
+  return { service, request, userData }
+}
+
+const items = [
+  { id: 'a', text: 'il gatto dorme', fingerprint: fp(1) },
+  { id: 'b', text: 'la macchina è un auto veloce', fingerprint: fp(2) },
+  { id: 'c', text: 'una pizza margherita', fingerprint: fp(3) },
+]
+
+describe('i vettori dei ricordi', () => {
+  it('upsert e nearest per significato', async () => {
+    const seen: string[] = []
+    const { request } = await setup({ embedder: fakeEmbedder('finto-a', seen) })
+    expect((await request('memory.upsert', { projectId: 'p1', items })).ok).toBe(true)
+    const reply = await request('memory.nearest', { projectId: 'p1', question: 'dov\'è la pizza?', limit: 2, candidates: null })
+    expect(reply).toMatchObject({ ok: true, body: { ids: ['c', expect.any(String)], vectors: 'memoria' } })
+    // I testi vanno all'embedder così come sono: i prefissi passage/query li mette lui.
+    expect(seen).toContain('il gatto dorme')
+    expect(seen).toContain("dov'è la pizza?")
+  })
+
+  it('nearest rispetta i candidati', async () => {
+    const { request } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    const reply = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: ['a', 'b'] })
+    expect((reply as { body: { ids: string[] } }).body.ids.sort()).toEqual(['a', 'b'])
+    const none = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: [] })
+    expect((none as { body: { ids: string[] } }).body.ids).toEqual([])
+  })
+
+  it('delete toglie i vettori', async () => {
+    const { request } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    await request('memory.delete', { projectId: 'p1', ids: ['c'] })
+    const reply = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
+    expect((reply as { body: { ids: string[] } }).body.ids).not.toContain('c')
+  })
+
+  it('allinea i vettori mancanti e toglie quelli in più', async () => {
+    const { request } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    const reply = await request('memory.sync', {
+      projectId: 'p1',
+      // a uguale, b con un'altra impronta, d nuovo, c sparito
+      items: [
+        { id: 'a', fingerprint: fp(1) },
+        { id: 'b', fingerprint: fp(9) },
+        { id: 'd', fingerprint: fp(4) },
+      ],
+    })
+    expect((reply as { body: { missing: string[] } }).body.missing.sort()).toEqual(['b', 'd'])
+    const near = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
+    expect((near as { body: { ids: string[] } }).body.ids).not.toContain('c')
+  })
+
+  it('cambio di modello rifà tutto', async () => {
+    const userData = cartellaTemporanea('arnia-memoria-vettori-')
+    const first = await setup({ userData, embedder: fakeEmbedder('finto-a') })
+    await first.request('memory.upsert', { projectId: 'p1', items })
+    await first.service.close()
+    const second = await setup({ userData, embedder: fakeEmbedder('finto-b') })
+    const sync = await second.request('memory.sync', { projectId: 'p1', items: items.map(({ id, fingerprint }) => ({ id, fingerprint })) })
+    expect((sync as { body: { missing: string[] } }).body.missing.sort()).toEqual(['a', 'b', 'c'])
+    // I vettori del modello vecchio non rispondono più.
+    const near = await second.request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
+    expect((near as { body: { ids: string[] } }).body.ids).toEqual([])
+  })
+
+  it('senza embedder risponde assenti', async () => {
+    const { request } = await setup({ embedder: null })
+    const near = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
+    expect(near).toMatchObject({ ok: true, body: { ids: [], vectors: 'assenti' } })
+    expect((await request('memory.upsert', { projectId: 'p1', items })).ok).toBe(false)
+  })
+
+  it("l'archivio sta fuori da documenti/", async () => {
+    const { request, userData } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    expect(existsSync(join(userData, 'memoria-vettori', 'p1.sqlite'))).toBe(true)
+    expect(existsSync(join(userData, 'documenti'))).toBe(false)
+    expect(readdirSync(userData)).toContain('memoria-vettori')
+  })
+})

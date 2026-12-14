@@ -41,7 +41,7 @@ describe('confini tra interfaccia, principale e motore', () => {
     for (const file of filesOf('src/documents')) {
       const specs = importsOf(file)
       expect(specs, file).not.toContain('electron')
-      if (relative('src/documents', file) !== 'store.ts') expect(specs, file).not.toContain('node:sqlite')
+      if (!['store.ts', 'memory-store.ts'].includes(relative('src/documents', file))) expect(specs, file).not.toContain('node:sqlite')
     }
     for (const dir of ['src/main', 'src/shared', 'src/renderer', 'src/preload']) {
       for (const file of filesOf(dir)) expect(importsOf(file), file).not.toContain('node:sqlite')

@@ -2,6 +2,9 @@
 // archivi dei progetti con la loro lettura e la loro sorveglianza, risponde alle ricerche. index.ts lo collega alla
 // porta di utilityProcess; le prove lo usano direttamente. Niente Electron, niente node:sqlite (passa dall'archivio).
 //
+// I vettori dei ricordi (memory.*) stanno a parte: `<userData>/memoria-vettori/<projectId>.sqlite`, fuori da
+// `documenti/`. Si ricalcolano in pezzi da 16 con una sosta tra l'uno e l'altro, dove passa `memory.nearest`.
+//
 // Dove stanno le cose: `<userData>/documenti/<projectId>/archivio.sqlite` e, per i caricati, la cartella
 // `<userData>/documenti/<projectId>/caricati` (la radice della fonte `uploads`).
 //
@@ -35,6 +38,7 @@ import { isInsideFolder } from '../shared/paths'
 import { createEmbedder, EMBEDDER_MODEL, type Embedder } from './embedder'
 import { extract as realExtract, kindOf } from './extract'
 import { createIndexer, MAX_BYTES, type Indexer, type IndexerDeps, type LogLevel } from './indexer'
+import { MemoryVectorStore } from './memory-store'
 import { createOcr, type Ocr } from './ocr'
 import { searchProject, vectorsMode } from './search'
 import { DocumentStore, tryLoadSqliteVec } from './store'
@@ -109,6 +113,14 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
   /** Progetti aperti dal principale, con le loro fonti. */
   const wanted = new Map<string, DocumentSource[]>()
   const paused = new Set<string>()
+
+  // I vettori dei ricordi. Gli archivi si aprono al primo uso e restano aperti fino alla chiusura del processo.
+  const memoryStores = new Map<string, MemoryVectorStore>()
+  /** Una sola rifacitura di vettori alla volta, in coda. */
+  let memoryChain: Promise<unknown> = Promise.resolve()
+  /** Domande `memory.nearest` in corso: i pezzi di rifacitura le lasciano passare. */
+  let nearestWaiting = 0
+  const MEMORY_BATCH = 16
 
   const log = (level: LogLevel, text: string) => deps.send({ type: 'log', level, text: text.slice(0, MAX_LOG) })
 
@@ -329,8 +341,52 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     })
   }
 
+  function memoryStore(projectId: string): MemoryVectorStore {
+    let store = memoryStores.get(projectId)
+    if (!store) {
+      const folder = join(ready().userData, 'memoria-vettori')
+      mkdirSync(folder, { recursive: true })
+      store = MemoryVectorStore.open(join(folder, `${projectId}.sqlite`))
+      memoryStores.set(projectId, store)
+    }
+    return store
+  }
+
+  /** Rifà i vettori di questi ricordi a pezzi, dopo le domande in attesa. Senza embedder non si può: `failed`. */
+  function memoryUpsert(projectId: string, items: { id: string; text: string; fingerprint: string }[]): Promise<void> {
+    const run = async () => {
+      const emb = await getEmbedder()
+      if (!emb) throw new RequestError('no-embedder', 'Il modello per i vettori non è disponibile.')
+      const store = memoryStore(projectId)
+      for (let i = 0; i < items.length; i += MEMORY_BATCH) {
+        while (nearestWaiting > 0) await new Promise((resolve) => setImmediate(resolve))
+        const part = items.slice(i, i + MEMORY_BATCH)
+        const vectors = await emb.passages(part.map((p) => p.text))
+        store.upsert(part.map((p, n) => ({ id: p.id, fingerprint: p.fingerprint, model: emb.model.id, vector: vectors[n] })))
+      }
+    }
+    const next = memoryChain.then(run, run)
+    memoryChain = next.catch(() => undefined)
+    return next
+  }
+
+  async function memoryNearest(projectId: string, question: string, limit: number, candidates: string[] | null) {
+    const emb = await getEmbedder()
+    if (!emb) return { ids: [] as string[], vectors: 'assenti' as const }
+    nearestWaiting++
+    try {
+      const query = await emb.query(question)
+      return { ids: memoryStore(projectId).nearest(query, limit, emb.model.id, candidates), vectors: 'memoria' as const }
+    } finally {
+      nearestWaiting--
+    }
+  }
+
   async function shutdown(): Promise<void> {
     closed = true
+    await memoryChain
+    for (const store of memoryStores.values()) store.close()
+    memoryStores.clear()
     await Promise.all([...projects.keys()].map((id) => closeProject(id)))
     ocr?.close()
     ocr = null
@@ -424,6 +480,19 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
           extracting.delete(message.id)
         }
       }
+      case 'memory.upsert':
+        await memoryUpsert(message.projectId, message.items)
+        return {}
+      case 'memory.delete':
+        memoryStore(message.projectId).delete(message.ids)
+        return {}
+      case 'memory.sync': {
+        // Senza modello non si sa con quale confrontare: tutto manca (ma i vettori in più si tolgono lo stesso).
+        const emb = await getEmbedder()
+        return { missing: memoryStore(message.projectId).sync(message.items, emb?.model.id ?? '') }
+      }
+      case 'memory.nearest':
+        return memoryNearest(message.projectId, message.question, message.limit, message.candidates)
       case 'cancel':
         extracting.get(message.re)?.abort()
         return {}
