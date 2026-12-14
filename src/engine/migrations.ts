@@ -191,8 +191,47 @@ CREATE TABLE conversation_memory (
 CREATE INDEX conversation_memory_at ON conversation_memory (at);
 `
 
+const V3 = `
+CREATE TABLE memory_notebooks (
+  project_id TEXT NOT NULL,
+  notebook TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, notebook)
+) WITHOUT ROWID;
+
+CREATE TABLE memories (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  project_id TEXT NOT NULL,
+  notebook TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  origin TEXT NOT NULL CHECK (origin IN ('automation', 'chat', 'editor', 'case', 'manual')),
+  origin_name TEXT,
+  run_id TEXT,
+  test INTEGER NOT NULL DEFAULT 0,
+  fingerprint TEXT NOT NULL
+);
+CREATE INDEX memories_notebook ON memories (project_id, notebook, created_at);
+CREATE INDEX memories_run ON memories (run_id);
+
+CREATE VIRTUAL TABLE memories_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 2');
+
+CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
+  INSERT INTO memories_fts (rowid, text) VALUES (new.seq, new.text);
+END;
+CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN
+  DELETE FROM memories_fts WHERE rowid = old.seq;
+END;
+CREATE TRIGGER memories_au AFTER UPDATE OF text ON memories BEGIN
+  DELETE FROM memories_fts WHERE rowid = old.seq;
+  INSERT INTO memories_fts (rowid, text) VALUES (new.seq, new.text);
+END;
+`
+
 /** Le migrazioni in ordine: la posizione n porta l'archivio dalla versione n alla n + 1. */
-export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1), (db) => db.exec(V2)]
+export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1), (db) => db.exec(V2), (db) => db.exec(V3)]
 
 /** La versione dello schema che questo codice conosce. */
 export const SCHEMA_VERSION = MIGRATIONS.length

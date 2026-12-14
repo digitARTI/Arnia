@@ -1,11 +1,13 @@
 // L'archivio del motore (docs/tappa-3.md, sezione 3). È l'unico file che importa node:sqlite, ancora
 // sperimentale in Node 24: se l'API cambia, si cambia questo file. Fuori di qui niente SQL, solo funzioni
 // con nomi del dominio. Una sola connessione, nel motore; il processo principale non apre l'archivio.
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { MIGRATIONS, SCHEMA_VERSION } from './migrations'
+import { ftsQueries } from '../shared/documents'
+import { clampMemory, type MemoryOrigin } from '../shared/memory'
 
 export type RunKind = 'manual' | 'chat' | 'case' | 'automation' | 'rerun'
 export type RunStatus = 'queued' | 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'interrupted' | 'skipped' | 'refused'
@@ -208,6 +210,48 @@ export function openStore(file: string, options: OpenOptions = {}): Opened {
   }
   return { schema: SCHEMA_VERSION, store: new Store(db, memory ? null : file, now), recovered }
 }
+
+export interface MemoryRow {
+  id: string
+  projectId: string
+  notebook: string
+  text: string
+  createdAt: number
+  updatedAt: number
+  origin: MemoryOrigin
+  originName: string | null
+  runId: string | null
+  test: boolean
+  fingerprint: string
+}
+
+type MemoryDbRow = {
+  id: string
+  project_id: string
+  notebook: string
+  text: string
+  created_at: number
+  updated_at: number
+  origin: MemoryOrigin
+  origin_name: string | null
+  run_id: string | null
+  test: number
+  fingerprint: string
+}
+
+const memoryRow = (r: MemoryDbRow): MemoryRow => ({
+  id: r.id,
+  projectId: r.project_id,
+  notebook: r.notebook,
+  text: r.text,
+  createdAt: Number(r.created_at),
+  updatedAt: Number(r.updated_at),
+  origin: r.origin,
+  originName: r.origin_name,
+  runId: r.run_id,
+  test: r.test === 1,
+  fingerprint: r.fingerprint,
+})
 
 export class Store {
   constructor(
@@ -778,6 +822,137 @@ export class Store {
       .run(conversationId, key, json, at)
   }
 
+
+  // I ricordi della memoria (modulo Memoria): per progetto e quaderno. I nomi dei quaderni arrivano già normalizzati.
+
+  addMemory(m: { projectId: string; notebook: string; text: string; origin: MemoryOrigin; originName: string | null; runId: string | null; test: boolean; at: number }): MemoryRow {
+    const text = clampMemory(m.text).text
+    const id = randomUUID()
+    this.transaction(() => {
+      this.db.prepare('INSERT OR IGNORE INTO memory_notebooks (project_id, notebook, created_at) VALUES (?, ?, ?)').run(m.projectId, m.notebook, m.at)
+      this.db
+        .prepare(
+          'INSERT INTO memories (id, project_id, notebook, text, created_at, updated_at, origin, origin_name, run_id, test, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(id, m.projectId, m.notebook, text, m.at, m.at, m.origin, m.originName, m.runId, m.test ? 1 : 0, sha256(text))
+    })
+    return this.memoryById([id])[0]
+  }
+
+  updateMemory(id: string, text: string, at: number): MemoryRow | null {
+    const clamped = clampMemory(text).text
+    const done = this.db.prepare('UPDATE memories SET text = ?, updated_at = ?, fingerprint = ? WHERE id = ?').run(clamped, at, sha256(clamped), id)
+    return Number(done.changes) === 0 ? null : this.memoryById([id])[0]
+  }
+
+  deleteMemory(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM memories WHERE id = ?').run(id).changes) > 0
+  }
+
+  /** I ricordi con questi codici, nell'ordine dei codici dati (quelli che non esistono più si saltano). */
+  memoryById(ids: string[]): MemoryRow[] {
+    const get = this.db.prepare('SELECT * FROM memories WHERE id = ?')
+    return ids.flatMap((id) => {
+      const row = get.get(id) as MemoryDbRow | undefined
+      return row ? [memoryRow(row)] : []
+    })
+  }
+
+  /** Una pagina di ricordi dal più recente; `before` è l'ultimo della pagina precedente. */
+  memoriesOf(projectId: string, notebook: string, before: { at: number; id: string } | null, limit: number): MemoryRow[] {
+    const rows =
+      before === null
+        ? this.db.prepare('SELECT * FROM memories WHERE project_id = ? AND notebook = ? ORDER BY created_at DESC, seq DESC LIMIT ?').all(projectId, notebook, limit)
+        : this.db
+            .prepare(
+              `SELECT * FROM memories WHERE project_id = ? AND notebook = ?
+                 AND (created_at < ? OR (created_at = ? AND seq < COALESCE((SELECT seq FROM memories WHERE id = ?), 9223372036854775807)))
+               ORDER BY created_at DESC, seq DESC LIMIT ?`,
+            )
+            .all(projectId, notebook, before.at, before.at, before.id, limit)
+    return (rows as MemoryDbRow[]).map(memoryRow)
+  }
+
+  notebooksOf(projectId: string): { notebook: string; count: number; tests: number }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT n.notebook AS notebook, count(m.id) AS count, COALESCE(sum(m.test), 0) AS tests
+         FROM memory_notebooks n LEFT JOIN memories m ON m.project_id = n.project_id AND m.notebook = n.notebook
+         WHERE n.project_id = ? GROUP BY n.notebook ORDER BY n.notebook`,
+      )
+      .all(projectId) as { notebook: string; count: number; tests: number }[]
+    return rows.map((r) => ({ notebook: r.notebook, count: Number(r.count), tests: Number(r.tests) }))
+  }
+
+  createNotebook(projectId: string, notebook: string, at: number): boolean {
+    return Number(this.db.prepare('INSERT OR IGNORE INTO memory_notebooks (project_id, notebook, created_at) VALUES (?, ?, ?)').run(projectId, notebook, at).changes) > 0
+  }
+
+  /** Quanti ricordi sono passati al nuovo nome. Se `to` esiste già i ricordi si uniscono. */
+  renameNotebook(projectId: string, from: string, to: string): number {
+    if (from === to) return 0
+    return this.transaction(() => {
+      const moved = Number(this.db.prepare('UPDATE memories SET notebook = ? WHERE project_id = ? AND notebook = ?').run(to, projectId, from).changes)
+      const source = this.db.prepare('SELECT created_at FROM memory_notebooks WHERE project_id = ? AND notebook = ?').get(projectId, from) as { created_at: number } | undefined
+      if (source) {
+        this.db.prepare('INSERT OR IGNORE INTO memory_notebooks (project_id, notebook, created_at) VALUES (?, ?, ?)').run(projectId, to, source.created_at)
+        this.db.prepare('DELETE FROM memory_notebooks WHERE project_id = ? AND notebook = ?').run(projectId, from)
+      }
+      return moved
+    })
+  }
+
+  deleteNotebook(projectId: string, notebook: string): number {
+    return this.transaction(() => {
+      const removed = Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ?').run(projectId, notebook).changes)
+      this.db.prepare('DELETE FROM memory_notebooks WHERE project_id = ? AND notebook = ?').run(projectId, notebook)
+      return removed
+    })
+  }
+
+  deleteTestMemories(projectId: string, notebook: string): number {
+    return Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook).changes)
+  }
+
+  /** Toglie tutta la memoria di un progetto (ricordi e quaderni). */
+  purgeMemories(projectId: string): number {
+    return this.transaction(() => {
+      const removed = Number(this.db.prepare('DELETE FROM memories WHERE project_id = ?').run(projectId).changes)
+      this.db.prepare('DELETE FROM memory_notebooks WHERE project_id = ?').run(projectId)
+      return removed
+    })
+  }
+
+  /** I codici dei ricordi che rispondono alla domanda, dal migliore (BM25; prima la frase intera). Domanda vuota: i più recenti. */
+  memoryWords(projectId: string, notebook: string, question: string, opts: { limit: number; excludeRun: string | null; includeTests: boolean }): string[] {
+    const filters = `m.project_id = ? AND m.notebook = ? AND (? IS NULL OR m.run_id IS NULL OR m.run_id <> ?) AND (? = 1 OR m.test = 0)`
+    const base = (run: string | null) => [projectId, notebook, run, run, opts.includeTests ? 1 : 0] as const
+    const queries = ftsQueries(question)
+    if (queries.phrase === null && queries.any === null) {
+      const rows = this.db
+        .prepare(`SELECT m.id AS id FROM memories m WHERE ${filters} ORDER BY m.created_at DESC, m.seq DESC LIMIT ?`)
+        .all(...base(opts.excludeRun), opts.limit) as { id: string }[]
+      return rows.map((r) => r.id)
+    }
+    const search = this.db.prepare(
+      `SELECT m.id AS id FROM memories_fts JOIN memories m ON m.seq = memories_fts.rowid
+       WHERE memories_fts MATCH ? AND ${filters} ORDER BY rank LIMIT ?`,
+    )
+    const found: string[] = []
+    for (const query of [queries.phrase, queries.any]) {
+      if (query === null || found.length >= opts.limit) continue
+      const rows = search.all(query, ...base(opts.excludeRun), opts.limit) as { id: string }[]
+      for (const r of rows) if (found.length < opts.limit && !found.includes(r.id)) found.push(r.id)
+    }
+    return found
+  }
+
+  /** Le impronte dei ricordi di un progetto, per codice, a pagine (`after` è l'ultimo codice della pagina precedente). */
+  memoryFingerprints(projectId: string, after: string | null, limit: number): { id: string; fingerprint: string }[] {
+    return this.db
+      .prepare('SELECT id, fingerprint FROM memories WHERE project_id = ? AND (? IS NULL OR id > ?) ORDER BY id LIMIT ?')
+      .all(projectId, after, after, limit) as { id: string; fingerprint: string }[]
+  }
 
   // Meta: pausa globale, avvisi già dati, ultima manutenzione.
 

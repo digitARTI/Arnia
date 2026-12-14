@@ -10,13 +10,13 @@ import { cartellaTemporanea } from './fixtures/cartelle'
 const folder = () => cartellaTemporanea('arnia-archivio-')
 const project = (id = 'p1', name = 'Riepilogo') => ({ format: 'arnia.project', id, name, modules: [] })
 
-const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen', 'trigger_entries', 'system_events', 'conversation_memory']
+const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen', 'trigger_entries', 'system_events', 'conversation_memory', 'memory_notebooks', 'memories']
 
 describe('apertura e schema', () => {
-  it('in memoria crea lo schema completo della versione 2', () => {
+  it('in memoria crea lo schema completo della versione 3', () => {
     const opened = openStore(':memory:')
     expect(opened.schema).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(2)
+    expect(SCHEMA_VERSION).toBe(3)
     expect(opened.store!.tables()).toEqual(expect.arrayContaining(TABLES))
     opened.store!.close()
   })
@@ -28,7 +28,7 @@ describe('apertura e schema', () => {
     opened.store!.close()
     // Riaperto, la versione resta e non si fa una copia: nessuna migrazione.
     const again = openStore(join(dir, 'archivio.db'))
-    expect(again.schema).toBe(2)
+    expect(again.schema).toBe(3)
     again.store!.close()
     expect(readdirSync(dir).filter((f) => f.startsWith('archivio-prima'))).toEqual([])
   })
@@ -51,12 +51,12 @@ describe('apertura e schema', () => {
     db.exec('CREATE TABLE vecchia (x)')
     db.close()
     const opened = openStore(file)
-    expect(opened.schema).toBe(2)
+    expect(opened.schema).toBe(3)
     opened.store!.close()
-    expect(existsSync(join(dir, 'archivio-prima-v2.db'))).toBe(true)
+    expect(existsSync(join(dir, 'archivio-prima-v3.db'))).toBe(true)
   })
 
-  it('un archivio della versione 1 passa alla 2 tenendo i dati, con una copia prima', () => {
+  it('un archivio della versione 1 passa alla 3 tenendo i dati, con una copia prima', () => {
     const dir = folder()
     const file = join(dir, 'archivio.db')
     const db = new DatabaseSync(file)
@@ -65,11 +65,11 @@ describe('apertura e schema', () => {
     db.exec("INSERT INTO meta (key, value) VALUES ('paused', '1')")
     db.close()
     const opened = openStore(file)
-    expect(opened.schema).toBe(2)
+    expect(opened.schema).toBe(3)
     expect(opened.store!.meta('paused')).toBe('1')
-    expect(opened.store!.tables()).toEqual(expect.arrayContaining(['trigger_entries', 'system_events', 'conversation_memory']))
+    expect(opened.store!.tables()).toEqual(expect.arrayContaining(['trigger_entries', 'system_events', 'conversation_memory', 'memory_notebooks', 'memories']))
     opened.store!.close()
-    expect(existsSync(join(dir, 'archivio-prima-v2.db'))).toBe(true)
+    expect(existsSync(join(dir, 'archivio-prima-v3.db'))).toBe(true)
   })
 
   it('un archivio rovinato si mette da parte e si riparte, dicendolo', () => {
@@ -77,7 +77,7 @@ describe('apertura e schema', () => {
     const file = join(dir, 'archivio.db')
     writeFileSync(file, 'questo non è un database SQLite '.repeat(200))
     const opened = openStore(file, { now: () => Date.UTC(2026, 11, 10) })
-    expect(opened.schema).toBe(2)
+    expect(opened.schema).toBe(3)
     expect(opened.recovered).toBe('broken')
     expect(readdirSync(dir)).toContain('archivio-rotto-2026-12-10.db')
     opened.store!.close()
