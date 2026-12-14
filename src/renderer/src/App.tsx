@@ -29,6 +29,7 @@ import { builtinModules, type FieldContext, type FieldTab, type Lang, type Modul
 import { definitionOf } from '../../shared/modules'
 import { PROFILES } from '../../shared/openai'
 import { loadProject, serializeProject, type Project } from '../../shared/project'
+import { notebookOf } from '../../shared/memory'
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/settings'
 import type { Template } from '../../shared/templates'
 import { judge, type TestCase } from '../../shared/cases'
@@ -48,6 +49,7 @@ import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, isWindows, 
 import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
 import { Documents, projectFileOf } from './zones/Documents'
+import { Memory } from './zones/Memory'
 import { signsOf } from '../../shared/module-card'
 import { describeNode, flatten, nodeView, Tree } from './zones/Tree'
 import { Properties } from './zones/Properties'
@@ -581,9 +583,11 @@ export function App(props: {
 
   // I Documenti: ci sono solo se i servizi li offrono (nelle prove dell'editor di solito no).
   const documentsApi = typeof services?.documents?.status === 'function' ? services.documents : undefined
+  // La Memoria: come i Documenti, c'è solo se i servizi la offrono.
+  const memoryApi = typeof services?.memory?.notebooks === 'function' ? services.memory : undefined
   const [projectsDir, setProjectsDir] = useState<string | null>(null)
   useEffect(() => {
-    if (!documentsApi || typeof services?.projects?.dir !== 'function') return
+    if ((!documentsApi && !memoryApi) || typeof services?.projects?.dir !== 'function') return
     let alive = true
     services.projects
       .dir()
@@ -592,10 +596,30 @@ export function App(props: {
     return () => {
       alive = false
     }
-  }, [documentsApi, services])
+  }, [documentsApi, memoryApi, services])
   /** Il principale riconosce il progetto dal nome del suo file nella cartella dei progetti. */
-  const projectFile = documentsApi ? projectFileOf(file.path, projectsDir) : null
+  const projectFile = documentsApi || memoryApi ? projectFileOf(file.path, projectsDir) : null
   const [documentsDialog, setDocumentsDialog] = useState(false)
+  const [memoryDialog, setMemoryDialog] = useState(false)
+  /** I quaderni della Memoria del progetto: i suggerimenti del campo Quaderno nelle Proprietà. */
+  const [notebookNames, setNotebookNames] = useState<string[]>([])
+  /** I moduli del primo livello che usano il quaderno (quelli di un Sotto-agente usano i quaderni del suo progetto). */
+  const notebookUsers = (notebook: string) =>
+    project.modules.filter((m) => (m.type === 'memoryRecall' || m.type === 'memorySave') && notebookOf(m.config) === notebook).map((m) => m.name)
+  /**
+   * Il quaderno ha cambiato nome nella Memoria: i moduli che lo usano prendono il nome nuovo, in un passo che si
+   * annulla. È una modifica del progetto: le automazioni che lo usano chiederanno una nuova approvazione.
+   */
+  const renameNotebook = (from: string, to: string): number => {
+    const uses = (m: Project['modules'][number]) => (m.type === 'memoryRecall' || m.type === 'memorySave') && notebookOf(m.config) === from
+    const changed = project.modules.filter(uses).length
+    if (changed === 0) return 0
+    commit(
+      { ...project, modules: project.modules.map((m) => (uses(m) ? { ...m, config: { ...m.config, notebook: to } } : m)) },
+      t('action.notebook', { from }),
+    )
+    return changed
+  }
   const projectFileRef = useRef(projectFile)
   useLayoutEffect(() => {
     projectFileRef.current = projectFile
@@ -1248,7 +1272,7 @@ export function App(props: {
   const overrides = settings.shortcuts
   const live = useRef({ actions, saveAndClose, busy: false, overrides })
   const busy =
-    dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || unknownAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null || documentsDialog
+    dialog !== null || inputRequest !== null || review !== null || stepAsk !== null || unknownAsk !== null || caseStep !== null || describeWith !== null || serviceStep !== null || mcpStep !== null || documentsDialog || memoryDialog
   // Le scorciatoie leggono sempre i valori dell'ultimo disegno.
   useLayoutEffect(() => {
     live.current = { actions, saveAndClose, busy, overrides }
@@ -1441,7 +1465,7 @@ export function App(props: {
           onCommand={(command: BarCommand) => actions[command]()}
         />
         <p className="visually-hidden zones-hint">{t('zones.hint', { palette: shortcutText('palette', lang, isMac, overrides) })}</p>
-        <div className={['zones', showDiagram ? '' : 'no-diagram', problems.length > 0 ? 'has-problems' : '', documentsApi ? 'has-documents' : ''].filter(Boolean).join(' ')}>
+        <div className={['zones', showDiagram ? '' : 'no-diagram', problems.length > 0 ? 'has-problems' : '', documentsApi ? 'has-documents' : '', memoryApi ? 'has-memory' : ''].filter(Boolean).join(' ')}>
           <ZoneSection zone="library" t={t} register={registerZone} current={currentZone === 'library'}>
             <Library lang={lang} t={t} onAdd={add} />
           </ZoneSection>
@@ -1481,6 +1505,20 @@ export function App(props: {
               />
             </ZoneSection>
           )}
+          {memoryApi && (
+            <ZoneSection zone="memory" t={t} register={registerZone} current={currentZone === 'memory'}>
+              <Memory
+                t={t}
+                lang={lang}
+                api={memoryApi}
+                projectFile={projectFile}
+                users={notebookUsers}
+                onRename={renameNotebook}
+                onNotebooks={setNotebookNames}
+                onDialog={setMemoryDialog}
+              />
+            </ZoneSection>
+          )}
           <ZoneSection zone="properties" t={t} register={registerZone} current={currentZone === 'properties'}>
             {selected && selectedDef ? (
               <Properties
@@ -1510,7 +1548,9 @@ export function App(props: {
                     ? profiles.map((p) => ({ value: p.id, label: p.name }))
                     : field.source === 'models'
                       ? (field.profileField === 'backupProfile' ? backupModels : models).list.map((m) => ({ value: m, label: m }))
-                      : field.options?.map((o) => ({ value: o.value, label: o.label[lang] }))
+                      : field.source === 'notebooks'
+                        ? notebookNames.map((name) => ({ value: name, label: name }))
+                        : field.options?.map((o) => ({ value: o.value, label: o.label[lang] }))
                 }
                 note={(field) => (field.source === 'models' ? (field.profileField === 'backupProfile' ? backupModels : models).note : '')}
                 servers={mcpServers.map((s) => ({

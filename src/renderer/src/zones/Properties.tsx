@@ -170,7 +170,20 @@ export function Properties(props: {
         />
       )
     }
-    return <input {...common} type="text" value={String(value)} onChange={(e) => onChange(f, e.target.value)} />
+    // Un testo con suggerimenti (i quaderni della Memoria): si sceglie dall'elenco o si scrive un nome nuovo.
+    const suggested = f.source ? (props.choices(f) ?? []) : []
+    return (
+      <>
+        <input {...common} type="text" list={suggested.length > 0 ? `${id}-list` : undefined} value={String(value)} onChange={(e) => onChange(f, e.target.value)} />
+        {suggested.length > 0 && (
+          <datalist id={`${id}-list`}>
+            {suggested.map((o) => (
+              <option key={o.value} value={o.value} />
+            ))}
+          </datalist>
+        )}
+      </>
+    )
   }
   const fieldsView = (
     <>

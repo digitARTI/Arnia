@@ -4,7 +4,7 @@ import type { ModelCall, RunEvent } from '../../shared/engine'
 import type { DiscoverResult, McpPolicy, McpServerInfo, SaveMcpInput, SaveMcpResult } from '../../shared/mcp'
 import type { ChatResult } from '../../shared/openai'
 import type { Origin } from '../../shared/policy'
-import type { AskAnswer, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
+import type { AskAnswer, memoryRow, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings'
 import type { AutomationServices } from './automations/api'
 import type { ProjectsApi } from '../../shared/project-files'
@@ -107,6 +107,44 @@ export interface DocumentsApi {
   onStatus(handler: (projectFile: string, status: DocumentsIndexStatus) => void): () => void
 }
 
+/** Un ricordo, come lo manda l'archivio del motore. */
+export type MemoryEntry = z.infer<typeof memoryRow>
+/** Un quaderno di un progetto: quanti ricordi ha e quanti sono di prova. */
+export interface NotebookInfo {
+  notebook: string
+  count: number
+  tests: number
+}
+/**
+ * Una risposta sbagliata dei canali memory:*: `no-project` (con la frase in `message`), `memory-bad-notebook`,
+ * `memory-bad-text`, `memory-not-found`, `engine-unavailable`. Le frasi degli altri codici le ha l'interfaccia.
+ */
+export type MemoryFailure = { ok: false; code: string; message?: string }
+/** Il punto da cui riprende l'elenco dei ricordi: `next` della pagina precedente. */
+export type MemoryCursor = { at: number; id: string }
+
+/**
+ * La sezione Memoria di un progetto (window.arnia.memory): quaderni e ricordi. Il progetto si indica con il nome del
+ * suo file nella cartella dei progetti, come per i Documenti. I nomi dei quaderni arrivano già normalizzati.
+ */
+export interface MemoryApi {
+  notebooks(projectFile: string): Promise<{ ok: true; items: NotebookInfo[] } | MemoryFailure>
+  /** Una pagina da 100, dal più recente; `next` null se non ce ne sono altri. */
+  list(projectFile: string, notebook: string, before?: MemoryCursor | null): Promise<{ ok: true; items: MemoryEntry[]; next: MemoryCursor | null } | MemoryFailure>
+  get(projectFile: string, memoryId: string): Promise<{ ok: true; memory: MemoryEntry } | MemoryFailure>
+  /** Un ricordo scritto a mano: mai di prova. Il testo oltre il limite si taglia. */
+  add(projectFile: string, notebook: string, text: string): Promise<{ ok: true; memory: MemoryEntry } | MemoryFailure>
+  update(projectFile: string, memoryId: string, text: string): Promise<{ ok: true; memory: MemoryEntry } | MemoryFailure>
+  delete(projectFile: string, memoryId: string): Promise<{ ok: true } | MemoryFailure>
+  /** La stessa ricerca del modulo Ricordi, con anche i ricordi di prova: le righe dal più pertinente. */
+  search(projectFile: string, notebook: string, question: string, limit?: number): Promise<{ ok: true; items: MemoryEntry[] } | MemoryFailure>
+  createNotebook(projectFile: string, notebook: string): Promise<{ ok: true; created: boolean } | MemoryFailure>
+  deleteTests(projectFile: string, notebook: string): Promise<{ ok: true; removed: number } | MemoryFailure>
+  /** `moved`: quanti ricordi hanno il nome nuovo. Se il quaderno nuovo c'è già, i ricordi si uniscono. */
+  renameNotebook(projectFile: string, from: string, to: string): Promise<{ ok: true; moved: number } | MemoryFailure>
+  deleteNotebook(projectFile: string, notebook: string): Promise<{ ok: true; removed: number } | MemoryFailure>
+}
+
 export interface LlmFailure {
   code: string
   message: string
@@ -186,6 +224,8 @@ export interface Services {
   automations?: AutomationServices
   /** I Documenti dei progetti. Manca nelle prove che non li usano: allora la sezione non c'è. */
   documents?: DocumentsApi
+  /** La Memoria dei progetti. Manca nelle prove che non la usano: allora la sezione non c'è. */
+  memory?: MemoryApi
 }
 
 export interface ToolFailure {
@@ -360,6 +400,7 @@ export function bridgeServices(): Services | null {
     setToolPolicy: (id, tool, policy, projectId) => bridge.setToolPolicy(id, tool, policy, projectId),
     notify: (title, body) => bridge.notify(title, body),
     automations: automationServices(bridge as unknown as AutomationBridge),
+    ...(bridge.memory ? { memory: bridge.memory } : {}),
     ...(bridge.documents
       ? {
           documents: {

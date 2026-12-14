@@ -2,7 +2,7 @@
 import { useId, type MutableRefObject, type ReactNode } from 'react'
 import type { Translate } from '../i18n'
 
-export const ZONES = ['library', 'structure', 'documents', 'properties', 'problems', 'log', 'diagram'] as const
+export const ZONES = ['library', 'structure', 'documents', 'memory', 'properties', 'problems', 'log', 'diagram'] as const
 export type Zone = (typeof ZONES)[number]
 export type ZoneRefs = MutableRefObject<Partial<Record<Zone, HTMLElement | null>>>
 

@@ -40,8 +40,11 @@ export interface FieldDef {
   /** Vero se, con questa configurazione, il campo ha effetto. Senza: sempre. Un campo che non ha effetto non si mostra. */
   shownWhen?: (config: Record<string, unknown>, ctx: FieldContext) => boolean
   options?: { value: string; label: Localized }[]
-  /** Per una scelta da elenco le cui voci arrivano dal sistema: servizi disponibili o modelli installati. */
-  source?: 'profiles' | 'models'
+  /**
+   * Per una scelta da elenco le cui voci arrivano dal sistema: servizi disponibili o modelli installati. Per un campo
+   * di testo, i suggerimenti: i quaderni della Memoria del progetto (si può sempre scrivere un nome nuovo).
+   */
+  source?: 'profiles' | 'models' | 'notebooks'
   /** Per una scelta di modelli: il campo che dice il servizio. Se manca, `profile`. */
   profileField?: string
   /** Per una scelta facoltativa: la voce vuota, sempre in elenco, per togliere la scelta. */
@@ -616,6 +619,7 @@ const notebookField: FieldDef = {
     en: 'The name of the notebook of memories. Memories and Save to memory with the same name use the same memories. Capitals and spaces at the ends do not count.',
   },
   kind: 'text',
+  source: 'notebooks',
   default: NOTEBOOK_DEFAULT,
 }
 
