@@ -8,7 +8,7 @@ import type { Project, ProjectModule } from './project'
 import { plainName, specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
 import { checkAddress } from './mail'
 import { memoryNotice, unwrapUntrusted, wrapUntrusted } from './policy'
-import { autoMemoryText, autoSaveNotebooks, clampMemory, formatRecalled, notebookOf, RECALL_DEFAULT, RECALL_MAX, type RecalledMemory } from './memory'
+import { autoMemoryText, autoSaveNotebooks, formatRecalled, notebookOf, RECALL_DEFAULT, RECALL_MAX, type RecalledMemory } from './memory'
 
 export type RunErrorCode =
   | 'unknown-type'
@@ -264,11 +264,24 @@ export interface RunNotebooks {
   save(req: NotebookSave): Promise<{ cut: boolean }>
 }
 
-/** Un ricordo da scrivere in un quaderno, con il progetto che sceglie i quaderni. */
+/**
+ * Un ricordo da scrivere in un quaderno, con il progetto che sceglie i quaderni. `site`: dove nasce il ricordo (il
+ * modulo Salva nella memoria, o `#auto` per il salvataggio automatico, con davanti i moduli esterni e gli elementi).
+ * Con lo stesso punto nella stessa esecuzione, anche ripresa, l'archivio riscrive il ricordo invece di aggiungerne uno.
+ */
 export interface NotebookSave {
   projectId: string
   notebook: string
   text: string
+  site?: string
+}
+
+/**
+ * Il punto di un ricordo senza i segni dei tentativi (`runInner`): «ciclo[3~1]/salva» è «ciclo[3]/salva», e per un
+ * Sotto-agente «sotto[~1]/salva» è «sotto/salva», com'era al primo tentativo.
+ */
+export function saveSite(site: string): string {
+  return site.replace(/\[~\d+\]/g, '').replace(/~\d+\]/g, ']')
 }
 
 /** Un involucro di ricordi richiamati dentro un messaggio: il modello riceve anche `memoryNotice`. */
@@ -341,11 +354,7 @@ export interface RunHost {
 }
 
 /** Un ricordo del salvataggio automatico, in attesa della fine riuscita dell'esecuzione. */
-export interface AutoSave {
-  projectId: string
-  notebook: string
-  text: string
-}
+export type AutoSave = NotebookSave
 
 export type RunOutcome = 'done' | 'stopped' | 'error'
 
@@ -555,7 +564,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       const request = project.modules.filter((m) => m.type === 'input').map((m) => ({ name: m.name, text: text(values.get(`${m.id}.text`)) }))
       const answer = project.modules.filter((m) => m.type === 'output').map((m) => ({ name: m.name, text: text(input(m, 'text')) }))
       const remembered = autoMemoryText(request, answer, host.language ?? 'en')
-      if (remembered.trim() !== '') for (const notebook of notebooks) saves.push({ projectId: project.id, notebook, text: remembered })
+      if (remembered.trim() !== '') for (const notebook of notebooks) saves.push({ projectId: project.id, notebook, text: remembered, site: '#auto' })
     }
     // Un progetto incluso passa i suoi al progetto esterno: si scrivono solo se tutta l'esecuzione riesce.
     if (host.onAutoSave) return host.onAutoSave(saves)
@@ -580,14 +589,6 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   const keepMemory = (written: Map<string, ChatMessage[]>): void => {
     for (const [key, messages] of written) host.memory?.set(key, messages)
   }
-  /**
-   * Scrive i ricordi dei Salva nella memoria di un progetto incluso riuscito, nell'ordine in cui erano stati chiesti:
-   * in un progetto incluso a sua volta, di nuovo in attesa. Un errore dell'archivio fa non riuscire il modulo esterno,
-   * come avrebbe fatto il Salva stesso.
-   */
-  const keepNotes = async (notes: NotebookSave[]): Promise<void> => {
-    for (const note of notes) await host.notebooks!.save(note)
-  }
   // Esegue un progetto incluso. I suoi Ingressi ricevono ciò che `feed` restituisce; i suoi passi
   // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
   const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '', signal: AbortSignal = controller.signal) => {
@@ -596,10 +597,6 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     // La memoria scritta dal progetto incluso resta qui finché il modulo esterno non riesce (`keepMemory`): un
     // tentativo rifatto, o una ripresa, vede la memoria che c'era all'inizio, e le richieste restano quelle registrate.
     const memory = new Map<string, ChatMessage[]>()
-    // Allo stesso modo i ricordi dei suoi Salva nella memoria (`keepNotes`): un tentativo fallito e poi rifatto, o un
-    // ciclo fermato e ripreso, non lascia un ricordo in più. Al primo livello invece il Salva scrive subito: è un
-    // modulo, e alla ripresa un modulo riuscito non si rifà.
-    const notes: NotebookSave[] = []
     const state: { failure: ErrorEvent | null } = { failure: null }
     const key = `${outerId}[${prefix}]`
     const previous = attempts.get(key)
@@ -634,14 +631,13 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           : undefined,
         serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
         // I quaderni si scelgono con il progetto del modulo (quello incluso), che la richiesta porta con sé.
+        // Il punto di un ricordo porta il modulo esterno e l'elemento: l'archivio lo usa nella chiave (`save_key`), così un
+        // Salva rifatto in un altro tentativo, o alla ripresa, riscrive lo stesso ricordo invece di aggiungerne uno.
         notebooks: host.notebooks && {
           recall: (req, signal) => host.notebooks!.recall(req, signal),
-          save: async (req) => {
-            notes.push(req)
-            return { cut: clampMemory(req.text).cut }
-          },
+          save: (req) => host.notebooks!.save({ ...req, site: req.site === undefined ? undefined : outerSite(req.site) }),
         },
-        onAutoSave: (got) => void saves.push(...got),
+        onAutoSave: (got) => void saves.push(...got.map((save) => ({ ...save, site: save.site === undefined ? undefined : outerSite(save.site) }))),
         knowledge: host.knowledge
           ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])], site: outerSite(request.site) }, signal)
           : undefined,
@@ -677,7 +673,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       depth + 1,
     )
     attempts.set(key, { attempt, failed: outcome === 'error' })
-    return { outcome, outputs, failure: state.failure, saves, memory, notes }
+    return { outcome, outputs, failure: state.failure, saves, memory }
   }
 
   try {
@@ -880,8 +876,9 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           if (notebook === null) throw badNotebook(module.id)
           if (!host.notebooks) throw new Error('Memories cannot be saved here.')
           // Si salva subito, non alla fine: se l'esecuzione dopo non riesce, il ricordo resta. Un testo vuoto non si salva.
-          // In un progetto incluso il ricordo aspetta che il modulo esterno riesca (`runInner`).
-          const saved = remembered.trim() === '' ? null : await host.notebooks.save({ projectId: project.id, notebook, text: remembered })
+          // Il punto (il modulo, e in un progetto incluso anche il modulo esterno e l'elemento) fa da chiave: un tentativo
+          // rifatto o una ripresa riscrivono lo stesso ricordo, con il testo nuovo, invece di aggiungerne un altro.
+          const saved = remembered.trim() === '' ? null : await host.notebooks.save({ projectId: project.id, notebook, text: remembered, site: module.id })
           host.emit({ type: 'step', moduleId: module.id, received: [remembered], produced: '', memory: { notebook, saved: saved !== null, ...(saved?.cut ? { cut: true } : {}) } })
         } else if (module.type === 'approval') {
           const received = text(input(module, 'text'))
@@ -932,9 +929,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             if (inner.outcome === 'error') {
               throw new Failure(inner.failure ?? { type: 'error', code: 'module', moduleId: module.id })
             }
-            // Il modulo è riuscito: prima i ricordi dei suoi Salva nella memoria, che possono ancora non riuscire; poi
-            // i salvataggi automatici del progetto incluso, che valgono se l'esecuzione finisce bene.
-            await keepNotes(inner.notes)
+            // Il modulo è riuscito: i salvataggi automatici del progetto incluso valgono, se l'esecuzione finisce bene.
             innerSaves.push(...inner.saves)
             keepMemory(inner.memory)
             // Solo le Uscite raggiunte producono un valore: le altre lasciano ferma la loro strada.
@@ -986,7 +981,6 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             const done = results.filter(Boolean)
             if (done.some((r) => r.outcome === 'stopped')) return ended()
             // Di ogni elemento si tiene il testo dell'ultima Uscita raggiunta.
-            for (const r of done) await keepNotes(r.notes)
             for (const r of done) innerSaves.push(...r.saves)
             for (const r of done) keepMemory(r.memory)
             const joined = done.map((r) => [...r.outputs.values()].at(-1) ?? '').join('\n\n')

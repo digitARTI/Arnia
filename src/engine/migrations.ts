@@ -230,8 +230,22 @@ CREATE TRIGGER memories_au AFTER UPDATE OF text ON memories BEGIN
 END;
 `
 
+/**
+ * Versione 4: niente ricordi doppi quando un Salva nella memoria si rifà (tentativi di un Ciclo o di un Sotto-agente,
+ * riprese dopo Ferma, un errore o un arresto).
+ * - `memories.save_key`: l'esecuzione (la prima, se è stata ripresa), il progetto, il quaderno e il punto del Salva
+ *   senza i segni dei tentativi. Con la stessa chiave il ricordo si riscrive invece di aggiungerne un altro. Nulla per i
+ *   ricordi scritti a mano e per quelli di prima.
+ * - `runs.memory_scope`: per un'esecuzione che ne riprende un'altra, la prima della serie, che dà le chiavi dei ricordi.
+ */
+const V4 = `
+ALTER TABLE memories ADD COLUMN save_key TEXT;
+CREATE UNIQUE INDEX memories_save_key ON memories (save_key) WHERE save_key IS NOT NULL;
+ALTER TABLE runs ADD COLUMN memory_scope TEXT;
+`
+
 /** Le migrazioni in ordine: la posizione n porta l'archivio dalla versione n alla n + 1. */
-export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1), (db) => db.exec(V2), (db) => db.exec(V3)]
+export const MIGRATIONS: ((db: MigrationDb) => void)[] = [(db) => db.exec(V1), (db) => db.exec(V2), (db) => db.exec(V3), (db) => db.exec(V4)]
 
 /** La versione dello schema che questo codice conosce. */
 export const SCHEMA_VERSION = MIGRATIONS.length

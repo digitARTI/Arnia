@@ -19,7 +19,7 @@ function memory(): Store {
 }
 
 describe('schema v3', () => {
-  it('un archivio v2 passa a v3 senza perdere nulla', () => {
+  it('un archivio v2 passa a v4 senza perdere nulla', () => {
     const dir = cartellaTemporanea('arnia-memoria-')
     const file = join(dir, 'archivio.db')
     const db = new DatabaseSync(file)
@@ -35,17 +35,62 @@ describe('schema v3', () => {
     db.close()
 
     const opened = openStore(file)
-    expect(opened.schema).toBe(3)
+    expect(opened.schema).toBe(4)
     const store = opened.store!
     expect(store.runOf('r1')?.status).toBe('done')
     expect(store.memoryOf('c1', 'k')).toBe('[1]')
     expect(store.snapshotsCount()).toBe(1)
     expect(store.tables()).toEqual(expect.arrayContaining(['memories', 'memory_notebooks', 'memories_fts']))
     store.close()
-    expect(existsSync(join(dir, 'archivio-prima-v3.db'))).toBe(true)
+    expect(existsSync(join(dir, 'archivio-prima-v4.db'))).toBe(true)
     const check = new DatabaseSync(file)
     expect((check.prepare('SELECT count(*) AS c FROM automations').get() as { c: number }).c).toBe(1)
     check.close()
+  })
+})
+
+describe('schema v4: la chiave dei ricordi salvati da un modulo', () => {
+  it('un archivio v3 con dei ricordi passa a v4: i ricordi restano, senza chiave, e la chiave nuova vale', () => {
+    const dir = cartellaTemporanea('arnia-memoria-')
+    const file = join(dir, 'archivio.db')
+    const db = new DatabaseSync(file)
+    for (const migrate of MIGRATIONS.slice(0, 3)) migrate({ exec: (sql) => db.exec(sql) })
+    db.exec('PRAGMA user_version = 3')
+    db.exec("INSERT INTO runs (id, kind, status, queued_at) VALUES ('r1', 'manual', 'done', 5)")
+    db.exec(
+      "INSERT INTO memories (id, project_id, notebook, text, created_at, updated_at, origin, run_id, fingerprint) VALUES ('vecchio', 'p1', 'principale', 'Rossi vuole lo sconto', 1, 1, 'manual', NULL, 'f')",
+    )
+    db.close()
+
+    const opened = openStore(file)
+    expect(opened.schema).toBe(4)
+    const store = opened.store!
+    expect(store.memoriesOf('p1', 'principale', null, 10).map((m) => m.text)).toEqual(['Rossi vuole lo sconto'])
+    // La ricerca per parole funziona ancora sui ricordi di prima.
+    expect(store.memoryWords('p1', 'principale', 'sconto', { limit: 5, excludeRun: null, includeTests: true })).toEqual(['vecchio'])
+    expect(store.runOf('r1')).toMatchObject({ status: 'done', memory_scope: null })
+    const saved = store.saveMemory({ ...base, text: 'Nuovo', at: 10, key: 'k' })
+    expect(saved.changed).toBe(true)
+    expect(store.saveMemory({ ...base, text: 'Nuovo', at: 11, key: 'k' })).toEqual({ row: saved.row, changed: false })
+    expect(store.memoriesOf('p1', 'principale', null, 10)).toHaveLength(2)
+    store.close()
+    expect(existsSync(join(dir, 'archivio-prima-v4.db'))).toBe(true)
+  })
+
+  it('la stessa chiave riscrive il testo e tiene codice e data di creazione; chiavi diverse, ricordi diversi', () => {
+    const store = memory()
+    const first = store.saveMemory({ ...base, text: 'Arance', at: 100, key: 'a' })
+    const again = store.saveMemory({ ...base, text: 'Banane', at: 200, key: 'a' })
+    expect(again.changed).toBe(true)
+    expect(again.row).toMatchObject({ id: first.row.id, text: 'Banane', createdAt: 100, updatedAt: 200 })
+    expect(again.row.fingerprint).not.toBe(first.row.fingerprint)
+    store.saveMemory({ ...base, text: 'Banane', at: 300, key: 'b' })
+    // I ricordi a mano non hanno chiave: due uguali restano due.
+    add(store, 'A mano')
+    add(store, 'A mano')
+    expect(store.memoriesOf('p1', 'principale', null, 10).map((m) => m.text).sort()).toEqual(['A mano', 'A mano', 'Banane', 'Banane'])
+    // La ricerca trova il testo nuovo, non quello vecchio.
+    expect(store.memoryWords('p1', 'principale', 'Arance', { limit: 5, excludeRun: null, includeTests: true })).toEqual([])
   })
 })
 

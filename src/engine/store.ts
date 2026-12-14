@@ -31,6 +31,8 @@ export interface RunRow {
   dedup_key: string | null
   calls: number
   cost_usd: number | null
+  /** Per un'esecuzione che ne riprende un'altra: la prima della serie, che dà le chiavi dei ricordi. */
+  memory_scope: string | null
 }
 
 export interface StoredEvent {
@@ -825,18 +827,36 @@ export class Store {
 
   // I ricordi della memoria (modulo Memoria): per progetto e quaderno. I nomi dei quaderni arrivano già normalizzati.
 
-  addMemory(m: { projectId: string; notebook: string; text: string; origin: MemoryOrigin; originName: string | null; runId: string | null; test: boolean; at: number }): MemoryRow {
+  addMemory(m: { projectId: string; notebook: string; text: string; origin: MemoryOrigin; originName: string | null; runId: string | null; test: boolean; at: number; key?: string }): MemoryRow {
     const text = clampMemory(m.text).text
     const id = randomUUID()
     this.transaction(() => {
       this.db.prepare('INSERT OR IGNORE INTO memory_notebooks (project_id, notebook, created_at) VALUES (?, ?, ?)').run(m.projectId, m.notebook, m.at)
       this.db
         .prepare(
-          'INSERT INTO memories (id, project_id, notebook, text, created_at, updated_at, origin, origin_name, run_id, test, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO memories (id, project_id, notebook, text, created_at, updated_at, origin, origin_name, run_id, test, fingerprint, save_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(id, m.projectId, m.notebook, text, m.at, m.at, m.origin, m.originName, m.runId, m.test ? 1 : 0, sha256(text))
+        .run(id, m.projectId, m.notebook, text, m.at, m.at, m.origin, m.originName, m.runId, m.test ? 1 : 0, sha256(text), m.key ?? null)
     })
     return this.memoryById([id])[0]
+  }
+
+  /**
+   * Un ricordo di un Salva nella memoria o del salvataggio automatico, con la sua chiave (`save_key`). La prima volta si
+   * aggiunge; con una chiave già vista si riscrive il testo, se è cambiato (vince l'ultimo), e codice e data di
+   * creazione restano. `changed` è falso se il ricordo c'era già con lo stesso testo: i vettori non vanno toccati.
+   */
+  saveMemory(m: Parameters<Store['addMemory']>[0] & { key: string }): { row: MemoryRow; changed: boolean } {
+    // L'archivio è sincrono e di un solo processo: tra la lettura e la scrittura non entra nessun altro.
+    const found = this.db.prepare('SELECT id, text FROM memories WHERE save_key = ?').get(m.key) as { id: string; text: string } | undefined
+    if (!found) return { row: this.addMemory(m), changed: true }
+    if (found.text === clampMemory(m.text).text) return { row: this.memoryById([found.id])[0], changed: false }
+    return { row: this.updateMemory(found.id, m.text, m.at)!, changed: true }
+  }
+
+  /** La prima esecuzione della serie che un'esecuzione riprende: le sue chiavi dei ricordi valgono anche qui. */
+  setMemoryScope(runId: string, scope: string): void {
+    this.db.prepare('UPDATE runs SET memory_scope = ? WHERE id = ?').run(scope, runId)
   }
 
   updateMemory(id: string, text: string, at: number): MemoryRow | null {

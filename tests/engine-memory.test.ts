@@ -455,11 +455,11 @@ describe('la memoria nel motore', () => {
       expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
     })
 
-    it('un ciclo che non riesce non lascia i ricordi dei suoi elementi; la ripresa li salva una volta', async () => {
+    it('un ciclo che non riesce tiene i ricordi dei suoi elementi riusciti; la ripresa non li raddoppia', async () => {
       const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
       const p = loopOf()
       expect((await runManual(r, p, { domanda: 'uno\ndue\ntre' })).outcome).toBe('error')
-      expect(texts(store, 'interno')).toEqual([])
+      expect(texts(store, 'interno')).toEqual(['UNO'])
       expect(await resume(r, `m${++runs}`, p)).toMatchObject({ ok: true, kept: ['domanda'] })
       expect(await r.ended(`m${runs}`)).toMatchObject({ outcome: 'done' })
       expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
@@ -500,12 +500,124 @@ describe('la memoria nel motore', () => {
     it('un ciclo fermato a metà e ripreso salva ogni elemento una volta sola', async () => {
       const p = loopOf()
       const { r, store } = await stopAt(3, p, { domanda: 'uno\ndue\ntre' })
-      // Fermato: il ciclo non è riuscito, quindi i suoi ricordi restano in attesa (non scritti).
-      expect(texts(store, 'interno')).toEqual([])
+      // Fermato: i ricordi degli elementi fatti restano (sono successi davvero).
+      expect(texts(store, 'interno')).toEqual(['DUE', 'UNO'])
       const again = `m${++runs}`
       expect(await resume(r, again, p)).toMatchObject({ ok: true, kept: ['domanda'] })
       expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
       expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    it('un ciclo sulla strada Non riesce tiene i ricordi degli elementi riusciti', async () => {
+      const { r, store } = await rig((req, n) => (n === 3 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      const p = project('esterno', [input, { id: 'ciclo', type: 'loop', name: 'Ciclo', config: { project: saver(), split: 'line', maxItems: 5, onError: 'fallback' } }, output], [
+        link('domanda.text', 'ciclo.text'),
+        link('ciclo.error', 'risposta.text'),
+      ])
+      expect((await runManual(r, p, { domanda: 'uno\ndue\ntre' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['DUE', 'UNO'])
+    })
+
+    it('un Sotto-agente sulla strada Non riesce tiene il ricordo salvato prima dell’errore', async () => {
+      const second: Module = { ...modelOf, id: 'secondo', name: 'Secondo' }
+      const inner = project('interno', [input, modelOf, saveOf(), second, output], [
+        link('domanda.text', 'modello.prompt'),
+        link('modello.text', 'salva.text'),
+        link('modello.text', 'secondo.prompt'),
+        link('secondo.text', 'risposta.text'),
+      ])
+      const outer = project('esterno', [input, { id: 'sotto', type: 'subagent', name: 'Sotto', config: { project: inner, onError: 'fallback' } }, output], [
+        link('domanda.text', 'sotto.domanda'),
+        link('sotto.error', 'risposta.text'),
+      ])
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      expect((await runManual(r, outer, { domanda: 'ciao' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['CIAO'])
+    })
+
+    it('un tentativo rifatto con un testo diverso: un ricordo solo, con il testo nuovo, stesso codice e stessa data', async () => {
+      // Il modello risponde con il numero della chiamata: il tentativo rifatto salva un testo diverso.
+      const second: Module = { ...modelOf, id: 'secondo', name: 'Secondo' }
+      const inner = project('interno', [input, modelOf, saveOf(), second, output], [
+        link('domanda.text', 'modello.prompt'),
+        link('modello.text', 'salva.text'),
+        link('modello.text', 'secondo.prompt'),
+        link('secondo.text', 'risposta.text'),
+      ])
+      const outer = project('esterno', [input, { id: 'sotto', type: 'subagent', name: 'Sotto', config: { project: inner, retries: 1 } }, output], [
+        link('domanda.text', 'sotto.domanda'),
+        link('sotto.risposta', 'risposta.text'),
+      ])
+      const { r, store } = await rig((_req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : { text: `versione ${n}` }))
+      expect((await runManual(r, outer, { domanda: 'ciao' })).outcome).toBe('done')
+      const kept = all(store, 'interno')
+      expect(kept.map((m) => m.text)).toEqual(['versione 3'])
+      // Il ricordo è quello del primo tentativo, riscritto: i vettori lo sanno come per una modifica.
+      const changes = r.received.filter((m) => m.type === 'memory.changed' && m.projectId === 'interno').map((m) => (m.upserts as { id: string; text: string }[])[0])
+      expect(changes.map((u) => u.text)).toEqual(['versione 1', 'versione 3'])
+      expect(new Set(changes.map((u) => u.id))).toEqual(new Set([kept[0].id]))
+      expect(kept[0].createdAt).toBeLessThanOrEqual(kept[0].updatedAt)
+    })
+
+    it('un ciclo interrotto da un arresto del motore e ripreso salva ogni elemento una volta sola', async () => {
+      const archive = archiveFile()
+      const clock = new FakeClock()
+      const p = loopOf()
+      let reached!: () => void
+      const there = new Promise<void>((resolve) => (reached = resolve))
+      const first = new Rig(archive, clock, (req, n) => (n === 3 ? (reached(), never()) : upper(req)), () => {})
+      await first.hello()
+      await first.request({ type: 'run.start', runId: 'arresto1', project: p, kind: 'manual', mode: { step: false, resume: false }, answers: { domanda: 'uno\ndue\ntre' } })
+      await there
+      await settle()
+      const before = (first.engine as unknown as { store: Store }).store
+      expect(texts(before, 'interno')).toEqual(['DUE', 'UNO'])
+      first.engine.abandon()
+
+      const second = new Rig(archive, clock, (req) => upper(req), () => {})
+      opened.push(second)
+      await second.hello()
+      expect(await resume(second, 'arresto2', p)).toMatchObject({ ok: true, kept: ['domanda'] })
+      expect(await second.ended('arresto2')).toMatchObject({ outcome: 'done' })
+      expect(texts((second.engine as unknown as { store: Store }).store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    it('la serie delle riprese ha le chiavi della prima esecuzione: Ferma, riprendi, Ferma, riprendi', async () => {
+      // Tre elementi; la prima esecuzione si ferma al secondo, la seconda al terzo, la terza finisce.
+      let reached!: () => void
+      let there = new Promise<void>((resolve) => (reached = resolve))
+      let stopAt = 2
+      const { r, store } = await rig((req, n) => {
+        if (n !== stopAt) return upper(req)
+        reached()
+        return never()
+      })
+      const p = loopOf()
+      const runs3 = ['serie1', 'serie2', 'serie3']
+      await r.request({ type: 'run.start', runId: runs3[0], project: p, kind: 'manual', mode: { step: false, resume: false }, answers: { domanda: 'uno\ndue\ntre' } })
+      await there
+      await settle()
+      r.send({ type: 'run.stop', runId: runs3[0] })
+      await r.ended(runs3[0])
+      there = new Promise<void>((resolve) => (reached = resolve))
+      stopAt = 4
+      await resume(r, runs3[1], p)
+      await there
+      await settle()
+      r.send({ type: 'run.stop', runId: runs3[1] })
+      await r.ended(runs3[1])
+      expect(texts(store, 'interno')).toEqual(['DUE', 'UNO'])
+      stopAt = 0
+      await resume(r, runs3[2], p)
+      expect(await r.ended(runs3[2])).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    it('un’esecuzione nuova, non ripresa, salva di nuovo', async () => {
+      const { r, store } = await rig((req) => upper(req))
+      expect((await runManual(r, loopOf(), { domanda: 'uno' })).outcome).toBe('done')
+      expect((await runManual(r, loopOf(), { domanda: 'uno' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['UNO', 'UNO'])
     })
 
     describe('al primo livello il ricordo si salva subito e resta', () => {
@@ -534,6 +646,17 @@ describe('la memoria nel motore', () => {
         const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
         expect((await runManual(r, topOf({ retries: 1 }), { domanda: 'ciao' })).outcome).toBe('done')
         expect(texts(store, 'primo')).toEqual(['CIAO'])
+      })
+
+      it('Riparti da qui prima del Salva: il ricordo si riscrive, non si aggiunge', async () => {
+        const { r, store } = await rig((_req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : { text: `versione ${n}` }))
+        const p = topOf()
+        expect((await runManual(r, p, { domanda: 'ciao' })).outcome).toBe('error')
+        expect(texts(store, 'primo')).toEqual(['versione 1'])
+        const again = `m${++runs}`
+        await r.request({ type: 'run.start', runId: again, project: p, kind: 'manual', mode: { step: false, resume: true, from: 'modello' }, answers: {} })
+        expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+        expect(texts(store, 'primo')).toEqual(['versione 3'])
       })
 
       it('fermata dopo il salvataggio e ripresa: il ricordo una volta sola', async () => {

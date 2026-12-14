@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { MemoryVectors, ModelCall, RunEvent, RunMemory, RunNotebooks, ServerTool, ToolRequest } from '../shared/engine'
+import { saveSite } from '../shared/engine'
 import { fuse, keywordWeight } from '../shared/documents'
 import { clampMemory, normalizeNotebook, type MemoryOrigin, type RecalledMemory } from '../shared/memory'
 import { LlmError, streamChat, type ChatMessage } from '../shared/openai'
@@ -716,7 +717,11 @@ export class Engine {
       // questa, così il modulo che era a metà non ripete effetti né richieste (decisioni 11.5 e 11). Gli intenti
       // rimasti senza esito si decidono come dopo un arresto: verificati fatti, oppure sconosciuti (si chiede).
       // Dopo un errore no: riprendere serve a ritentare. Con il progetto cambiato nemmeno: il modulo si rifà.
-      const status = before ? this.store!.runOf(before.last.id)?.status : undefined
+      const previous = before ? this.store!.runOf(before.last.id) : null
+      const status = previous?.status
+      // Una ripresa continua la serie: i suoi Salva nella memoria hanno le chiavi della prima esecuzione, così un ricordo
+      // già scritto prima della fermata o dell'errore si riscrive invece di raddoppiare (anche dopo un errore).
+      if (hash && plan && previous) this.store!.setMemoryScope(runId, previous.memory_scope ?? previous.id)
       if (hash && plan && before && before.last.snapshotHash === hash && (status === 'interrupted' || status === 'stopped')) {
         settleIntents(this.store!, before.last.id, this.verify, at)
         this.store!.adoptJournal(before.last.id, runId)
@@ -1145,7 +1150,7 @@ export class Engine {
         const store = this.store
         const notebook = normalizeNotebook(req.notebook)
         if (!store || notebook === null) throw { code: 'memory-unavailable', message: 'Memories cannot be saved now.' }
-        const row = store.addMemory({
+        const entry = {
           projectId: req.projectId,
           notebook,
           text: req.text,
@@ -1155,8 +1160,13 @@ export class Engine {
           runId,
           test,
           at: this.now(),
-        })
-        this.memoryChanged(row.projectId, [row], [])
+        }
+        // Con il punto, una chiave: la stessa esecuzione (o la serie delle sue riprese), lo stesso progetto, lo stesso
+        // quaderno e lo stesso Salva senza i segni dei tentativi. Un Salva rifatto riscrive il suo ricordo.
+        const scope = req.site === undefined ? null : (store.runOf(runId)?.memory_scope ?? runId)
+        const key = scope === null ? null : JSON.stringify([scope, req.projectId, notebook, saveSite(req.site!)])
+        const { row, changed } = key === null ? { row: store.addMemory(entry), changed: true } : store.saveMemory({ ...entry, key })
+        if (changed) this.memoryChanged(row.projectId, [row], [])
         return { cut: clampMemory(req.text).cut }
       },
     }
