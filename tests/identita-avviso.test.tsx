@@ -7,6 +7,8 @@ import { motoreLocale } from './fixtures/motore-locale'
 import { serializeProject } from '../src/shared/project'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { templates } from '../src/shared/templates'
+import { translator } from '../src/renderer/src/i18n'
+import { identityText } from '../src/renderer/src/util'
 
 const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
 const RECENT = '{Control>}{Shift>}o{/Shift}{/Control}'
@@ -59,6 +61,25 @@ describe('un progetto aperto con il codice di un altro progetto', () => {
     await waitFor(() => expect(status()).toBe(`Progetto Traduzione aperto. 4 moduli, 1 problema. ${notice}`))
     expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain(notice)
     expect(dirty.at(-1)).toBe('Traduzione')
+  })
+
+  it('già detto in una sessione precedente: niente avviso, ma il progetto ha ancora modifiche da salvare', async () => {
+    const user = userEvent.setup()
+    const dirty: (string | null)[] = []
+    const opened = { path: '/scaricati/traduzione.arnia.json', text: serializeProject(templates('it')[2].project), identity: { project: 'Mio', modules: [], told: true } }
+    render(<App lang="it" services={fake(opened, dirty)} />)
+    await user.keyboard(RECENT)
+    await screen.findByRole('dialog', { name: 'Progetti recenti' })
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(status()).toBe('Progetto Traduzione aperto. 4 moduli, 1 problema.'))
+    expect(dirty.at(-1)).toBe('Traduzione')
+  })
+
+  it('in inglese, con la parola giusta per Sotto-agente e ciclo', () => {
+    const t = translator('en')
+    expect(identityText({ project: 'Mine', modules: [{ name: 'Expert', kind: 'subagent' }, { name: 'Each row', kind: 'loop' }] }, t)).toBe(
+      'This project had the same code as another of your projects, “Mine”. I gave it a new code: the memories, uploaded files and authorized folders of “Mine” stay with that project only. The Sub-agent “Expert” had the code of one of your projects. I gave it a new code: it can’t see that project’s memories or files. The For each item loop “Each row” had the code of one of your projects. I gave it a new code: it can’t see that project’s memories or files.',
+    )
   })
 
   it('senza codici cambiati il progetto aperto non ha modifiche', async () => {

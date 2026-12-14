@@ -12,7 +12,7 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
-import { copyUploads, liveAtDeletion, recordProjectFile, recordProjectText, recordTrashed, seedProjectFile, systemTrashDirs } from './documents-files'
+import { copyUploads, liveAtDeletion, recordProjectFile, recordProjectText, recordTrashed, seedProjectFile, seedProjectFromFile, systemTrashDirs } from './documents-files'
 import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
 import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
@@ -397,8 +397,10 @@ export function registerServices(): Services {
   // valgono vivi anche se il loro file non sta (più) nella cartella; e quelli il cui file registrato c'è ancora.
   const sweepDocuments = async () => {
     try {
-      // Il registro dei codici conosce anche i progetti della cartella non più aperti da prima che ci fosse.
+      // Il registro dei codici conosce anche i progetti non più aperti da prima che ci fosse: quelli della cartella,
+      // poi i recenti che stanno fuori.
       for (const { path, id } of await projectStore.ids()) await seedProjectFile(userData, id, path)
+      for (const path of files.shared.recent()) await seedProjectFromFile(userData, path)
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
       for (const id of [...documentsHandlers.openIds(), ...follow.ids()]) ids.add(id)

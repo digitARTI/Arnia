@@ -23,7 +23,7 @@ const saveDialog = (win: BrowserWindow | null, options: SaveDialogOptions) => (w
  * `recorded`: un file di progetto appena aperto o salvato, con il suo testo (i Documenti ricordano dove sta).
  * `identity`: un file aperto o letto con il codice di un altro progetto vivo ne riceve uno nuovo (project-identity.ts).
  */
-export function registerFiles(t: () => Texts, recorded?: (path: string, text: string) => void, identity?: Pick<ProjectIdentity, 'claim'>) {
+export function registerFiles(t: () => Texts, recorded?: (path: string, text: string) => void, identity?: Pick<ProjectIdentity, 'claim' | 'saved'>) {
   // L'interfaccia può scrivere solo nei file che la persona ha scelto in una finestra di sistema.
   const approved = new Set<string>()
   const filters = () => [{ name: t().filter, extensions: ['json'] }]
@@ -141,6 +141,7 @@ export function registerFiles(t: () => Texts, recorded?: (path: string, text: st
     await writeFile(temporary, args.text, 'utf8')
     await rename(temporary, path)
     origins.saved(path, args.text)
+    identity?.saved(path, args.text)
     recorded?.(path, args.text)
     remember(path)
     return path

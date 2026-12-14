@@ -235,6 +235,17 @@ export async function seedProjectFile(userData: string, projectId: string, path:
   await recordProjectFile(userData, projectId, path, true).catch(() => undefined)
 }
 
+/** Come seedProjectFile, con il codice letto dal file (i recenti fuori dalla cartella dei progetti). Mai un errore. */
+export async function seedProjectFromFile(userData: string, path: string): Promise<void> {
+  try {
+    if (!isAbsolute(path) || (await stat(path)).size > MAX_PROJECT_BYTES) return
+    const id = idOfText(await readFile(path, 'utf8'))
+    if (isProjectId(id)) await seedProjectFile(userData, id, path)
+  } catch {
+    // Mancante o illeggibile: nulla da registrare.
+  }
+}
+
 /** Un codice di progetto valido (lo stesso controllo di src/shared/project.ts). */
 export const isProjectId = (id: unknown): id is string => typeof id === 'string' && PROJECT_ID.test(id)
 

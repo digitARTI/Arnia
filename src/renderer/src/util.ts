@@ -8,15 +8,14 @@ import type { Lang } from '../../shared/modules'
 
 /**
  * L'avviso dei codici nuovi dati a un file aperto o letto (src/main/project-identity.ts), in parole; vuoto se non ce
- * n'erano. `includedBy`: il file è un progetto da includere nel modulo con quel nome, quindi è un Sotto-agente.
+ * n'erano o se è già stato dato. `includedBy`: il file è un progetto da includere in quel modulo.
  */
-export function identityText(identity: IdentityNotice | undefined, t: Translate, includedBy?: string): string {
-  if (!identity) return ''
+export function identityText(identity: IdentityNotice | undefined, t: Translate, includedBy?: IdentityNotice['modules'][number]): string {
+  if (!identity || identity.told) return ''
+  const included = (m: IdentityNotice['modules'][number]) => t(m.kind === 'loop' ? 'file.identity.loop' : 'file.identity.module', { module: m.name })
   const parts: string[] = []
-  if (identity.project !== null) {
-    parts.push(includedBy === undefined ? t('file.identity', { name: identity.project }) : t('file.identity.module', { module: includedBy }))
-  }
-  for (const module of identity.modules) parts.push(t('file.identity.module', { module }))
+  if (identity.project !== null) parts.push(includedBy === undefined ? t('file.identity', { name: identity.project }) : included(includedBy))
+  for (const module of identity.modules) parts.push(included(module))
   return parts.join(' ')
 }
 

@@ -4,7 +4,7 @@
 // portano il codice di un progetto di questo computer.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ensureProjectDir, projectDir, recordedProjectPaths, recordProjectText, seedProjectFile, sweepOrphans } from '../src/main/documents-files'
+import { ensureProjectDir, projectDir, recordedProjectPaths, recordProjectText, seedProjectFile, seedProjectFromFile, sweepOrphans } from '../src/main/documents-files'
 import { Origins } from '../src/main/origins'
 import { createProjectIdentity } from '../src/main/project-identity'
 import { createProjectStore } from '../src/main/project-store'
@@ -51,8 +51,8 @@ describe('il codice di un progetto aperto o letto', () => {
     expect(fresh).toMatch(/^p-[a-z0-9]+$/)
     // Il file ricevuto non si sovrascrive da solo.
     expect(idOf(readFileSync(other, 'utf8'))).toBe('mio')
-    // Riaperto nella stessa sessione: lo stesso codice nuovo (i ricordi scritti intanto restano suoi), e di nuovo l'avviso.
-    expect(await s.identity.claim(other, text)).toEqual(claimed)
+    // Riaperto nella stessa sessione: lo stesso codice nuovo (i ricordi scritti intanto restano suoi); l'avviso è già stato dato.
+    expect(await s.identity.claim(other, text)).toEqual({ text: claimed.text, identity: { ...claimed.identity, told: true } })
     // Chi legge il file dal disco (la Memoria, i Documenti) vede il codice nuovo.
     expect((s.identity.apply(other, JSON.parse(text)) as { id: string }).id).toBe(fresh)
     // Salvato con il codice nuovo: nulla da cambiare.
@@ -94,7 +94,14 @@ describe('il codice di un progetto aperto o letto', () => {
     }
     const path = join(s.root, 'ostile.arnia.json')
     const claimed = await s.identity.claim(path, s.write(path, hostile))
-    expect(claimed.identity).toEqual({ project: null, modules: ['Esperto', 'Annidato', 'Copia'] })
+    expect(claimed.identity).toEqual({
+      project: null,
+      modules: [
+        { name: 'Esperto', kind: 'subagent' },
+        { name: 'Annidato', kind: 'subagent' },
+        { name: 'Copia', kind: 'subagent' },
+      ],
+    })
     const got = JSON.parse(claimed.text)
     // Il progetto esterno non era noto: tiene il suo codice.
     expect(got.id).toBe('ostile')
@@ -116,7 +123,52 @@ describe('il codice di un progetto aperto o letto', () => {
     const got = JSON.parse(claimed.text)
     expect(got.id).not.toBe('mio')
     expect(got.modules[0].config.project.id).not.toBe('mio')
-    expect(claimed.identity).toEqual({ project: 'Mio', modules: ['Interno'] })
+    expect(claimed.identity).toEqual({ project: 'Mio', modules: [{ name: 'Interno', kind: 'subagent' }] })
+  })
+
+  it('un ciclo Per ogni elemento con il codice di un progetto noto si dice come ciclo, non come Sotto-agente', async () => {
+    const s = setup()
+    await ensureProjectDir(s.userData, 'mio')
+    const path = join(s.root, 'ciclo.arnia.json')
+    const claimed = await s.identity.claim(path, s.write(path, { ...emptyProject('Ciclo'), id: 'ciclo', modules: [sub('l', 'Ogni riga', { ...emptyProject('Finto'), id: 'mio' }, 'loop')] }))
+    expect(claimed.identity).toEqual({ project: null, modules: [{ name: 'Ogni riga', kind: 'loop' }] })
+  })
+
+  it('il codice nuovo resta lo stesso nelle sessioni dopo, senza ripetere l’avviso, finché il file non si salva con quello', async () => {
+    const s = setup()
+    const mine = join(s.root, 'mio.arnia.json')
+    await recordProjectText(s.userData, mine, s.write(mine, { ...emptyProject('Mio'), id: 'mio' }))
+    const other = join(s.root, 'ricevuto.arnia.json')
+    const text = s.write(other, { ...emptyProject('Ricevuto'), id: 'mio', modules: [sub('s', 'Esperto', { ...emptyProject('Finto'), id: 'mio' })] })
+    const first = await s.identity.claim(other, text)
+    expect(first.identity?.told).toBeUndefined()
+    // Un'altra sessione: stessi codici nuovi, l'avviso non si ripete, e chi legge dal disco li vede.
+    const later = createProjectIdentity(s.userData)
+    expect((later.apply(other, JSON.parse(text)) as { id: string }).id).toBe(idOf(first.text))
+    expect(await later.claim(other, text)).toEqual({ text: first.text, identity: { ...first.identity, told: true } })
+    // Salvato con il codice nuovo: il ricordo della sostituzione si toglie.
+    writeFileSync(other, first.text)
+    later.saved(other, first.text)
+    const again = createProjectIdentity(s.userData)
+    expect(again.apply(other, JSON.parse(text))).toEqual(JSON.parse(text))
+    expect(readFileSync(join(s.userData, 'codici-nuovi.json'), 'utf8')).not.toContain('ricevuto')
+  })
+
+  it('all’avvio anche i recenti fuori dalla cartella entrano nel registro, letti dal loro file', async () => {
+    const s = setup()
+    const path = join(s.root, 'fuori.arnia.json')
+    s.write(path, { ...emptyProject('Fuori'), id: 'fuori' })
+    await seedProjectFromFile(s.userData, path)
+    expect(await recordedProjectPaths(s.userData, 'fuori')).toEqual([path])
+    // Un file che manca o non è un progetto non registra nulla e non fa errori.
+    writeFileSync(join(s.root, 'rotto.json'), 'non json')
+    await seedProjectFromFile(s.userData, join(s.root, 'rotto.json'))
+    await seedProjectFromFile(s.userData, join(s.root, 'manca.json'))
+    // Già registrato altrove: resta com'è.
+    const copy = join(s.root, 'copia.arnia.json')
+    s.write(copy, { ...emptyProject('Fuori'), id: 'fuori' })
+    await seedProjectFromFile(s.userData, copy)
+    expect(await recordedProjectPaths(s.userData, 'fuori')).toEqual([path])
   })
 
   it('un progetto già noto, salvato qui, tiene i suoi Sotto-agenti: includere un proprio progetto è una scelta', async () => {

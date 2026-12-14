@@ -13,9 +13,12 @@
 //   Un progetto noto tiene i suoi inclusi: includere un proprio progetto ne condivide i ricordi per scelta.
 // Il codice nuovo vale nel progetto in memoria, e nel file solo dal prossimo salvataggio: il file ricevuto non si
 // sovrascrive. Finché non si salva, chi legge quel file dal disco (Memoria, Documenti) lo vede con il codice nuovo
-// (`apply`), sempre lo stesso per tutta la sessione. Niente Electron qui.
+// (`apply`). La sostituzione si ricorda in `<userData>/codici-nuovi.json` (percorso → codice sul disco e codici nuovi):
+// riaperto in un'altra sessione, il file riceve gli stessi codici (i suoi ricordi e file caricati non restano orfani)
+// e l'avviso non si ripete. Salvato con i codici nuovi, il ricordo si toglie (`saved`). Niente Electron qui.
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { basename, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { newProjectId, type IdentityNotice } from '../shared/project-files'
 import { hasProjectDir, isProjectId, recordedProjectPaths } from './documents-files'
 
@@ -23,6 +26,8 @@ import { hasProjectDir, isProjectId, recordedProjectPaths } from './documents-fi
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 /** Quanti livelli di progetti inclusi si guardano (come in src/shared/memory.ts). */
 const MAX_DEPTH = 5
+/** Quante sostituzioni non salvate si ricordano: oltre, le più vecchie escono. */
+const MAX_CHANGED = 200
 
 export type Claimed = { text: string; identity?: IdentityNotice }
 export type ProjectIdentity = ReturnType<typeof createProjectIdentity>
@@ -43,9 +48,9 @@ function eachIncluded(project: Json, visit: (module: Json, inner: Json) => void,
 }
 
 /** Una copia del progetto con i codici cambiati (`ids`: vecchio → nuovo), e i nomi dei moduli il cui incluso è cambiato. */
-function renamed(project: Json, ids: ReadonlyMap<string, string>): { project: Json; modules: string[] } {
+function renamed(project: Json, ids: ReadonlyMap<string, string>): { project: Json; modules: IdentityNotice['modules'] } {
   const copy = JSON.parse(JSON.stringify(project)) as Json
-  const modules: string[] = []
+  const modules: IdentityNotice['modules'] = []
   const next = typeof copy.id === 'string' ? ids.get(copy.id) : undefined
   if (next) copy.id = next
   eachIncluded(copy, (module, inner) => {
@@ -53,7 +58,8 @@ function renamed(project: Json, ids: ReadonlyMap<string, string>): { project: Js
     if (!id) return
     inner.id = id
     const name = typeof module.name === 'string' ? module.name : String(module.id)
-    if (!modules.includes(name)) modules.push(name)
+    const kind = module.type === 'loop' ? 'loop' : 'subagent'
+    if (!modules.some((m) => m.name === name && m.kind === kind)) modules.push({ name, kind })
   })
   return { project: copy, modules }
 }
@@ -78,9 +84,53 @@ async function holderName(path: string, id: string): Promise<string | null> {
   }
 }
 
+type Change = { id: string; ids: Map<string, string>; identity: IdentityNotice }
+
+/** Le sostituzioni ricordate, lette dal file; ciò che non torna si salta. */
+function readChanges(file: string): Map<string, Change> {
+  const changes = new Map<string, Change>()
+  try {
+    const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (!isObject(data)) return changes
+    for (const [path, value] of Object.entries(data)) {
+      if (!isObject(value) || !isProjectId(value.id) || !isObject(value.ids) || !isObject(value.identity)) continue
+      const ids = new Map(Object.entries(value.ids).filter((e): e is [string, string] => isProjectId(e[0]) && isProjectId(e[1])))
+      const { project, modules } = value.identity
+      if (ids.size === 0 || (project !== null && typeof project !== 'string') || !Array.isArray(modules)) continue
+      const named = modules.filter((m): m is IdentityNotice['modules'][number] => isObject(m) && typeof m.name === 'string' && (m.kind === 'subagent' || m.kind === 'loop'))
+      changes.set(path, { id: value.id, ids, identity: { project, modules: named } })
+    }
+  } catch {
+    // Nessun file ancora, o illeggibile: si ricomincia.
+  }
+  return changes
+}
+
 export function createProjectIdentity(userData: string) {
-  /** I file che in questa sessione hanno ricevuto codici nuovi: il codice sul disco e la sostituzione. */
-  const changed = new Map<string, { id: string; ids: Map<string, string>; identity: IdentityNotice }>()
+  /** I file che hanno ricevuto codici nuovi non ancora salvati: il codice sul disco e la sostituzione. */
+  const file = join(userData, 'codici-nuovi.json')
+  const changed = readChanges(file)
+  const store = () => {
+    while (changed.size > MAX_CHANGED) changed.delete(changed.keys().next().value!)
+    const data = Object.fromEntries([...changed].map(([path, c]) => [path, { id: c.id, ids: Object.fromEntries(c.ids), identity: c.identity }]))
+    try {
+      writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2), 'utf8')
+      renameSync(`${file}.tmp`, file)
+    } catch (error) {
+      console.error('Codici nuovi non ricordati:', error)
+    }
+  }
+  /** La sostituzione ricordata per il file, se vale ancora per il codice che ha sul disco; quelle superate si tolgono. */
+  const changeOf = (path: string, raw: Json): Change | null => {
+    const key = resolve(path)
+    const before = changed.get(key)
+    if (!before) return null
+    if (raw.id === before.id) return before
+    // Il file ora ha un altro codice: salvato con quello nuovo, o sostituito da un altro progetto.
+    changed.delete(key)
+    store()
+    return null
+  }
 
   /** Un file noto per il suo codice: registrato lui, oppure nessun file registrato è ancora il progetto. */
   const owner = async (path: string, id: string): Promise<{ known: boolean; other: string | null }> => {
@@ -106,8 +156,8 @@ export function createProjectIdentity(userData: string) {
         return { text }
       }
       if (!isObject(raw) || !isProjectId(raw.id)) return { text }
-      const before = changed.get(resolve(path))
-      if (before && before.id === raw.id) return { text: JSON.stringify(renamed(raw, before.ids).project, null, 2), identity: before.identity }
+      const before = changeOf(path, raw)
+      if (before) return { text: JSON.stringify(renamed(raw, before.ids).project, null, 2), identity: { ...before.identity, told: true } }
       const { known, other } = await owner(path, raw.id)
       if (known) return { text }
       const ids = new Map<string, string>()
@@ -119,13 +169,24 @@ export function createProjectIdentity(userData: string) {
       const result = renamed(raw, ids)
       const identity: IdentityNotice = { project: other, modules: result.modules }
       changed.set(resolve(path), { id: raw.id, ids, identity })
+      store()
       return { text: JSON.stringify(result.project, null, 2), identity }
     },
 
     /** Il progetto letto dal disco come vale in Arnia: con i codici nuovi, se il file li ha ricevuti e non è stato salvato. */
     apply(path: string, raw: unknown): unknown {
-      const before = changed.get(resolve(path))
-      return before && isObject(raw) && raw.id === before.id ? renamed(raw, before.ids).project : raw
+      const before = isObject(raw) ? changeOf(path, raw) : null
+      return before && isObject(raw) ? renamed(raw, before.ids).project : raw
+    },
+
+    /** Un file appena scritto: se non ha più il codice che aveva sul disco, la sostituzione non serve più. */
+    saved(path: string, text: string): void {
+      try {
+        const raw: unknown = JSON.parse(text)
+        if (isObject(raw)) changeOf(path, raw)
+      } catch {
+        // Non è un progetto: nulla da fare.
+      }
     },
   }
 }

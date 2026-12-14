@@ -87,12 +87,14 @@ export type ProjectList = { ok: true; entries: ProjectEntry[] } | { ok: false; c
 
 /**
  * Un file aperto che ha ricevuto codici nuovi (src/main/project-identity.ts): `project` è il nome dell'altro progetto
- * che ha lo stesso codice (null se il codice del progetto non è cambiato); `modules` i moduli il cui progetto incluso
- * aveva il codice di un progetto di questo computer.
+ * che ha lo stesso codice (null se il codice del progetto non è cambiato); `modules` i moduli (Sotto-agente o ciclo Per
+ * ogni elemento) il cui progetto incluso aveva il codice di un progetto di questo computer. `told`: l'avviso è già
+ * stato dato a un'apertura precedente; il progetto ha comunque i codici nuovi da salvare.
  */
 export interface IdentityNotice {
   project: string | null
-  modules: string[]
+  modules: { name: string; kind: 'subagent' | 'loop' }[]
+  told?: boolean
 }
 
 export interface OpenedProject {

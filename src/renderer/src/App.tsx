@@ -1595,7 +1595,7 @@ export function App(props: {
                         // Le cartelle dei Documenti di un incluso non si portano (sanitizeProject): lo si dice.
                         (loaded.project.documents?.folders.length ?? 0) > 0 ? t('sub.embedded.noFolders') : '',
                         droppedText(dropped),
-                        identityText(opened.identity, t, selected.name),
+                        identityText(opened.identity, t, { name: selected.name, kind: selected.type === 'loop' ? 'loop' : 'subagent' }),
                       ]
                         .filter(Boolean)
                         .join(' '),
