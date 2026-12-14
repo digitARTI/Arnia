@@ -246,6 +246,8 @@ export interface MemorySummary {
   notebook: string
   recalled?: number
   saved?: boolean
+  /** Un Salva rifatto non ha riscritto: la persona aveva corretto o cancellato a mano quel ricordo. */
+  held?: boolean
   /** Il testo era più lungo del limite ed è stato tagliato. */
   cut?: boolean
   vectors?: MemoryVectors
@@ -261,7 +263,8 @@ export interface RunNotebooks {
     req: { projectId: string; notebook: string; question: string; limit: number; includeTests: boolean },
     signal: AbortSignal,
   ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors | null }>
-  save(req: NotebookSave): Promise<{ cut: boolean }>
+  /** `held`: la persona aveva corretto o cancellato a mano il ricordo di questo Salva, che quindi non si è riscritto. */
+  save(req: NotebookSave): Promise<{ cut: boolean; held?: boolean }>
 }
 
 /**
@@ -879,7 +882,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           // Il punto (il modulo, e in un progetto incluso anche il modulo esterno e l'elemento) fa da chiave: un tentativo
           // rifatto o una ripresa riscrivono lo stesso ricordo, con il testo nuovo, invece di aggiungerne un altro.
           const saved = remembered.trim() === '' ? null : await host.notebooks.save({ projectId: project.id, notebook, text: remembered, site: module.id })
-          host.emit({ type: 'step', moduleId: module.id, received: [remembered], produced: '', memory: { notebook, saved: saved !== null, ...(saved?.cut ? { cut: true } : {}) } })
+          const memory: MemorySummary = saved?.held ? { notebook, saved: false, held: true } : { notebook, saved: saved !== null, ...(saved?.cut ? { cut: true } : {}) }
+          host.emit({ type: 'step', moduleId: module.id, received: [remembered], produced: '', memory })
         } else if (module.type === 'approval') {
           const received = text(input(module, 'text'))
           if (!host.review) throw new Error('No one can approve here.')

@@ -637,6 +637,23 @@ describe('la memoria nel motore', () => {
       expect(texts(store, 'interno')).toEqual(['DUE', 'TRE'])
     })
 
+    it('un quaderno svuotato non si riempie di nuovo con la ripresa, e il Registro lo dice', async () => {
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      const p = loopOf()
+      expect((await runManual(r, p, { domanda: 'uno\ndue\ntre' })).outcome).toBe('error')
+      expect(await r.request({ type: 'memory.deleteNotebook', projectId: 'interno', notebook: 'principale' })).toEqual({ removed: 1 })
+      const again = `m${++runs}`
+      await resume(r, again, p)
+      expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE'])
+      // Il Salva del primo elemento non ha riscritto: il suo passo lo dice.
+      expect(memoryStep(r, again)).toEqual([
+        { notebook: 'principale', saved: false, held: true },
+        { notebook: 'principale', saved: true },
+        { notebook: 'principale', saved: true },
+      ])
+    })
+
     it('Riparti da qui dopo un’esecuzione riuscita aggiunge ricordi nuovi, non riscrive quelli vecchi', async () => {
       const { r, store } = await rig((_req, n) => ({ text: `versione ${n}` }))
       const p = project('primo', [input, modelOf, saveOf(), output], [link('domanda.text', 'modello.prompt'), link('modello.text', 'salva.text'), link('modello.text', 'risposta.text')])

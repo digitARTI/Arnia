@@ -87,6 +87,7 @@ export const memoryText = (m: MemorySummary, t: Translate): string => {
       .filter(Boolean)
       .join(' ')
   }
+  if (m.held) return t('memory.step.held', { notebook })
   if (!m.saved) return t('memory.step.empty', { notebook })
   return [t('memory.step.saved', { notebook }), m.cut ? t('memory.step.cut', { max: String(MEMORY_MAX_CHARS) }) : ''].filter(Boolean).join(' ')
 }

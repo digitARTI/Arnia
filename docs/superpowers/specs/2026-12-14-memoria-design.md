@@ -170,8 +170,11 @@ salva da sola richiesta e risposta alla fine dell'esecuzione.
   Sotto-agente ritentato, o da una ripresa (anche Riparti da qui) di un'esecuzione fermata, interrotta o in errore,
   riscrive il suo ricordo (vince l'ultimo testo; codice e data di creazione restano). Dopo un'esecuzione riuscita,
   Riparti da qui salva ricordi nuovi. Anche dentro un modulo che poi non riesce, o che prende la strada Non riesce, il
-  ricordo resta. Un ricordo corretto o cancellato a mano non si riscrive più e non torna (chiave trattenuta, liberata
-  quando si svuota il quaderno o si elimina il progetto). I ricordi scritti a mano non hanno chiave.
+  ricordo resta. Un ricordo corretto o cancellato a mano (anche svuotando il quaderno o cancellando le prove) non si
+  riscrive più e non torna: la chiave è trattenuta e il Registro dice «Non riscritto nel quaderno X: il ricordo era stato
+  corretto o cancellato a mano». Le chiavi trattenute se ne vanno con la memoria del progetto eliminata, o con la pulizia
+  dell'archivio quando la serie non ha più esecuzioni. Dopo un rinomina del quaderno da A a B, un Salva rifatto della
+  stessa serie aggiorna il ricordo che ora sta in B. I ricordi scritti a mano non hanno chiave.
 - Testo vuoto: non salva niente, e il Registro lo dice.
 - **Registro**: «salvato nel quaderno X».
 

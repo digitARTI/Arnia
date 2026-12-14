@@ -1174,7 +1174,7 @@ export class Engine {
         const key = req.site === undefined ? null : JSON.stringify([scope(), req.projectId, notebook, saveSite(req.site)])
         const { row, changed } = key === null ? { row: store.addMemory(entry), changed: true } : store.saveMemory({ ...entry, key })
         if (row && changed) this.memoryChanged(row.projectId, [row], [])
-        return { cut: clampMemory(req.text).cut }
+        return { cut: clampMemory(req.text).cut, ...(row === null ? { held: true } : {}) }
       },
     }
   }

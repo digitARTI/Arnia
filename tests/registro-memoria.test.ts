@@ -67,6 +67,11 @@ describe('la memoria nel Registro', () => {
     expect(memoryText({ notebook: 'principale', saved: true, cut: true }, it_)).toBe('Salvato nel quaderno principale. Tagliato a 8000 caratteri.')
     expect(memoryText({ notebook: 'principale', saved: false }, it_)).toBe('Niente salvato nel quaderno principale: il testo era vuoto.')
     expect(memoryText({ notebook: 'principale', saved: true, cut: true }, en)).toBe('Saved in the notebook principale. Cut to 8000 characters.')
+    // Un Salva rifatto su un ricordo corretto o cancellato a mano non scrive, e lo dice.
+    expect(memoryText({ notebook: 'principale', saved: false, held: true }, it_)).toBe(
+      'Non riscritto nel quaderno principale: il ricordo era stato corretto o cancellato a mano.',
+    )
+    expect(memoryText({ notebook: 'principale', saved: false, held: true }, en)).toBe('Not rewritten in the notebook principale: the memory had been edited or deleted by hand.')
   })
 
   it('la nota del passo lo dice', () => {

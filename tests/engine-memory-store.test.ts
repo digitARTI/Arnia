@@ -79,7 +79,7 @@ describe('schema v4: la chiave dei ricordi salvati da un modulo', () => {
     expect(existsSync(join(dir, 'archivio-prima-v4.db'))).toBe(true)
   })
 
-  it('una chiave trattenuta (ricordo corretto o cancellato a mano) non scrive più; svuotare quaderno o progetto la libera', () => {
+  it('una chiave trattenuta (ricordo corretto o cancellato a mano) non scrive più, anche dopo una cancellazione in blocco; eliminare il progetto le toglie', () => {
     const store = memory()
     const edited = store.saveMemory({ ...base, text: 'Arance', at: 100, key: 'a' }).row!
     store.updateMemory(edited.id, 'Arance corrette', 150, { byPerson: true })
@@ -90,23 +90,62 @@ describe('schema v4: la chiave dei ricordi salvati da un modulo', () => {
     expect(store.saveMemory({ ...base, text: 'Banane', at: 200, key: 'b' })).toEqual({ row: null, changed: false })
     expect(store.memoriesOf('p1', 'principale', null, 10).map((m) => m.text)).toEqual(['Arance corrette'])
     expect(store.heldKeys()).toEqual(2)
-    // Rinominare il quaderno porta con sé le chiavi trattenute; svuotarlo le libera.
+    // Rinominare il quaderno porta con sé le chiavi trattenute.
     store.renameNotebook('p1', 'principale', 'storico')
     expect(store.deleteNotebook('p1', 'principale')).toBe(0)
     expect(store.heldKeys()).toEqual(2)
-    store.deleteNotebook('p1', 'storico')
-    expect(store.heldKeys()).toEqual(0)
-    // Eliminare il progetto libera le sue.
-    const other = store.saveMemory({ ...base, projectId: 'p2', text: 'Ciliegie', at: 100, key: 'c' }).row!
+    // Svuotare il quaderno trattiene anche le chiavi dei ricordi che cancella: un Salva rifatto non li riporta.
+    const kept = store.saveMemory({ ...base, notebook: 'storico', text: 'Ciliegie', at: 300, key: 'c' }).row!
+    expect(store.deleteNotebook('p1', 'storico')).toBe(2)
+    expect(store.memoryById([kept.id])).toEqual([])
+    expect(store.heldKeys()).toEqual(3)
+    expect(store.saveMemory({ ...base, notebook: 'storico', text: 'Ciliegie', at: 400, key: 'c' })).toEqual({ row: null, changed: false })
+    // Cancellare le prove trattiene le chiavi dei ricordi di prova cancellati.
+    store.saveMemory({ ...base, test: true, text: 'Prova', at: 100, key: 't' })
+    store.saveMemory({ ...base, text: 'Vera', at: 100, key: 'v' })
+    expect(store.deleteTestMemories('p1', 'principale')).toBe(1)
+    expect(store.saveMemory({ ...base, test: true, text: 'Prova', at: 200, key: 't' })).toEqual({ row: null, changed: false })
+    expect(store.heldKeys()).toEqual(4)
+    // Eliminare il progetto toglie tutto, chiavi comprese.
+    const other = store.saveMemory({ ...base, projectId: 'p2', text: 'Datteri', at: 100, key: 'd' }).row!
     store.deleteMemory(other.id)
-    expect(store.heldKeys()).toEqual(1)
+    expect(store.heldKeys()).toEqual(5)
     store.purgeMemories('p2')
+    expect(store.heldKeys()).toEqual(4)
+    store.purgeMemories('p1')
     expect(store.heldKeys()).toEqual(0)
-    // Cancellare le prove libera le chiavi dei ricordi di prova.
-    const test = store.saveMemory({ ...base, test: true, text: 'Prova', at: 100, key: 't' }).row!
-    store.deleteMemory(test.id)
-    store.deleteTestMemories('p1', 'principale')
-    expect(store.heldKeys()).toEqual(0)
+  })
+
+  it('le chiavi trattenute di una serie che non ha più esecuzioni nell’archivio si tolgono', () => {
+    const store = memory()
+    const hash = store.saveSnapshot({ id: 'p1', name: 'P' })
+    for (const id of ['vecchia', 'nuova', 'ripresa']) store.insertRun({ id, kind: 'manual', snapshotHash: hash, projectName: 'P', at: 1000 })
+    // «ripresa» continua la serie di «nuova» (la sua prima esecuzione).
+    store.setMemoryScope('ripresa', 'nuova')
+    const keyOf = (scope: string, site: string) => JSON.stringify([scope, 'p1', 'principale', site])
+    for (const [scope, site] of [['vecchia', 'a'], ['nuova', 'b'], ['sparita', 'c']]) {
+      store.deleteMemory(store.saveMemory({ ...base, text: site, at: 100, key: keyOf(scope, site) }).row!.id)
+    }
+    expect(store.heldKeys()).toBe(3)
+    store.pruneLeftovers(0)
+    // «sparita» non ha esecuzioni: la sua chiave va via. Le altre restano.
+    expect(store.heldKeys()).toBe(2)
+    // Tolta la prima esecuzione della serie, resta la ripresa: la chiave della serie resta.
+    store.deleteRun('nuova')
+    store.deleteRun('vecchia')
+    store.pruneLeftovers(0)
+    expect(store.heldKeys()).toBe(1)
+    store.deleteRun('ripresa')
+    store.pruneLeftovers(0)
+    expect(store.heldKeys()).toBe(0)
+  })
+
+  it('dopo un rinomina del quaderno, la stessa chiave aggiorna il ricordo che ora sta nel quaderno nuovo', () => {
+    const store = memory()
+    const first = store.saveMemory({ ...base, text: 'Arance', at: 100, key: 'a' }).row!
+    store.renameNotebook('p1', 'principale', 'storico')
+    expect(store.saveMemory({ ...base, text: 'Banane', at: 200, key: 'a' }).row).toMatchObject({ id: first.id, notebook: 'storico', text: 'Banane' })
+    expect(store.memoriesOf('p1', 'principale', null, 10)).toEqual([])
   })
 
   it('la stessa chiave riscrive il testo e tiene codice e data di creazione; chiavi diverse, ricordi diversi', () => {

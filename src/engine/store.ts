@@ -880,9 +880,16 @@ export class Store {
   }
 
   private holdKey(id: string): void {
+    this.holdKeysWhere('id = ?', id)
+  }
+
+  /** Trattiene le chiavi dei ricordi scelti da `where` (su `memories`), prima di cancellarli o correggerli a mano. */
+  private holdKeysWhere(where: string, ...params: string[]): void {
     this.db
-      .prepare('INSERT OR IGNORE INTO memory_keys_held (save_key, project_id, notebook, test) SELECT save_key, project_id, notebook, test FROM memories WHERE id = ? AND save_key IS NOT NULL')
-      .run(id)
+      .prepare(
+        `INSERT OR IGNORE INTO memory_keys_held (save_key, project_id, notebook, test) SELECT save_key, project_id, notebook, test FROM memories WHERE ${where} AND save_key IS NOT NULL`,
+      )
+      .run(...params)
   }
 
   /** Quante chiavi sono trattenute (per le prove). */
@@ -944,11 +951,12 @@ export class Store {
     })
   }
 
+  /** Svuota un quaderno. Le chiavi dei ricordi cancellati si trattengono: una ripresa della stessa serie non li riporta. */
   deleteNotebook(projectId: string, notebook: string): number {
     return this.transaction(() => {
+      this.holdKeysWhere('project_id = ? AND notebook = ?', projectId, notebook)
       const removed = Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ?').run(projectId, notebook).changes)
       this.db.prepare('DELETE FROM memory_notebooks WHERE project_id = ? AND notebook = ?').run(projectId, notebook)
-      this.db.prepare('DELETE FROM memory_keys_held WHERE project_id = ? AND notebook = ?').run(projectId, notebook)
       return removed
     })
   }
@@ -962,13 +970,14 @@ export class Store {
   }
 
   deleteTestMemories(projectId: string, notebook: string): number {
+    // Come svuotare il quaderno: le chiavi dei ricordi di prova cancellati si trattengono.
     return this.transaction(() => {
-      this.db.prepare('DELETE FROM memory_keys_held WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook)
+      this.holdKeysWhere('project_id = ? AND notebook = ? AND test = 1', projectId, notebook)
       return Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook).changes)
     })
   }
 
-  /** Toglie tutta la memoria di un progetto (ricordi e quaderni). */
+  /** Toglie tutta la memoria di un progetto (ricordi, quaderni e chiavi trattenute: non resta niente da riportare). */
   purgeMemories(projectId: string): number {
     return this.transaction(() => {
       const removed = Number(this.db.prepare('DELETE FROM memories WHERE project_id = ?').run(projectId).changes)
@@ -1080,6 +1089,14 @@ export class Store {
     this.db.prepare('DELETE FROM trigger_seen WHERE at < ?').run(seenBefore)
     this.db.prepare('DELETE FROM system_events WHERE at < ?').run(seenBefore)
     this.db.prepare('DELETE FROM conversation_memory WHERE at < ?').run(seenBefore)
+    // Le chiavi trattenute di una serie che non ha più esecuzioni: non si può più riprendere, quindi nessun Salva la
+    // rifarà. La serie è il primo elemento della chiave (vedi `notebooks` nel motore).
+    this.db
+      .prepare(
+        `DELETE FROM memory_keys_held WHERE json_extract(save_key, '$[0]') NOT IN (SELECT id FROM runs)
+           AND json_extract(save_key, '$[0]') NOT IN (SELECT memory_scope FROM runs WHERE memory_scope IS NOT NULL)`,
+      )
+      .run()
   }
 
   vacuum(): void {
