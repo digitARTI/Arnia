@@ -304,7 +304,8 @@ describe('la sezione Memoria', () => {
   it('eliminando, il fuoco passa alla voce vicina prima che la voce sparisca: mai sul corpo della pagina', async () => {
     // Con NVDA si sentiva «Prova memoria — Arnia, documento, sconosciuto» tra la conferma e la voce vicina.
     const user = userEvent.setup()
-    const mem = fakeMemory({ memories: [...sample(), entry('clienti', 'Prova due', { origin: 'editor', test: true })] })
+    const memories = [...sample(), entry('clienti', 'Prova due', { origin: 'editor', test: true })]
+    const mem = fakeMemory({ memories: [...memories, entry('clienti', 'Neri chiude il lunedì.', { createdAt: day(1) })] })
     await show(mem)
     await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     const onBody: string[] = []
@@ -315,8 +316,14 @@ describe('la sezione Memoria', () => {
     items('Ricordi di clienti')[1].focus()
     await user.keyboard('{Delete}')
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina' }))
-    await waitFor(() => expect(items('Ricordi di clienti')).toHaveLength(3))
+    await waitFor(() => expect(items('Ricordi di clienti')).toHaveLength(4))
     await waitFor(() => expect(document.activeElement?.textContent).toContain('Bianchi'))
+    // L'ultima voce: il fuoco va alla precedente.
+    items('Ricordi di clienti')[3].focus()
+    await user.keyboard('{Delete}')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina' }))
+    await waitFor(() => expect(items('Ricordi di clienti')).toHaveLength(3))
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('Rossi'))
     // «Cancella i ricordi delle prove» sparisce con le prove: il fuoco va prima al quaderno.
     await user.click(screen.getByRole('button', { name: 'Cancella i ricordi delle prove' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancella i ricordi delle prove' }))
