@@ -4,23 +4,29 @@
 //
 // Il registro dei codici (documents-files.ts, `progetto`) dice a quali file appartiene ogni codice. Quando un file si
 // apre o si legge (Apri, Recenti, la cartella dei progetti, un progetto da includere):
-// - è uno dei file registrati per il suo codice (o lo stesso file con un altro percorso): nulla cambia;
+// - è uno dei file registrati per il suo codice (o lo stesso file con un altro percorso): il codice resta;
 // - un file registrato esiste ancora e ha ancora quel codice: questo file riceve un codice nuovo, e lo si dice;
 // - nessun file registrato è più il progetto (spostato, rinominato, ripristinato da una copia): il codice resta, e
-//   il registro segue il file (lo registra chi apre, recordProjectText);
-// - un progetto non noto (codice mai visto, o appena cambiato qui sopra) che incorpora Sotto-agenti o cicli con il
-//   codice di un progetto noto (registrato, o con ricordi o Documenti): quei codici interni cambiano, a ogni livello.
-//   Un progetto noto tiene i suoi inclusi: includere un proprio progetto ne condivide i ricordi per scelta.
+//   il registro segue il file (lo registra chi apre, recordProjectText).
+// I progetti inclusi (Sotto-agente, Per ogni elemento, a ogni livello) si guardano sempre, noto o no il file: un codice
+// incluso che appartiene a un progetto di questo computer (con la sua cartella in `documenti/`) resta solo se Arnia lo
+// ha approvato per quel file, altrimenti cambia, e lo si dice. Approvati sono gli inclusi del testo che Arnia stessa ha
+// scritto in quel file (Salva, la cartella dei progetti: `saved`), i codici nuovi dati qui, quelli di un duplicato
+// (`copied`) e, una volta sola al primo avvio dopo questo cambiamento, quelli dei file già nella cartella dei
+// progetti e tra i recenti (`seedKnownProjects`). Si ricordano in `<userData>/inclusi.json`: se il file si perde, nel
+// dubbio i codici inclusi cambiano (con l'avviso), mai il contrario. Includere un proprio progetto e salvare ne
+// condivide i ricordi per scelta.
 // Il codice nuovo vale nel progetto in memoria, e nel file solo dal prossimo salvataggio: il file ricevuto non si
 // sovrascrive. Finché non si salva, chi legge quel file dal disco (Memoria, Documenti) lo vede con il codice nuovo
 // (`apply`). La sostituzione si ricorda in `<userData>/codici-nuovi.json` (percorso → codice sul disco e codici nuovi):
 // riaperto in un'altra sessione, il file riceve gli stessi codici (i suoi ricordi e file caricati non restano orfani)
-// e l'avviso non si ripete. Salvato con i codici nuovi, il ricordo si toglie (`saved`). Niente Electron qui.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+// e l'avviso non si ripete. Ogni scrittura di Arnia in quel percorso (`saved`), o il percorso registrato con il codice
+// che il file ha ora, la toglie. Niente Electron qui.
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { newProjectId, type IdentityNotice } from '../shared/project-files'
-import { hasProjectDir, isProjectId, recordedProjectPaths } from './documents-files'
+import { hasProjectDir, isProjectId, recordedProjectPaths, seedProjectFile, seedProjectFromFile } from './documents-files'
 
 /** Un file più grande non è un progetto (come in project-store.ts). */
 const MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -28,6 +34,8 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_DEPTH = 5
 /** Quante sostituzioni non salvate si ricordano: oltre, le più vecchie escono. */
 const MAX_CHANGED = 200
+/** Per quanti file si ricordano gli inclusi approvati: oltre, i più vecchi escono (e i loro inclusi cambieranno). */
+const MAX_APPROVED = 1000
 
 export type Claimed = { text: string; identity?: IdentityNotice }
 export type ProjectIdentity = ReturnType<typeof createProjectIdentity>
@@ -106,87 +114,236 @@ function readChanges(file: string): Map<string, Change> {
   return changes
 }
 
+/** I codici dei progetti inclusi, a ogni livello. */
+function includedIds(project: Json): Set<string> {
+  const ids = new Set<string>()
+  eachIncluded(project, (_module, inner) => void (isProjectId(inner.id) && ids.add(inner.id)))
+  return ids
+}
+
+/** Scrive un file JSON tutto o niente. Non fallisce: al peggio non si ricorda. */
+function writeJson(file: string, data: unknown): void {
+  try {
+    writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2), 'utf8')
+    renameSync(`${file}.tmp`, file)
+  } catch (error) {
+    console.error('Non salvato:', file, error)
+  }
+}
+
+/** Gli inclusi approvati per ogni file, letti dal file; ciò che non torna si salta. */
+function readApproved(file: string): Map<string, Set<string>> {
+  const approved = new Map<string, Set<string>>()
+  try {
+    const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (isObject(data)) {
+      for (const [path, ids] of Object.entries(data)) if (Array.isArray(ids)) approved.set(path, new Set(ids.filter(isProjectId)))
+    }
+  } catch {
+    // Nessun file, o illeggibile: nessun incluso approvato.
+  }
+  return approved
+}
+
+/** Il testo di un progetto come oggetto, o null. */
+function parsed(text: string): Json | null {
+  try {
+    const raw: unknown = JSON.parse(text)
+    return isObject(raw) ? raw : null
+  } catch {
+    return null
+  }
+}
+
 export function createProjectIdentity(userData: string) {
   /** I file che hanno ricevuto codici nuovi non ancora salvati: il codice sul disco e la sostituzione. */
-  const file = join(userData, 'codici-nuovi.json')
-  const changed = readChanges(file)
-  const store = () => {
+  const changesFile = join(userData, 'codici-nuovi.json')
+  const changed = readChanges(changesFile)
+  const approvedFile = join(userData, 'inclusi.json')
+  const approved = readApproved(approvedFile)
+  /** Il segno che gli inclusi dei file già presenti al primo avvio dopo questo cambiamento sono stati approvati. */
+  const migratedMark = join(userData, 'inclusi-migrati')
+  /** Chi apre aspetta la semina del registro all'avvio (seedKnownProjects). */
+  let ready: Promise<unknown> = Promise.resolve()
+
+  const storeChanges = () => {
     while (changed.size > MAX_CHANGED) changed.delete(changed.keys().next().value!)
-    const data = Object.fromEntries([...changed].map(([path, c]) => [path, { id: c.id, ids: Object.fromEntries(c.ids), identity: c.identity }]))
-    try {
-      writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2), 'utf8')
-      renameSync(`${file}.tmp`, file)
-    } catch (error) {
-      console.error('Codici nuovi non ricordati:', error)
-    }
+    writeJson(changesFile, Object.fromEntries([...changed].map(([path, c]) => [path, { id: c.id, ids: Object.fromEntries(c.ids), identity: c.identity }])))
+  }
+  const storeApproved = () => {
+    while (approved.size > MAX_APPROVED) approved.delete(approved.keys().next().value!)
+    writeJson(approvedFile, Object.fromEntries([...approved].map(([path, ids]) => [path, [...ids]])))
+  }
+  /** Gli inclusi approvati per un file diventano `ids`; si scrive solo se cambia qualcosa. */
+  const approve = (key: string, ids: ReadonlySet<string>) => {
+    const before = approved.get(key)
+    if (!before && ids.size === 0) return
+    if (before && before.size === ids.size && [...ids].every((id) => before.has(id))) return
+    approved.delete(key)
+    approved.set(key, new Set(ids))
+    storeApproved()
+  }
+  const forget = (key: string) => {
+    if (changed.delete(key)) storeChanges()
   }
   /** La sostituzione ricordata per il file, se vale ancora per il codice che ha sul disco; quelle superate si tolgono. */
-  const changeOf = (path: string, raw: Json): Change | null => {
-    const key = resolve(path)
+  const changeOf = (key: string, raw: Json): Change | null => {
     const before = changed.get(key)
     if (!before) return null
     if (raw.id === before.id) return before
     // Il file ora ha un altro codice: salvato con quello nuovo, o sostituito da un altro progetto.
-    changed.delete(key)
-    store()
+    forget(key)
     return null
   }
 
-  /** Un file noto per il suo codice: registrato lui, oppure nessun file registrato è ancora il progetto. */
-  const owner = async (path: string, id: string): Promise<{ known: boolean; other: string | null }> => {
-    const recorded = await recordedProjectPaths(userData, id)
-    if (recorded.length === 0) return { known: false, other: null }
+  /**
+   * Di chi è il codice del file: `here` se il file è registrato per quel codice (o è lo stesso file con un altro
+   * percorso); `other` il nome dell'altro file vivo con quel codice; `trusted` gli inclusi approvati che il file porta
+   * con sé (i suoi, e quelli del file registrato di cui è lo spostamento o un altro percorso).
+   */
+  const owner = async (path: string, id: string): Promise<{ here: boolean; other: string | null; trusted: Set<string> }> => {
     const key = resolve(path)
-    if (recorded.some((p) => resolve(p) === key)) return { known: true, other: null }
-    for (const p of recorded) {
-      if (await sameFile(p, path)) return { known: true, other: null }
-      const name = await holderName(p, id)
-      if (name !== null) return { known: false, other: name }
+    const trusted = new Set(approved.get(key) ?? [])
+    const recorded = await recordedProjectPaths(userData, id)
+    const carry = (paths: string[]) => {
+      for (const p of paths) for (const x of approved.get(resolve(p)) ?? []) trusted.add(x)
     }
-    return { known: true, other: null }
+    if (recorded.some((p) => resolve(p) === key)) return { here: true, other: null, trusted }
+    for (const p of recorded) {
+      if (await sameFile(p, path)) {
+        carry([p])
+        return { here: true, other: null, trusted }
+      }
+      const name = await holderName(p, id)
+      if (name !== null) return { here: false, other: name, trusted }
+    }
+    // Spostato o rinominato: gli inclusi approvati del vecchio percorso seguono il file.
+    carry(recorded)
+    return { here: false, other: null, trusted }
   }
 
   return {
     /** Il testo con cui il file vale in Arnia (con i codici nuovi, se servono) e, se sono cambiati, l'avviso. */
     async claim(path: string, text: string): Promise<Claimed> {
-      let raw: unknown
-      try {
-        raw = JSON.parse(text)
-      } catch {
+      await ready.catch(() => undefined)
+      const raw = parsed(text)
+      if (!raw || !isProjectId(raw.id)) return { text }
+      const key = resolve(path)
+      const { here, other, trusted } = await owner(path, raw.id)
+      // Il percorso registrato con il codice che il file ha ora vale più di un ricordo di codici nuovi.
+      if (here) forget(key)
+      const before = changeOf(key, raw)
+      const ids = new Map(before?.ids ?? [])
+      let fresh = false
+      if (!before && other !== null) {
+        ids.set(raw.id, newProjectId())
+        fresh = true
+      }
+      const inner = includedIds(raw)
+      for (const id of inner) {
+        if (ids.has(id) || trusted.has(id) || !(await hasProjectDir(userData, id))) continue
+        ids.set(id, newProjectId())
+        fresh = true
+      }
+      if (ids.size === 0) {
+        approve(key, trusted)
         return { text }
       }
-      if (!isObject(raw) || !isProjectId(raw.id)) return { text }
-      const before = changeOf(path, raw)
-      if (before) return { text: JSON.stringify(renamed(raw, before.ids).project, null, 2), identity: { ...before.identity, told: true } }
-      const { known, other } = await owner(path, raw.id)
-      if (known) return { text }
-      const ids = new Map<string, string>()
-      if (other !== null) ids.set(raw.id, newProjectId())
-      const inner = new Set<string>()
-      eachIncluded(raw, (_module, project) => void (isProjectId(project.id) && inner.add(project.id)))
-      for (const id of inner) if (!ids.has(id) && (await hasProjectDir(userData, id))) ids.set(id, newProjectId())
-      if (ids.size === 0) return { text }
       const result = renamed(raw, ids)
-      const identity: IdentityNotice = { project: other, modules: result.modules }
-      changed.set(resolve(path), { id: raw.id, ids, identity })
-      store()
+      const identity: IdentityNotice = fresh ? { project: before ? before.identity.project : other, modules: result.modules } : { ...before!.identity, told: true }
+      if (fresh) {
+        changed.delete(key)
+        changed.set(key, { id: raw.id, ids, identity: { project: identity.project, modules: identity.modules } })
+        storeChanges()
+      }
+      // I codici inclusi nuovi sono di Arnia: approvati per questo file, anche quando sarà salvato con quelli.
+      const mine = new Set(trusted)
+      for (const [from, to] of ids) if (inner.has(from)) mine.add(to)
+      approve(key, mine)
       return { text: JSON.stringify(result.project, null, 2), identity }
     },
 
     /** Il progetto letto dal disco come vale in Arnia: con i codici nuovi, se il file li ha ricevuti e non è stato salvato. */
     apply(path: string, raw: unknown): unknown {
-      const before = isObject(raw) ? changeOf(path, raw) : null
+      const before = isObject(raw) ? changeOf(resolve(path), raw) : null
       return before && isObject(raw) ? renamed(raw, before.ids).project : raw
     },
 
-    /** Un file appena scritto: se non ha più il codice che aveva sul disco, la sostituzione non serve più. */
+    /** Arnia ha scritto `text` in quel file (Salva, la cartella dei progetti): i suoi inclusi sono approvati. */
     saved(path: string, text: string): void {
-      try {
-        const raw: unknown = JSON.parse(text)
-        if (isObject(raw)) changeOf(path, raw)
-      } catch {
-        // Non è un progetto: nulla da fare.
+      const key = resolve(path)
+      forget(key)
+      const raw = parsed(text)
+      if (raw) approve(key, includedIds(raw))
+    },
+
+    /** Un file rinominato da Arnia: approvazioni e codici nuovi lo seguono. */
+    moved(from: string, to: string): void {
+      const [a, b] = [resolve(from), resolve(to)]
+      if (a === b) return
+      const change = changed.get(a)
+      if (change) {
+        changed.delete(a)
+        changed.set(b, change)
+        storeChanges()
       }
+      const ids = approved.get(a)
+      approved.delete(a)
+      if (ids) approve(b, ids)
+      else storeApproved()
+    },
+
+    /** Una copia fatta da Arnia (Duplica): ha gli inclusi approvati dell'originale, non di più. */
+    copied(from: string, to: string): void {
+      approve(resolve(to), approved.get(resolve(from)) ?? new Set())
+    },
+
+    /**
+     * Una volta sola, al primo avvio dopo questo cambiamento: gli inclusi dei file già presenti (cartella dei progetti,
+     * recenti) sono approvati, perché c'erano prima e sono della persona.
+     */
+    async migrate(paths: readonly string[]): Promise<void> {
+      if (existsSync(migratedMark)) return
+      for (const path of paths) {
+        try {
+          const info = await stat(path)
+          if (!info.isFile() || info.size > MAX_FILE_BYTES) continue
+          const raw = parsed(await readFile(path, 'utf8'))
+          if (!raw) continue
+          const key = resolve(path)
+          approve(key, new Set([...(approved.get(key) ?? []), ...includedIds(raw)]))
+        } catch {
+          // Mancante o illeggibile: nulla da approvare.
+        }
+      }
+      writeJson(migratedMark, { at: new Date().toISOString() })
+    },
+
+    /** Chi apre aspetta `work` (la semina all'avvio) prima di decidere. */
+    after(work: Promise<unknown>): void {
+      const previous = ready
+      ready = Promise.allSettled([previous, work])
     },
   }
+}
+
+/**
+ * La semina del registro all'avvio: prima i recenti (i file che la persona ha aperto), poi la cartella dei progetti,
+ * registrando un file solo per un codice che non ne ha ancora; al primo avvio dopo questo cambiamento anche gli inclusi
+ * di quei file sono approvati. Chi apre un progetto intanto aspetta. Mai un errore.
+ */
+export function seedKnownProjects(
+  identity: Pick<ProjectIdentity, 'migrate' | 'after'>,
+  userData: string,
+  recent: readonly string[],
+  folderFiles: () => Promise<readonly { path: string; id: string }[]>,
+): Promise<void> {
+  const work = (async () => {
+    const folder = await folderFiles().catch(() => [])
+    for (const path of recent) await seedProjectFromFile(userData, path)
+    for (const { path, id } of folder) await seedProjectFile(userData, id, path)
+    await identity.migrate([...recent, ...folder.map((f) => f.path)])
+  })().catch(() => undefined)
+  identity.after(work)
+  return work
 }

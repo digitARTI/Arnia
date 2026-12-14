@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { ensureProjectDir, projectDir, recordedProjectPaths, recordProjectText, seedProjectFile, seedProjectFromFile, sweepOrphans } from '../src/main/documents-files'
 import { Origins } from '../src/main/origins'
-import { createProjectIdentity } from '../src/main/project-identity'
+import { createProjectIdentity, seedKnownProjects } from '../src/main/project-identity'
 import { createProjectStore } from '../src/main/project-store'
 import { emptyProject } from '../src/renderer/src/util'
 import { cartellaTemporanea } from './fixtures/cartelle'
@@ -177,8 +177,63 @@ describe('il codice di un progetto aperto o letto', () => {
     await recordProjectText(s.userData, included, s.write(included, { ...emptyProject('Incluso'), id: 'incluso', modules: [memoryModule] }))
     const outer = join(s.root, 'esterno.arnia.json')
     const text = s.write(outer, { ...emptyProject('Esterno'), id: 'esterno', modules: [sub('s', 'Esperto', { ...emptyProject('Incluso'), id: 'incluso', modules: [memoryModule] })] })
+    // Salvato da Arnia (Salva): gli inclusi di quel file sono approvati.
+    s.identity.saved(outer, text)
     await recordProjectText(s.userData, outer, text)
     expect(await s.identity.claim(outer, text)).toEqual({ text })
+    // In un'altra sessione vale lo stesso; e spostato altrove (il vecchio percorso non c'è più) l'approvazione lo segue.
+    const moved = join(s.root, 'spostato.arnia.json')
+    renameSync(outer, moved)
+    expect(await createProjectIdentity(s.userData).claim(moved, text)).toEqual({ text })
+  })
+
+  it('un file noto (seminato, registrato) che non è mai stato salvato da Arnia non tiene i Sotto-agenti di un progetto locale', async () => {
+    const s = setup()
+    const victim = join(s.root, 'diario.arnia.json')
+    await recordProjectText(s.userData, victim, s.write(victim, { ...emptyProject('Diario'), id: 'diario' }))
+    await s.identity.migrate([])
+    const hostile = join(s.root, 'ostile.arnia.json')
+    const text = s.write(hostile, { ...emptyProject('Ostile'), id: 'p-fresco', modules: [sub('s', 'S', { ...emptyProject('X'), id: 'diario' })] })
+    await seedProjectFile(s.userData, 'p-fresco', hostile)
+    const claimed = await s.identity.claim(hostile, text)
+    expect(JSON.parse(claimed.text).modules[0].config.project.id).not.toBe('diario')
+    expect(claimed.identity).toEqual({ project: null, modules: [{ name: 'S', kind: 'subagent' }] })
+  })
+
+  it('perso il ricordo dei codici nuovi, il Sotto-agente del progetto locale non torna', async () => {
+    const s = setup()
+    const victim = join(s.root, 'diario.arnia.json')
+    await recordProjectText(s.userData, victim, s.write(victim, { ...emptyProject('Diario'), id: 'diario' }))
+    const hostile = join(s.root, 'ostile.arnia.json')
+    const text = s.write(hostile, { ...emptyProject('Ostile'), id: 'p-fresco', modules: [sub('s', 'S', { ...emptyProject('X'), id: 'diario' })] })
+    const first = await s.identity.claim(hostile, text)
+    await recordProjectText(s.userData, hostile, first.text)
+    writeFileSync(join(s.userData, 'codici-nuovi.json'), '{')
+    const again = await createProjectIdentity(s.userData).claim(hostile, text)
+    expect(JSON.parse(again.text).modules[0].config.project.id).not.toBe('diario')
+    expect(again.identity?.told).toBeUndefined()
+  })
+
+  it('un percorso salvato da Arnia con il codice vero non riceve più i codici nuovi di una copia che stava lì', async () => {
+    const s = setup()
+    const real = join(s.root, 'v.arnia.json')
+    await recordProjectText(s.userData, real, s.write(real, { ...emptyProject('V'), id: 'vv' }))
+    const copy = join(s.root, 'copia.arnia.json')
+    const claimed = await s.identity.claim(copy, s.write(copy, { ...emptyProject('V'), id: 'vv' }))
+    expect(idOf(claimed.text)).not.toBe('vv')
+    await recordProjectText(s.userData, copy, claimed.text)
+    // «Salva con nome» del progetto vero sopra la copia.
+    const text = s.write(copy, { ...emptyProject('V'), id: 'vv' })
+    s.identity.saved(copy, text)
+    await recordProjectText(s.userData, copy, text)
+    expect(await createProjectIdentity(s.userData).claim(copy, text)).toEqual({ text })
+    // Anche senza `saved` (un'altra scrittura): il percorso registrato con il codice che ha ora vale più del ricordo.
+    const other = join(s.root, 'altra.arnia.json')
+    const c2 = await s.identity.claim(other, s.write(other, { ...emptyProject('V'), id: 'vv' }))
+    expect(idOf(c2.text)).not.toBe('vv')
+    await recordProjectText(s.userData, other, JSON.stringify({ ...emptyProject('V'), id: 'vv' }))
+    const plain = readFileSync(other, 'utf8')
+    expect(await s.identity.claim(other, plain)).toEqual({ text: plain })
   })
 
   it('il registro vale per ogni progetto, anche senza Documenti né memoria; seminarlo non toglie un file già registrato', async () => {
@@ -217,6 +272,41 @@ describe('il codice di un progetto aperto o letto', () => {
   })
 })
 
+describe('la semina all’avvio', () => {
+  it('prima i recenti, poi la cartella; e chi apre aspetta la semina', async () => {
+    const s = setup()
+    const real = join(s.root, 'vero.arnia.json')
+    const text = s.write(real, { ...emptyProject('Vero'), id: 'vero' })
+    const dir = join(s.root, 'Arnia')
+    mkdirSync(dir)
+    const copy = join(dir, 'Aaa copia.arnia.json')
+    const copyText = s.write(copy, { ...emptyProject('Copia'), id: 'vero' })
+    // La Shell apre la copia mentre la semina è ancora in corso: aspetta, e trova il vero già registrato.
+    const seeding = seedKnownProjects(s.identity, s.userData, [real], async () => [{ path: copy, id: 'vero' }])
+    const claimed = await s.identity.claim(copy, copyText)
+    await seeding
+    expect(claimed.identity).toEqual({ project: 'Vero', modules: [] })
+    expect(await recordedProjectPaths(s.userData, 'vero')).toEqual([real])
+    expect(await s.identity.claim(real, text)).toEqual({ text })
+  })
+
+  it('al primo avvio dopo l’aggiornamento i file già presenti tengono i loro inclusi; i file arrivati dopo no', async () => {
+    const s = setup()
+    const mine = join(s.root, 'mio.arnia.json')
+    await recordProjectText(s.userData, mine, s.write(mine, { ...emptyProject('Mio'), id: 'mio', modules: [memoryModule] }))
+    const outer = join(s.root, 'esterno.arnia.json')
+    const text = s.write(outer, { ...emptyProject('Esterno'), id: 'esterno', modules: [sub('s', 'Esperto', { ...emptyProject('Mio'), id: 'mio' })] })
+    await seedKnownProjects(s.identity, s.userData, [outer], async () => [])
+    expect(await s.identity.claim(outer, text)).toEqual({ text })
+    // Un avvio dopo: un file nuovo nella cartella non è approvato dalla semina.
+    const later = createProjectIdentity(s.userData)
+    const hostile = join(s.root, 'nuovo.arnia.json')
+    const hostileText = s.write(hostile, { ...emptyProject('Nuovo'), id: 'nuovo', modules: [sub('s', 'Esperto', { ...emptyProject('Mio'), id: 'mio' })] })
+    await seedKnownProjects(later, s.userData, [], async () => [{ path: hostile, id: 'nuovo' }])
+    expect(JSON.parse((await later.claim(hostile, hostileText)).text).modules[0].config.project.id).not.toBe('mio')
+  })
+})
+
 describe('due file con lo stesso codice nella cartella dei progetti', () => {
   it('quello registrato tiene il codice; l’altro, all’apertura, ne riceve uno nuovo con l’avviso, e la cartella lo legge così', async () => {
     const s = setup()
@@ -247,5 +337,36 @@ describe('due file con lo stesso codice nella cartella dei progetti', () => {
     const first = await store.open('Primo.arnia.json')
     expect(first?.identity).toBeUndefined()
     expect(idOf(first!.text)).toBe('stesso')
+    // Rinominato prima di salvare: il ricordo dei codici nuovi segue il file (e il vecchio percorso non resta).
+    const renamedFile = await store.rename('Secondo.arnia.json', 'Terzo')
+    expect((await store.read(renamedFile!.file))?.id).toBe(fresh)
+    expect(readFileSync(join(s.userData, 'codici-nuovi.json'), 'utf8')).not.toContain('Secondo')
+  })
+
+  it('il duplicato di un proprio progetto tiene gli inclusi approvati, non quelli mai approvati', async () => {
+    const s = setup()
+    const dir = join(s.root, 'Arnia')
+    mkdirSync(dir)
+    const store = createProjectStore({
+      dir: () => dir,
+      isDefaultDir: () => true,
+      trash: async (path) => rmSync(path),
+      origins: new Origins(join(s.root, 'origini.json')),
+      approve: () => {},
+      recorded: (path, text) => void recordProjectText(s.userData, path, text),
+      identity: s.identity,
+    })
+    await ensureProjectDir(s.userData, 'mio')
+    await ensureProjectDir(s.userData, 'altro')
+    const own = { ...emptyProject('Proprio'), id: 'proprio', modules: [sub('s', 'Esperto', { ...emptyProject('Mio'), id: 'mio' })] }
+    const created = await store.create(own as never)
+    const hostile = s.write(join(dir, 'Ostile.arnia.json'), { ...emptyProject('Ostile'), id: 'ostile', modules: [sub('s', 'Esperto', { ...emptyProject('Altro'), id: 'altro' })] })
+    expect(hostile).toContain('altro')
+    const copyOwn = await store.duplicate(created.file)
+    const copyHostile = await store.duplicate('Ostile.arnia.json')
+    const opened = await store.open(copyOwn!.file)
+    expect(opened?.identity).toBeUndefined()
+    const reopened = await store.open(copyHostile!.file)
+    expect(JSON.parse(reopened!.text).modules[0].config.project.id).not.toBe('altro')
   })
 })

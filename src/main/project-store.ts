@@ -33,7 +33,7 @@ export function createProjectStore(opts: {
    * Il codice dei progetti (project-identity.ts): un file aperto con il codice di un altro file vivo ne riceve uno
    * nuovo, e chi lo legge dopo lo vede con quello finché non si salva.
    */
-  identity?: Pick<ProjectIdentity, 'claim' | 'apply'>
+  identity?: Pick<ProjectIdentity, 'claim' | 'apply' | 'saved' | 'moved' | 'copied'>
 }) {
   const pathOf = (file: string) => join(opts.dir(), file)
   const exists = (path: string) =>
@@ -103,6 +103,8 @@ export function createProjectStore(opts: {
 
     async create(project: Project): Promise<{ file: string; path: string }> {
       const { file, path, text } = await add(project, true)
+      // Il progetto viene dall'editor: Arnia lo scrive, e i suoi inclusi sono approvati (project-identity.ts).
+      opts.identity?.saved(path, text)
       opts.approve(path)
       opts.recorded?.(path, text)
       return { file, path }
@@ -137,6 +139,8 @@ export function createProjectStore(opts: {
       const trusted = opts.origins.of(from) === 'this-computer'
       await write(to, text)
       if (trusted) opts.origins.saved(to, text)
+      // I codici nuovi non ancora salvati e gli inclusi approvati seguono il file.
+      opts.identity?.moved(from, to)
       if (to !== from) await rm(from, { force: true })
       opts.recorded?.(to, text)
       return { file: next }
@@ -151,6 +155,7 @@ export function createProjectStore(opts: {
       // La copia eredita la provenienza: un progetto ricevuto, duplicato, chiede ancora prima della prima esecuzione.
       const { file: created, path, text } = await add(copy, false)
       opts.origins.copy(pathOf(file), path)
+      opts.identity?.copied(pathOf(file), path)
       // I caricati non stanno nel file: si copiano a parte. Se non riesce la copia del progetto resta, senza.
       if (opts.copyDocuments) {
         await opts.copyDocuments(project.id, copy.id).catch(() => console.error('[arnia] i documenti caricati non si sono copiati nel duplicato'))
@@ -248,6 +253,7 @@ export function createProjectStore(opts: {
           continue
         }
         opts.origins.copy(source, path)
+        opts.identity?.copied(source, path)
         opts.recorded?.(path, serializeProject(project))
         map[source] = path
       }

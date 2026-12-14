@@ -12,7 +12,7 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
-import { copyUploads, liveAtDeletion, recordProjectFile, recordProjectText, recordTrashed, seedProjectFile, seedProjectFromFile, systemTrashDirs } from './documents-files'
+import { copyUploads, liveAtDeletion, recordProjectFile, recordProjectText, recordTrashed, systemTrashDirs } from './documents-files'
 import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
 import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
@@ -20,7 +20,7 @@ import { sweepMemoryAndDocuments } from './memory-sweep'
 import { createMemoryBridge } from './memory-bridge'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
-import { createProjectIdentity } from './project-identity'
+import { createProjectIdentity, seedKnownProjects } from './project-identity'
 import { registerProjects } from './projects'
 import { detectScreenReader, runCommand } from './screen-reader'
 import { ToolGate } from './gate'
@@ -181,6 +181,15 @@ export function registerServices(): Services {
     // Nel cestino il progetto tiene i suoi caricati: si cerca il file nel cestino e lo si registra (documents-files.ts).
     trashed: (projectId, path, trashDirs) => recordTrashed(userData, projectId, path, trashDirs ?? systemTrashDirs(path)),
   })
+
+  // Il registro dei codici conosce anche i progetti non più aperti da prima che ci fosse: prima i recenti, poi la
+  // cartella dei progetti. Chi apre un progetto aspetta la fine (project-identity.ts).
+  const seeding = seedKnownProjects(
+    identity,
+    userData,
+    files.shared.recent(),
+    () => projectStore.ids(),
+  )
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
   const failure = (error: unknown) => ({
@@ -397,10 +406,7 @@ export function registerServices(): Services {
   // valgono vivi anche se il loro file non sta (più) nella cartella; e quelli il cui file registrato c'è ancora.
   const sweepDocuments = async () => {
     try {
-      // Il registro dei codici conosce anche i progetti non più aperti da prima che ci fosse: quelli della cartella,
-      // poi i recenti che stanno fuori.
-      for (const { path, id } of await projectStore.ids()) await seedProjectFile(userData, id, path)
-      for (const path of files.shared.recent()) await seedProjectFromFile(userData, path)
+      await seeding
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
       for (const id of [...documentsHandlers.openIds(), ...follow.ids()]) ids.add(id)
