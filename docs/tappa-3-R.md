@@ -77,7 +77,7 @@ U le deve usare con questi nomi, oppure dire quali preferisce.
 - **`gate.begin` oggi risponde `not-implemented` nel principale vero.** Le esecuzioni delle automazioni nell'app finiscono quindi "rifiutate" finché S non lo riempie. Le prove usano un finto principale che risponde `{ ok: true }`.
 - **Senza archivio** (file non apribile, oppure di una versione più recente) il motore usa un archivio in memoria. Le esecuzioni a mano funzionano, ma niente resta salvato. Con `'newer'` le automazioni restano vuote.
 - **Il tempo rimasto** si scrive ogni 30 secondi di lavoro: dopo un arresto se ne perdono al massimo 30. Il tempo con Arnia spenta non conta.
-- **La pulizia** gira solo quando nessuna esecuzione è in corso, al primo battito di un giorno nuovo. Il tetto dei 500 MB misura il file senza il WAL. Il pannello può leggere `meta['pruned-over-cap']`, ma per ora nessun messaggio lo espone.
+- **La pulizia** gira solo quando nessuna esecuzione è in corso, al primo battito di un giorno nuovo. Il tetto dei 500 MB misura il file senza il WAL e senza i ricordi della Memoria (PIANO 2.20), che non si cancellano mai da soli. Il pannello può leggere `meta['pruned-over-cap']`, ma per ora nessun messaggio lo espone.
 - **Notifiche**: titolo e testo sono in italiano e in inglese dentro il motore. Nessuna preferenza per automazione (`notify_json`) è applicata: arrivano solo errori e approvazioni, come dice la decisione 11.6.
 - **"Esegui ora"** passa sopra la pausa e l'automazione spenta. Mi è sembrato giusto per una richiesta esplicita della persona. Se l'autore preferisce di no, basta una riga in `runNow`.
 

@@ -234,6 +234,11 @@ anche ogni focusin e focusout.
   è NVDA che rilegge quando l'editor smette di essere inert. Aperto, come per i Documenti.
 - In un campo NVDA si tiene il primo Esc (vedi sopra); su un pulsante ne basta uno.
 
+Dopo queste prove (correzioni della revisione finale) nella griglia dei ricordi destra e sinistra passano dal testo ai
+pulsanti della riga, la sezione annuncia quando il testo di un ricordo arriva al limite di caratteri, e se i quaderni
+non si rileggono dopo una cancellazione il fuoco va al titolo dei quaderni: provati solo con le prove automatiche, non
+con i lettori.
+
 ### VoiceOver
 
 Da fare: le stesse scene sul Mac di prova, con il ponte nel Terminale.

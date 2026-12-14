@@ -26,10 +26,28 @@ quello vero (`build/modelli`).
 ## Esiti (14 dicembre 2026)
 
 I commit del Task 8, in ordine: e91fc46 (Registro, documenti, prova completa), 9280a27 (ricordi e pagine web, conferma
-dell'archivio, motori chiusi nelle prove), 2bb5b0f (ripresa dopo un arresto, testo «solo per parole»). Dopo 2bb5b0f
-cambia solo questo documento.
+dell'archivio, motori chiusi nelle prove), 2bb5b0f (ripresa dopo un arresto, testo «solo per parole»). Dopo vengono il
+Task 9 e le correzioni della revisione finale (sotto), che cambiano anche il codice.
 
-**Sull'ultimo commit di codice (2bb5b0f):**
+**Task 9, prove con i lettori (c4ecd37, 3955bd3, 8b59200, b6b3b20).** Cambiano `src/renderer/src/zones/Memory.tsx`
+(i ricordi in una griglia, il fuoco spostato nello stesso disegno che toglie la voce, la riga attiva scelta, il
+conteggio dei caratteri fuori dalla descrizione del campo), i testi, lo stile, `tests/memory-zone.test.tsx` e
+`e2e/memoria.spec.ts` (cerca la griglia e le righe). Su 8b59200: vitest sul Mac di sviluppo (2078 passate, 1
+saltata), tipi e lint puliti; `e2e/memoria.spec.ts` su elitedesk passata; NVDA 2026.3.2 e Grillo su elitedesk, uno
+alla volta ([prove-lettori.md](prove-lettori.md), «La sezione Memoria»). b6b3b20 cambia solo i documenti.
+**VoiceOver non è ancora stato provato** (Task 9, parte 2).
+
+**Correzioni della revisione finale (99a97f3..COMMIT_FINALE).** I ricordi non contano nel tetto dei 500 MB della
+cronologia (`src/engine/retention.ts`, `Store.memoryBytes`); la pulizia tiene i ricordi dei progetti inclusi (Sotto-agente,
+ciclo) in un progetto della cartella, in una copia approvata di un'automazione o in un file registrato, e quelli dei
+progetti con moduli della memoria aperti o salvati fuori dalla cartella dei progetti (`src/main/memory-sweep.ts`,
+`documents-files.ts`, `project-store.ts`, `handlers/automations.ts`); un nome di quaderno che non si può usare si dice
+a parole nel Registro e nei Problemi; una prova con un Sotto-agente dentro un Sotto-agente; nella griglia dei ricordi
+destra e sinistra passano dal testo ai pulsanti della riga, il limite dei caratteri si annuncia, e se i quaderni non si
+rileggono dopo una cancellazione il fuoco va al titolo dei quaderni. Prove: ESITO_CORREZIONI. Con i lettori non sono
+state riprovate le frecce destra e sinistra né l'annuncio del limite.
+
+**Sull'ultimo commit di codice del Task 8 (2bb5b0f):**
 
 | Dove | Che cosa | Esito |
 | --- | --- | --- |
@@ -84,6 +102,7 @@ Sul Mac di sviluppo l'app non si avvia mai (regola del progetto).
 ## Limiti di questa verifica
 
 - La prova completa usa un modello finto: dice che i ricordi arrivano al modello, non che un modello vero li usi bene.
-- Gli screen reader (NVDA, Grillo, VoiceOver) non sono stati provati con la sezione Memoria né con le note del
-  Registro: da fare con il copione manuale.
+- NVDA e Grillo sono stati provati con la sezione Memoria su 8b59200 (Task 9, [prove-lettori.md](prove-lettori.md));
+  le note della Memoria nel Registro con nessun lettore, e VoiceOver con niente: è ancora da fare. Le frecce destra e sinistra nella griglia e
+  l'annuncio del limite dei caratteri, venuti dopo, non sono stati riprovati con nessun lettore.
 - Il pacchetto installato non è stato provato con la Memoria; la prova gira sull'app compilata in `out/`.
