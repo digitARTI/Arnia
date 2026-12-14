@@ -7,7 +7,7 @@
 //
 // Rinominare un quaderno cambia anche i moduli di questo progetto che lo usano: è una modifica del progetto, con
 // annullamento, che fa chi usa la sezione (onRename). Eliminare un quaderno i moduli non li tocca.
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { MEMORY_MAX_CHARS, NOTEBOOK_MAX, NOTEBOOK_WARN, normalizeNotebook } from '../../../shared/memory'
 import type { Lang } from '../../../shared/modules'
@@ -35,8 +35,19 @@ export function originText(t: Translate, m: Pick<MemoryEntry, 'origin' | 'origin
   return m.test ? t('memory.origin.test', { origin: base }) : base
 }
 
-/** «clienti, 12 ricordi, 3 di prova», con l'avviso oltre NOTEBOOK_WARN. */
-export function notebookText(t: Translate, nb: NotebookInfo, max: string): string {
+/** Un quaderno nell'elenco: `unused` se lo nominano solo i moduli del progetto e non ha ancora ricordi. */
+type Listed = NotebookInfo & { unused?: boolean }
+
+/** I quaderni dell'archivio più quelli nominati dai moduli che nell'archivio non ci sono ancora, per nome. */
+export function listedNotebooks(stored: NotebookInfo[], used: string[]): Listed[] {
+  const known = new Set(stored.map((nb) => nb.notebook))
+  const extra = [...new Set(used)].filter((name) => !known.has(name)).map((notebook) => ({ notebook, count: 0, tests: 0, unused: true }))
+  return [...stored, ...extra].sort((a, b) => (a.notebook < b.notebook ? -1 : a.notebook > b.notebook ? 1 : 0))
+}
+
+/** «clienti, 12 ricordi, 3 di prova», con l'avviso oltre NOTEBOOK_WARN; «clienti, usato dai moduli, ancora vuoto». */
+export function notebookText(t: Translate, nb: Listed, max: string): string {
+  if (nb.unused) return t('memory.notebook.unused', { name: nb.notebook })
   return [
     count(t, 'memory.notebook', nb.count, { name: nb.notebook }),
     nb.tests > 0 ? count(t, 'memory.notebook.tests', nb.tests) : '',
@@ -64,6 +75,11 @@ export function Memory(props: {
   clock?: Clock
   /** I nomi dei moduli di questo progetto che usano il quaderno. */
   users?: (notebook: string) => string[]
+  /**
+   * I quaderni (normalizzati) nominati dai moduli Ricordi e Salva nella memoria di questo progetto: quelli senza
+   * ricordi si mostrano lo stesso, «ancora vuoti», così si vede quando moduli e ricordi non hanno lo stesso nome.
+   */
+  used?: string[]
   /** Il quaderno ha cambiato nome: l'editor cambia i moduli che lo usano. Dice quanti ne ha cambiati. */
   onRename?: (from: string, to: string) => number
   /** I nomi dei quaderni, per i suggerimenti nelle Proprietà. */
@@ -155,8 +171,9 @@ export function Memory(props: {
       const items = reply.items
       setNotebooks(items)
       outside.current.onNotebooks?.(items.map((nb) => nb.notebook))
-      const has = (name: string | null | undefined) => !!name && items.some((nb) => nb.notebook === name)
-      choose(has(prefer) ? prefer! : has(chosenRef.current) ? chosenRef.current : (items[0]?.notebook ?? null))
+      const all = listedNotebooks(items, outside.current.used ?? [])
+      const has = (name: string | null | undefined) => !!name && all.some((nb) => nb.notebook === name)
+      choose(has(prefer) ? prefer! : has(chosenRef.current) ? chosenRef.current : (all[0]?.notebook ?? null))
       return items
     },
     [api, choose, failure, say],
@@ -199,6 +216,39 @@ export function Memory(props: {
     }
   }, [api, projectFile, chosen, reload, failure, say])
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  // L'elenco mostrato: i quaderni dell'archivio più quelli che i moduli nominano e non hanno ancora ricordi.
+  const usedKey = (props.used ?? []).join('\n')
+  const listed = useMemo(() => (notebooks ? listedNotebooks(notebooks, usedKey ? usedKey.split('\n') : []) : null), [notebooks, usedKey])
+
+  // Un quaderno scelto che non c'è più (un modulo ha cambiato quaderno, o un annullamento): si sceglie il primo.
+  useEffect(() => {
+    if (!listed || (chosen !== null && listed.some((nb) => nb.notebook === chosen))) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- l'elenco è cambiato da fuori (i moduli): la scelta lo segue
+    choose(listed[0]?.notebook ?? null)
+  }, [listed, chosen, choose])
+
+  /**
+   * Annullare una Rinomina riporta indietro solo i moduli: i ricordi restano con il nome nuovo. Quando i moduli
+   * tornano a un nome che la sezione ha rinominato, e i ricordi stanno ancora sotto il nome nuovo, lo si dice.
+   */
+  const renames = useRef<{ from: string; to: string }[]>([])
+  const usedBefore = useRef<string | null>(null)
+  useEffect(() => {
+    renames.current = []
+    usedBefore.current = null
+  }, [projectFile])
+  useEffect(() => {
+    const before = usedBefore.current
+    usedBefore.current = usedKey
+    if (before === null || before === usedKey || !notebooks) return
+    const was = new Set(before ? before.split('\n') : [])
+    const now = new Set(usedKey ? usedKey.split('\n') : [])
+    const stored = new Set(notebooks.map((nb) => nb.notebook))
+    for (const r of renames.current) {
+      if (now.has(r.from) && !was.has(r.from) && !stored.has(r.from) && stored.has(r.to)) say(t('memory.undoMismatch', { from: r.from, to: r.to }))
+    }
+  }, [usedKey, notebooks, say, t])
 
   // Il fuoco va dove il comando ha deciso, dopo che gli elenchi si sono ridisegnati (un tentativo solo); poi l'annuncio.
   useEffect(() => {
@@ -257,7 +307,7 @@ export function Memory(props: {
     setOpen(null)
   }
 
-  const current = notebooks?.find((nb) => nb.notebook === chosen) ?? null
+  const current = listed?.find((nb) => nb.notebook === chosen) ?? null
   const shown = results ? results.items : (memories ?? [])
   const usersOf = (name: string) => outside.current.users?.(name) ?? []
 
@@ -364,6 +414,7 @@ export function Memory(props: {
     if (!reply?.ok) return failure(reply)
     setError(null)
     closeDialog()
+    renames.current = [...renames.current.filter((r) => r.from !== what.notebook), { from: what.notebook, to: name }]
     const changed = outside.current.onRename?.(what.notebook, name) ?? 0
     await refreshNotebooks(file, name)
     setFocusTo({
@@ -393,7 +444,7 @@ export function Memory(props: {
       setReload((n) => n + 1)
       setFocusTo({ key: `nb:${what.notebook}`, then: count(t, 'memory.testsDeleted', reply.removed, { name: what.notebook }) })
     } else if (what.kind === 'deleteNotebook') {
-      const list = notebooks ?? []
+      const list = listed ?? []
       const target = neighbour(list, list.findIndex((nb) => nb.notebook === what.notebook), (nb) => nb.notebook, '')
       const reply = await run(() => api.deleteNotebook(file, what.notebook))
       if (!reply) return
@@ -420,13 +471,13 @@ export function Memory(props: {
         </button>
       </div>
       <h3 id={notebooksHeading} tabIndex={-1} data-focus="notebooks-heading">
-        {t('memory.notebooks', { n: String(notebooks?.length ?? 0) })}
+        {t('memory.notebooks', { n: String(listed?.length ?? 0) })}
       </h3>
-      {notebooks && notebooks.length === 0 && <p className="documents-note">{t('memory.notebooks.empty')}</p>}
-      {notebooks && notebooks.length > 0 && (
+      {listed && listed.length === 0 && <p className="documents-note">{t('memory.notebooks.empty')}</p>}
+      {listed && listed.length > 0 && (
         <NotebookList
           labelledBy={notebooksHeading}
-          items={notebooks.map((nb) => ({ name: nb.notebook, text: notebookText(t, nb, max) }))}
+          items={listed.map((nb) => ({ name: nb.notebook, text: notebookText(t, nb, max) }))}
           chosen={chosen}
           onChoose={choose}
           onEnter={() => rootRef.current?.querySelector<HTMLElement>('.memory-list li[tabindex="0"]')?.focus()}
@@ -455,15 +506,18 @@ export function Memory(props: {
                 {t('memory.deleteTests')}
               </button>
             )}
-            <button
-              type="button"
-              aria-disabled={busy('deleteNotebook')}
-              onClick={() =>
-                guard('deleteNotebook', () => openDialog({ kind: 'deleteNotebook', notebook: current.notebook, count: current.count, users: usersOf(current.notebook) }))
-              }
-            >
-              {t('memory.deleteNotebook')}
-            </button>
+            {/* Un quaderno ancora vuoto, nominato solo dai moduli, nell'archivio non c'è: niente da eliminare. */}
+            {!current.unused && (
+              <button
+                type="button"
+                aria-disabled={busy('deleteNotebook')}
+                onClick={() =>
+                  guard('deleteNotebook', () => openDialog({ kind: 'deleteNotebook', notebook: current.notebook, count: current.count, users: usersOf(current.notebook) }))
+                }
+              >
+                {t('memory.deleteNotebook')}
+              </button>
+            )}
           </div>
           <form
             role="search"
@@ -565,7 +619,7 @@ export function Memory(props: {
               }
               exists={(value) => {
                 const name = normalizeNotebook(value)
-                return open.kind === 'rename' && name !== null && name !== open.notebook && !!notebooks?.some((nb) => nb.notebook === name)
+                return open.kind === 'rename' && name !== null && name !== open.notebook && !!listed?.some((nb) => nb.notebook === name)
                   ? t('memory.name.exists', { name })
                   : ''
               }}

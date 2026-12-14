@@ -327,6 +327,34 @@ describe('la sezione Memoria', () => {
     expect(said).toEqual(['Quaderno clienti eliminato, con 3 ricordi.'])
   })
 
+  it('mostra i quaderni nominati dai moduli e ancora vuoti', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem, { used: ['clienti', 'fornitori'] })
+    const options = within(screen.getByRole('listbox', { name: /^Quaderni/ })).getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual([
+      'clienti, 3 ricordi, 1 di prova',
+      'fornitori, usato dai moduli, ancora vuoto',
+      'principale, 1 ricordo',
+    ])
+    expect(screen.getByRole('heading', { name: 'Quaderni: 3' })).toBeTruthy()
+    // Scelto, non ha ricordi e non c'è niente da eliminare; si può rinominare o scriverci.
+    options[0].focus()
+    await user.keyboard('{ArrowDown}')
+    expect(options[1].getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(mem.calls).toContain('list fornitori'))
+    expect(screen.getByText('Nessun ricordo in questo quaderno.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Elimina quaderno' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Rinomina' })).toBeTruthy()
+    // Rinominare un quaderno vero con il nome di quello vuoto dice che i ricordi si uniscono.
+    await user.keyboard('{Home}')
+    await user.click(screen.getByRole('button', { name: 'Rinomina' }))
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome del quaderno' })
+    await user.clear(field)
+    await user.type(field, 'Fornitori')
+    expect(screen.getByRole('dialog').textContent).toContain('Il quaderno fornitori c’è già: i ricordi si uniscono ai suoi.')
+  })
+
   it('avviso oltre 10.000', async () => {
     const mem = fakeMemory({ memories: sample(), counts: { clienti: 10_001 } })
     await show(mem)
@@ -471,11 +499,22 @@ describe('la sezione Memoria nell’editor', () => {
     // Il campo propone i quaderni della Memoria.
     const suggestions = [...document.querySelectorAll('datalist option')].map((o) => (o as HTMLOptionElement).value)
     expect(suggestions).toEqual(['clienti 2026', 'principale'])
-    // Annulla riporta i moduli al nome di prima, in un passo solo.
+    // Annulla riporta i moduli al nome di prima, in un passo solo; i ricordi restano sotto il nome nuovo, e lo si dice.
+    await settle()
+    const said = spoken()
     await user.keyboard('{Control>}z{/Control}')
     expect(await notebookOf('Ricordi')).toBe('Clienti')
     expect(await notebookOf('Salva nella memoria')).toBe('clienti ')
     expect(normalizeNotebook('clienti ')).toBe('clienti')
+    expect(within(zone).getByRole('option', { name: 'clienti, usato dai moduli, ancora vuoto' })).toBeTruthy()
+    expect(within(zone).getByRole('option', { name: /^clienti 2026, 3 ricordi/ })).toBeTruthy()
+    await settle()
+    expect(said).toEqual(['I moduli usano di nuovo il quaderno clienti; i ricordi restano in clienti 2026. Per riportarli, rinomina clienti 2026 in clienti.'])
+    // Ripristina: i moduli tornano al nome nuovo, niente da dire; il quaderno vuoto sparisce.
+    await user.keyboard('{Control>}y{/Control}')
+    await waitFor(() => expect(within(zone).queryByRole('option', { name: /usato dai moduli/ })).toBeNull())
+    await settle()
+    expect(said).toHaveLength(1)
   })
 
   it('con una finestra della Memoria aperta l’editor dietro è inert', async () => {

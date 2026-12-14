@@ -603,6 +603,19 @@ export function App(props: {
   const [memoryDialog, setMemoryDialog] = useState(false)
   /** I quaderni della Memoria del progetto: i suggerimenti del campo Quaderno nelle Proprietà. */
   const [notebookNames, setNotebookNames] = useState<string[]>([])
+  /** I quaderni nominati dai moduli del primo livello: la sezione mostra anche quelli ancora vuoti. */
+  const usedNotebooks = useMemo(
+    () =>
+      [
+        ...new Set(
+          project.modules.flatMap((m) => {
+            const nb = m.type === 'memoryRecall' || m.type === 'memorySave' ? notebookOf(m.config) : null
+            return nb === null ? [] : [nb]
+          }),
+        ),
+      ].sort(),
+    [project.modules],
+  )
   /** I moduli del primo livello che usano il quaderno (quelli di un Sotto-agente usano i quaderni del suo progetto). */
   const notebookUsers = (notebook: string) =>
     project.modules.filter((m) => (m.type === 'memoryRecall' || m.type === 'memorySave') && notebookOf(m.config) === notebook).map((m) => m.name)
@@ -1513,6 +1526,7 @@ export function App(props: {
                 api={memoryApi}
                 projectFile={projectFile}
                 users={notebookUsers}
+                used={usedNotebooks}
                 onRename={renameNotebook}
                 onNotebooks={setNotebookNames}
                 onDialog={setMemoryDialog}
