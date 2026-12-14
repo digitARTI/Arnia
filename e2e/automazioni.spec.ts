@@ -131,8 +131,8 @@ test.describe('un’automazione a orario, da sola', () => {
       .toBe('done')
     expect(readFileSync(join(cartella, FILE_SCRITTO.path), 'utf8')).toBe(FILE_SCRITTO.content)
     await expect.poll(() => voceApprovazioni(app)).toBe('Approvazioni in attesa (0)')
-    // Il modello ha ricevuto il dato dell'orario all'Ingresso.
-    expect(JSON.stringify(modello.richieste[0].messages)).toContain('alle')
+    // Il modello ha ricevuto il dato dell'orario all'Ingresso: «alle 8:00», ma tra l'una e le due «all’1:00».
+    expect(JSON.stringify(modello.richieste[0].messages)).toMatch(/all(e |’)\d/)
     // Dopo l'esecuzione: niente resta registrato nel cancello per lei, e l'app è ancora viva senza finestre.
     expect(await app.evaluate(({ app }) => app.isReady())).toBe(true)
   })

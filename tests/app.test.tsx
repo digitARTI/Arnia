@@ -52,6 +52,22 @@ describe('zone e navigazione', () => {
     expect(zoneOf(document.activeElement)).toBe('Proprietà')
   })
 
+  it('lo stesso avviso due volte di seguito cambia la regione, così anche VoiceOver lo ripete', async () => {
+    const user = userEvent.setup()
+    render(<App lang="it" />)
+    const polite = () => screen.getAllByRole('status').at(-1)!.textContent!
+    await user.click(screen.getAllByRole('treeitem')[0] ?? screen.getByRole('tree'))
+    await user.keyboard('{Control>}z{/Control}')
+    const first = polite()
+    expect(first.trim()).toBe('Niente da annullare.')
+    await user.keyboard('{Control>}z{/Control}')
+    const second = polite()
+    expect(second).not.toBe(first)
+    expect(second.trim()).toBe('Niente da annullare.')
+    await user.keyboard('{Control>}z{/Control}')
+    expect(polite()).not.toBe(second)
+  })
+
   it("l'albero si percorre con le frecce e dice dove va il flusso", async () => {
     const user = userEvent.setup()
     render(<App lang="it" />)

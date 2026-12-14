@@ -271,17 +271,13 @@ export function App(props: {
   }, [])
 
   // Un solo annunciatore, con due canali: cortese per tutto, urgente per ciò che ferma il lavoro.
-  // Lo stesso testo due volte di seguito: prima si svuota la regione, poi poco dopo si riscrive,
-  // perché tutti gli screen reader lo rileggano davvero.
+  // Lo stesso testo due volte di seguito: la seconda volta finisce con uno spazio indivisibile,
+  // così la regione cambia davvero e anche VoiceOver la rilegge (svuotarla e riscriverla non bastava).
   const announce = useCallback((text: string, keep = true, urgent = false) => {
     const set = urgent ? setAlarm : setAnnouncement
     // Un canale alla volta: una notizia nuova svuota l'altro, così non resta niente di vecchio.
     ;(urgent ? setAnnouncement : setAlarm)('')
-    set((previous) => {
-      if (previous !== text) return text
-      setTimeout(() => set(text), 30)
-      return ''
-    })
+    set((previous) => (previous === text ? `${text}\u00a0` : text))
     if (keep) setLog((entries) => [...entries, text])
   }, [])
 
