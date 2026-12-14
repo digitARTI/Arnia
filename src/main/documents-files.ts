@@ -54,6 +54,20 @@ export async function hasProjectDir(userData: string, projectId: string): Promis
   return stat(projectDir(userData, projectId)).then((info) => info.isDirectory(), (error: NodeJS.ErrnoException) => error?.code !== 'ENOENT')
 }
 
+/** Dà al progetto la sua cartella dei Documenti, se non l'ha: l'àncora che lo fa aspettare i 30 o 90 giorni. */
+export async function ensureProjectDir(userData: string, projectId: string): Promise<void> {
+  if (PROJECT_ID.test(projectId)) await mkdir(projectDir(userData, projectId), { recursive: true })
+}
+
+/**
+ * Un progetto spostato nel cestino: anche chi non usa i Documenti riceve la sua cartella (con il file registrato), poi
+ * si cerca il file nel cestino (markTrashed). Così la cartella, e con lei la memoria, restano finché i Documenti la tengono.
+ */
+export async function recordTrashed(userData: string, projectId: string, original: string, trashDirs: readonly string[]): Promise<void> {
+  await recordProjectFile(userData, projectId, original, true).catch(() => undefined)
+  await markTrashed(userData, projectId, original, trashDirs)
+}
+
 /**
  * Un progetto che ha lasciato qualcosa fuori dal suo file (la memoria) non c'è più: non è nella cartella dei progetti,
  * non è aperto, e non ha una cartella dei Documenti. Chi passa dal cestino ne ha una (registrata da Arnia quando lo
@@ -353,6 +367,8 @@ export async function sweepOrphans(
   beforeDelete?: (projectId: string) => Promise<void>,
   /** Ricontrollo subito prima di cancellare: vero se il progetto è tornato vivo nel frattempo. */
   isLive?: (projectId: string) => Promise<boolean>,
+  /** Subito prima di cancellare tutta la cartella (non il solo archivio): se non riesce, la cartella resta e si riprova. */
+  beforeRemoveAll?: (projectId: string) => Promise<void>,
 ): Promise<string[]> {
   let names: string[]
   try {
@@ -399,6 +415,11 @@ export async function sweepOrphans(
     if ((isLive ? await isLive(id).catch(() => true) : false) || (await recordedState(dir, id)) === 'alive') continue
     if (keepUploads) {
       for (const file of ARCHIVE_FILES) await rm(join(dir, file), { force: true }).catch(() => undefined)
+      continue
+    }
+    try {
+      await beforeRemoveAll?.(id)
+    } catch {
       continue
     }
     try {

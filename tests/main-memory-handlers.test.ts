@@ -9,7 +9,7 @@ import { cartellaTemporanea } from './fixtures/cartelle'
 
 const row = (n: number, projectId = 'prog-a') => ({ id: `m${String(n).padStart(4, '0')}`, projectId, notebook: 'principale', text: `ricordo ${n}`, createdAt: 1000 + n })
 
-function setup(options: { engine?: (type: string, body: Record<string, unknown>) => unknown } = {}) {
+function setup(options: { engine?: (type: string, body: Record<string, unknown>) => unknown; running?: boolean } = {}) {
   const userData = cartellaTemporanea('arnia-mem-handlers-')
   const calls: { type: string; body: Record<string, unknown> }[] = []
   const dropped: string[] = []
@@ -24,7 +24,7 @@ function setup(options: { engine?: (type: string, body: Record<string, unknown>)
         throw { code: 'engine-stopped' }
       },
     },
-    documents: { memoryDrop: async (id) => void dropped.push(id) },
+    documents: { running: () => options.running ?? true, memoryDrop: async (id) => void dropped.push(id) },
     now: () => 5000,
   })
   return { handlers, calls, userData, dropped }
@@ -162,8 +162,8 @@ describe('i canali della memoria', () => {
   })
 })
 
-describe('la pulizia con il Cestino', () => {
-  const vectorsOf = (userData: string, id: string) => {
+describe('la pulizia della memoria', () => {
+  const plant = (userData: string, id: string) => {
     const folder = join(userData, 'memoria-vettori')
     mkdirSync(folder, { recursive: true })
     for (const suffix of ['', '-wal', '-shm']) writeFileSync(join(folder, `${id}.sqlite${suffix}`), 'x')
@@ -172,8 +172,8 @@ describe('la pulizia con il Cestino', () => {
 
   it('purge: ricordi dal motore, archivio chiuso e file dei vettori cancellato, solo di quel progetto', async () => {
     const { handlers, calls, userData, dropped } = setup({ engine: () => ({ removed: 2 }) })
-    const gone = vectorsOf(userData, 'prog-a')
-    const kept = vectorsOf(userData, 'prog-b')
+    const gone = plant(userData, 'prog-a')
+    const kept = plant(userData, 'prog-b')
     await handlers.purge('prog-a')
     expect(calls).toEqual([{ type: 'memory.purge', body: { projectId: 'prog-a' } }])
     expect(dropped).toEqual(['prog-a'])
@@ -182,90 +182,47 @@ describe('la pulizia con il Cestino', () => {
     expect(existsSync(kept)).toBe(true)
   })
 
-  it('purge: il motore fermo non impedisce di togliere i vettori; un codice strano non tocca nulla', async () => {
+  it('purge: il motore che non risponde dà un errore e i vettori restano; un codice strano non tocca nulla', async () => {
     const { handlers, userData, calls } = setup()
-    const file = vectorsOf(userData, 'prog-a')
-    await expect(handlers.purge('prog-a')).resolves.toBeUndefined()
-    expect(existsSync(file)).toBe(false)
+    const file = plant(userData, 'prog-a')
+    await expect(handlers.purge('prog-a')).rejects.toBeDefined()
+    expect(existsSync(file)).toBe(true)
     calls.length = 0
     await handlers.purge('../x')
     expect(calls).toEqual([])
   })
-})
 
-describe('la pulizia dei progetti cancellati', () => {
-  const plant = (userData: string, id: string) => {
-    const folder = join(userData, 'memoria-vettori')
-    mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, `${id}.sqlite`), 'x')
-    return join(folder, `${id}.sqlite`)
-  }
-
-  it('un progetto cancellato che non ha mai usato i Documenti: ricordi e vettori vanno; uno vivo o nel cestino resta', async () => {
-    const purged: string[] = []
-    const { handlers, userData, dropped } = setup({
-      engine: (type, body) => {
-        if (type === 'memory.projects') return { ids: ['perso', 'vivo', 'cestino'] }
-        purged.push(body.projectId as string)
-        return { removed: 1 }
-      },
-    })
-    const files = Object.fromEntries(['perso', 'vivo', 'cestino'].map((id) => [id, plant(userData, id)]))
-    // `gone` è la regola del principale: il cestino tiene una cartella dei Documenti, quindi non è «cancellato».
-    const cleaned = await handlers.sweep(async (id) => id === 'perso')
-    expect(cleaned).toEqual(['perso'])
-    expect(purged).toEqual(['perso'])
-    expect(dropped).toEqual(['perso'])
-    expect(existsSync(files.perso)).toBe(false)
-    expect(existsSync(files.vivo)).toBe(true)
-    expect(existsSync(files.cestino)).toBe(true)
-  })
-
-  it('motore non pronto: i ricordi si puliscono alla pulizia dopo', async () => {
-    let up = false
-    const purged: string[] = []
-    const { handlers, userData } = setup({
-      engine: (type, body) => {
-        if (!up) throw { code: 'engine-stopped' }
-        if (type === 'memory.projects') return { ids: ['perso'] }
-        purged.push(body.projectId as string)
-        return { removed: 2 }
-      },
-    })
-    const file = plant(userData, 'perso')
-    expect(await handlers.sweep(async () => true)).toEqual(['perso']) // i vettori, comunque
-    expect(purged).toEqual([])
+  it('il processo dei Documenti fermo non si avvia per chiudere un archivio: solo il file', async () => {
+    const { handlers, userData, dropped } = setup({ engine: () => ({ removed: 0 }), running: false })
+    const file = plant(userData, 'prog-a')
+    await handlers.purge('prog-a')
+    expect(dropped).toEqual([])
     expect(existsSync(file)).toBe(false)
-    up = true
-    expect(await handlers.sweep(async () => true)).toEqual(['perso'])
-    expect(purged).toEqual(['perso'])
   })
 
-  it('motore non pronto: ricordi di un progetto senza vettori restano, e al giro dopo vanno', async () => {
-    let up = false
-    const purged: string[] = []
-    const { handlers } = setup({
-      engine: (type, body) => {
-        if (!up) throw { code: 'engine-stopped' }
-        if (type === 'memory.projects') return { ids: ['perso'] }
-        purged.push(body.projectId as string)
-        return { removed: 2 }
-      },
-    })
-    expect(await handlers.sweep(async () => true)).toEqual([])
-    up = true
-    expect(await handlers.sweep(async () => true)).toEqual(['perso'])
-    expect(purged).toEqual(['perso'])
-  })
-
-  it('un archivio di vettori senza ricordi e senza progetto si cancella; uno con progetto resta', async () => {
-    const { handlers, userData } = setup({ engine: () => ({ ids: [] }) })
+  it('un archivio di vettori senza progetto si cancella; uno con progetto e i file estranei restano', async () => {
+    const { handlers, userData } = setup()
     const orphan = plant(userData, 'orfano')
     const kept = plant(userData, 'presente')
     writeFileSync(join(userData, 'memoria-vettori', 'nota.txt'), 'x')
-    expect(await handlers.sweep(async (id) => id === 'orfano')).toEqual(['orfano'])
+    expect(await handlers.sweepVectors(async (id) => id === 'orfano')).toEqual(['orfano'])
     expect(existsSync(orphan)).toBe(false)
     expect(existsSync(kept)).toBe(true)
     expect(existsSync(join(userData, 'memoria-vettori', 'nota.txt'))).toBe(true)
+  })
+
+  it('memory:add senza archivio nel motore: engine-unavailable; con progetto che ha il suo anchor, lo registra', async () => {
+    const anchored: string[][] = []
+    const userData = cartellaTemporanea('arnia-mem-anchor-')
+    const handlers = createMemoryHandlers({
+      userData,
+      t: () => texts.it,
+      projects: { read: async () => ({ id: 'prog-a' }) as Project, path: (file) => `/progetti/${file}` },
+      anchor: async (id, path) => void anchored.push([id, path]),
+      engine: { request: async () => null },
+      documents: { running: () => false, memoryDrop: async () => {} },
+    })
+    expect(await handlers['memory:add']('a.arnia.json', 'principale', 'ciao')).toEqual({ ok: false, code: 'engine-unavailable' })
+    expect(anchored).toEqual([['prog-a', '/progetti/a.arnia.json']])
   })
 })

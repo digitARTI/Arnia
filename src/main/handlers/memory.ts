@@ -20,10 +20,12 @@ export const MEMORY_PAGE = 100
 export interface MemoryHandlerDeps {
   userData: string
   t: () => MemoryTexts
-  projects: { read(file: string): Promise<Project | null> }
+  projects: { read(file: string): Promise<Project | null>; path?(file: string): string }
+  /** Dà al progetto la sua cartella dei Documenti, con il percorso del suo file: l'àncora della pulizia (documents-files.ts). */
+  anchor?(projectId: string, path: string): Promise<void>
   engine: { request(type: string, body: Record<string, unknown>, timeout?: number): Promise<unknown> }
   /** Il processo dei Documenti chiude l'archivio dei vettori di un progetto (DocumentsHost.memoryDrop). */
-  documents: { memoryDrop(projectId: string): Promise<void> }
+  documents: { running(): boolean; memoryDrop(projectId: string): Promise<void> }
   now?: () => number
 }
 
@@ -48,6 +50,8 @@ export function createMemoryHandlers(deps: MemoryHandlerDeps) {
   const withProject = async <T extends object>(file: unknown, action: (project: Project) => Promise<T>) => {
     const project = await projectOf(file)
     if (!project) return { ok: false as const, code: 'no-project' as const, message: deps.t().documentsNoProject }
+    // La memoria di un progetto che si usa dalla sezione ha subito la sua àncora, come i Documenti.
+    if (deps.anchor && deps.projects.path && isString(file)) await deps.anchor(project.id, deps.projects.path(file)).catch(() => undefined)
     try {
       return await action(project)
     } catch {
@@ -64,7 +68,8 @@ export function createMemoryHandlers(deps: MemoryHandlerDeps) {
 
   /** Il processo dei Documenti chiude l'archivio dei vettori del progetto, poi se ne cancella il file. */
   const dropVectors = async (projectId: string): Promise<void> => {
-    await deps.documents.memoryDrop(projectId).catch(() => undefined)
+    // Il processo dei Documenti non si avvia per questo: se non gira, nessun archivio è aperto.
+    if (deps.documents.running()) await deps.documents.memoryDrop(projectId).catch(() => undefined)
     const base = join(deps.userData, 'memoria-vettori', `${projectId}.sqlite`)
     for (const path of [base, `${base}-wal`, `${base}-shm`, `${base}-journal`]) await rm(path, { force: true }).catch(() => undefined)
   }
@@ -108,8 +113,8 @@ export function createMemoryHandlers(deps: MemoryHandlerDeps) {
           runId: null,
           test: false,
           at: now(),
-        })) as Row | { ok: false }
-        return 'id' in reply ? { ok: true as const, memory: reply } : unavailable
+        })) as Row | null
+        return reply ? { ok: true as const, memory: reply } : unavailable
       }),
 
     'memory:update': (file: unknown, memoryId: unknown, text: unknown) =>
@@ -180,45 +185,31 @@ export function createMemoryHandlers(deps: MemoryHandlerDeps) {
         return { ok: true as const, removed }
       }),
 
+    /** I codici dei progetti con ricordi o quaderni nel motore. Se il motore non risponde, un errore. */
+    async projects(): Promise<string[]> {
+      return ((await call('memory.projects', {})) as { ids: string[] }).ids
+    },
+
     /**
-     * Un progetto cancellato per sempre: via i suoi ricordi dal motore, e via il suo archivio dei vettori, che il
-     * processo dei Documenti prima chiude. Ogni passo si prova anche se l'altro non riesce; non fallisce mai.
+     * Toglie la memoria di un progetto cancellato per sempre: ricordi dal motore, poi archivio dei vettori e il suo file.
+     * Se il motore non risponde dà un errore e i vettori restano: si riprova alla prossima pulizia.
      */
     async purge(projectId: string): Promise<void> {
       if (!PROJECT_ID.test(projectId)) return
-      await call('memory.purge', { projectId }).catch(() => undefined)
+      await call('memory.purge', { projectId })
       await dropVectors(projectId)
     },
 
     /**
-     * La pulizia dei progetti cancellati: quelli che hanno ricordi nel motore e quelli che hanno solo un archivio di
-     * vettori. `isGone` dice se un progetto non c'è più (documents-files.ts, `projectGone`), e deve controllare
-     * da sé che non sia tornato vivo. Si può ripetere: il motore che non risponde lascia i suoi ricordi a
-     * dopo (la prossima pulizia), ma i vettori rimasti senza progetto si tolgono comunque. Dice quali ha pulito.
+     * I file dei vettori rimasti senza progetto (e senza ricordi, o con il motore fermo: si rifanno). `isGone` è la
+     * regola di projectGone. Dice di quali progetti ha tolto il file.
      */
-    async sweep(isGone: (projectId: string) => Promise<boolean>): Promise<string[]> {
+    async sweepVectors(isGone: (projectId: string) => Promise<boolean>): Promise<string[]> {
       const cleaned: string[] = []
-      let withMemories: string[] | null = null
-      try {
-        withMemories = ((await call('memory.projects', {})) as { ids: string[] }).ids
-      } catch {
-        // Motore non pronto: i ricordi si guardano alla prossima pulizia.
-      }
-      for (const id of withMemories ?? []) {
-        if (!PROJECT_ID.test(id) || !(await isGone(id).catch(() => false))) continue
-        try {
-          await call('memory.purge', { projectId: id })
-        } catch {
-          continue
-        }
-        await dropVectors(id)
-        cleaned.push(id)
-      }
       const files = await readdir(join(deps.userData, 'memoria-vettori')).catch(() => [] as string[])
       for (const name of files) {
         const id = name.endsWith('.sqlite') ? name.slice(0, -'.sqlite'.length) : null
-        if (!id || !PROJECT_ID.test(id) || cleaned.includes(id) || !(await isGone(id).catch(() => false))) continue
-        // Con il motore fermo non si sa se ha ancora ricordi di questo progetto: i vettori si rifanno, i ricordi no.
+        if (!id || !PROJECT_ID.test(id) || !(await isGone(id).catch(() => false))) continue
         await dropVectors(id)
         cleaned.push(id)
       }

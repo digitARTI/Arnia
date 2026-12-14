@@ -99,6 +99,11 @@ export class DocumentsHost {
 
   constructor(private deps: DocumentsHostDeps) {}
 
+  /** Il processo è partito (e non si è fermato): chiuderne un archivio non lo deve far partire. */
+  get running(): boolean {
+    return this.child !== null
+  }
+
   /** Il numero dell'avvio in corso del processo (0 prima del primo). */
   generation(): number {
     return this.starts

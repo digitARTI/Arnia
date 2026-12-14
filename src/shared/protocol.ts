@@ -499,7 +499,8 @@ const replies = {
   'memory.notebooks': z.strictObject({ items: z.array(z.strictObject({ notebook, count, tests: count })).max(100_000) }),
   'memory.list': z.strictObject({ items: z.array(memoryRow).max(200) }),
   'memory.get': memoryRow.nullable(),
-  'memory.add': memoryRow,
+  /** null: nessun archivio per scrivere. */
+  'memory.add': memoryRow.nullable(),
   'memory.update': memoryRow.nullable(),
   'memory.delete': z.strictObject({ ok: z.boolean() }),
   'memory.search': z.strictObject({ ids: z.array(memoryId).max(RECALL_MAX) }),

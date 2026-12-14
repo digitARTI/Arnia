@@ -385,7 +385,7 @@ export class Engine {
         return this.reply(message.id, this.store?.memoryById([message.memoryId])[0] ?? null)
       case 'memory.add': {
         const store = this.store
-        if (!store) return this.reply(message.id, { ok: false, code: 'no-archive' })
+        if (!store) return this.reply(message.id, null)
         const { id: _id, type: _type, v: _v, ...entry } = message
         const row = store.addMemory(entry)
         this.memoryChanged(row.projectId, [row], [])

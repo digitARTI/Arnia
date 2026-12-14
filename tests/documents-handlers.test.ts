@@ -11,6 +11,9 @@ import {
   liveAtDeletion,
   markTrashed,
   projectGone,
+  ensureProjectDir,
+  listUploads,
+  recordTrashed,
   projectDir,
   recordProjectFile,
   recordProjectText,
@@ -648,6 +651,30 @@ describe('gli archivi dei progetti eliminati', () => {
       expect(await projectGone(userData, 'cestino', isLive)).toBe(true)
       // Un codice che non è di un progetto non vale mai.
       expect(await projectGone(userData, '../x', isLive)).toBe(false)
+    })
+
+    it('recordTrashed: anche chi non usa i Documenti riceve la cartella, con il file registrato e il segno del cestino', async () => {
+      const root = cartellaTemporanea('arnia-documenti-cestino-hook-')
+      const userData = join(root, 'dati')
+      const original = join(root, 'progetti', 'p.arnia.json')
+      await recordTrashed(userData, 'senza-doc', original, [join(root, 'cestino')])
+      expect(readFileSync(join(projectDir(userData, 'senza-doc'), 'progetto'), 'utf8').trim()).toBe(original)
+      expect(existsSync(join(projectDir(userData, 'senza-doc'), 'cestino'))).toBe(true)
+    })
+
+    it('una cartella che è solo un\'àncora non cambia lo stato dei Documenti di un progetto che non li ha mai usati', async () => {
+      const s = setup()
+      const p = emptyProject('Senza')
+      const { file } = await s.store.create(p)
+      const before = await s.handlers['documents:status'](file)
+      const callsBefore = s.calls.length
+      // Due àncore: con il file registrato (recordProjectFile) e senza (ensureProjectDir su un altro progetto).
+      await recordProjectFile(s.userData, p.id, join(s.dir, file), true)
+      await ensureProjectDir(s.userData, 'altro-progetto')
+      expect(await listUploads(s.userData, 'altro-progetto')).toEqual([])
+      const after = await s.handlers['documents:status'](file)
+      expect(after).toEqual(before)
+      expect(s.calls.slice(callsBefore)).toEqual(s.calls.slice(0, callsBefore))
     })
 
     it('un progetto senza cartella dei Documenti non ne riceve una', async () => {

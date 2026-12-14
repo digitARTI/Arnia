@@ -494,10 +494,17 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
       case 'memory.upsert':
         await memoryUpsert(message.projectId, message.items)
         return {}
-      case 'memory.delete':
-        for (const id of message.ids) memorySeen.get(message.projectId)?.delete(id)
-        ;(await memoryStore(message.projectId)).delete(message.ids)
+      case 'memory.delete': {
+        // In fila come il resto: dopo un memory.drop non deve riaprire l'archivio chiuso.
+        const remove = async () => {
+          for (const id of message.ids) memorySeen.get(message.projectId)?.delete(id)
+          ;(await memoryStore(message.projectId)).delete(message.ids)
+        }
+        const next = memoryChain.then(remove, remove)
+        memoryChain = next.catch(() => undefined)
+        await next
         return {}
+      }
       case 'memory.drop': {
         // In fila con gli aggiornamenti in corso: nessuno deve riaprire l'archivio subito dopo.
         const run = async () => {
@@ -505,9 +512,9 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
           memoryStores.get(message.projectId)?.close()
           memoryStores.delete(message.projectId)
         }
-        const next = memoryChain.then(run, run)
-        memoryChain = next.catch(() => undefined)
-        await next
+        const dropped = memoryChain.then(run, run)
+        memoryChain = dropped.catch(() => undefined)
+        await dropped
         return {}
       }
       case 'memory.sync': {
