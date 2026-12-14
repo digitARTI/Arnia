@@ -37,14 +37,14 @@ saltata), tipi e lint puliti; `e2e/memoria.spec.ts` su elitedesk passata; NVDA 2
 alla volta ([prove-lettori.md](prove-lettori.md), «La sezione Memoria»). b6b3b20 cambia solo i documenti.
 **VoiceOver non è ancora stato provato** (Task 9, parte 2).
 
-**Correzioni della revisione finale (99a97f3..COMMIT_FINALE).** I ricordi non contano nel tetto dei 500 MB della
+**Correzioni della revisione finale (99a97f3..3fea1f1, poi solo documenti).** I ricordi non contano nel tetto dei 500 MB della
 cronologia (`src/engine/retention.ts`, `Store.memoryBytes`); la pulizia tiene i ricordi dei progetti inclusi (Sotto-agente,
 ciclo) in un progetto della cartella, in una copia approvata di un'automazione o in un file registrato, e quelli dei
 progetti con moduli della memoria aperti o salvati fuori dalla cartella dei progetti (`src/main/memory-sweep.ts`,
 `documents-files.ts`, `project-store.ts`, `handlers/automations.ts`); un nome di quaderno che non si può usare si dice
 a parole nel Registro e nei Problemi; una prova con un Sotto-agente dentro un Sotto-agente; nella griglia dei ricordi
 destra e sinistra passano dal testo ai pulsanti della riga, il limite dei caratteri si annuncia, e se i quaderni non si
-rileggono dopo una cancellazione il fuoco va al titolo dei quaderni. Prove: ESITO_CORREZIONI. Con i lettori non sono
+rileggono dopo una cancellazione il fuoco va al titolo dei quaderni. Prove su 3fea1f1: vitest sul Mac di sviluppo (2094: 2093 passate, 1 saltata), tipi e lint puliti; su elitedesk, con `npx electron-vite build` di 3fea1f1, `e2e/memoria.spec.ts` e `e2e/tasti.spec.ts` passate tutte e 3 (memoria 4,7 s). Non rifatti: vitest su Windows e oldshark, l'intero giro e2e. Con i lettori non sono
 state riprovate le frecce destra e sinistra né l'annuncio del limite.
 
 **Sull'ultimo commit di codice del Task 8 (2bb5b0f):**
