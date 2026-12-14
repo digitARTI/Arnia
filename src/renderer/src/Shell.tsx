@@ -68,7 +68,7 @@ export function Shell(props: { lang: Lang; settings?: Settings; draft?: Draft; s
         ? await services.projects.open(settings.lastProject).catch(() => null)
         : null
       if (!alive) return
-      if (last) setOpened({ path: last.path, text: last.text, origin: last.origin ?? undefined })
+      if (last) setOpened({ path: last.path, text: last.text, origin: last.origin ?? undefined, ...(last.identity ? { identity: last.identity } : {}) })
       setPage(startPage({ onboarded: settings.onboarded, hasDraft: !!props.draft, lastProjectOpens: !!last, forceEditor: forced === 'editor' }))
     })()
     return () => {

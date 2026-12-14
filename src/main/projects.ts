@@ -8,6 +8,7 @@ import { lastAfter } from '../shared/project-files'
 import type { Settings } from '../shared/settings'
 import { devEnv } from './dev'
 import type { Origins } from './origins'
+import type { ProjectIdentity } from './project-identity'
 import { createProjectStore } from './project-store'
 import type { Texts } from './texts'
 import { windowOf } from './windows'
@@ -28,6 +29,8 @@ export function registerProjects(ctx: {
   recorded?: (path: string, text: string) => void
   /** Un progetto spostato nel cestino: i Documenti lo cercano lì (`trashDirs`, null: il cestino del sistema). */
   trashed?: (projectId: string, path: string, trashDirs: string[] | null) => Promise<void>
+  /** Il codice dei progetti aperti (project-identity.ts). */
+  identity?: ProjectIdentity
 }) {
   const defaultDir = () => join(app.getPath('documents'), 'Arnia')
   // Solo in sviluppo: una cartella fissa per le prove, e una cartella al posto del cestino.
@@ -46,6 +49,7 @@ export function registerProjects(ctx: {
     approve: ctx.approve,
     ...(ctx.copyDocuments ? { copyDocuments: ctx.copyDocuments } : {}),
     ...(ctx.recorded ? { recorded: ctx.recorded } : {}),
+    ...(ctx.identity ? { identity: ctx.identity } : {}),
     ...(ctx.trashed ? { trashed: (id: string, path: string) => ctx.trashed!(id, path, fakeTrash ? [fakeTrash] : null) } : {}),
   })
 

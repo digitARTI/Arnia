@@ -2,8 +2,23 @@
 import assistente from '../../../examples/assistente.arnia.json'
 import { COMMANDS, type CommandId } from '../../shared/commands'
 import { loadProject, type Project } from '../../shared/project'
-import { newProjectId } from '../../shared/project-files'
+import { newProjectId, type IdentityNotice } from '../../shared/project-files'
+import type { Translate } from './i18n'
 import type { Lang } from '../../shared/modules'
+
+/**
+ * L'avviso dei codici nuovi dati a un file aperto o letto (src/main/project-identity.ts), in parole; vuoto se non ce
+ * n'erano. `includedBy`: il file è un progetto da includere nel modulo con quel nome, quindi è un Sotto-agente.
+ */
+export function identityText(identity: IdentityNotice | undefined, t: Translate, includedBy?: string): string {
+  if (!identity) return ''
+  const parts: string[] = []
+  if (identity.project !== null) {
+    parts.push(includedBy === undefined ? t('file.identity', { name: identity.project }) : t('file.identity.module', { module: includedBy }))
+  }
+  for (const module of identity.modules) parts.push(t('file.identity.module', { module }))
+  return parts.join(' ')
+}
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 export const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)

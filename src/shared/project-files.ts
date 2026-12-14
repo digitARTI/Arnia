@@ -85,11 +85,22 @@ export function projectEntry(file: string, project: Project | null, modified: nu
 
 export type ProjectList = { ok: true; entries: ProjectEntry[] } | { ok: false; code: 'missing' | 'unreadable' }
 
+/**
+ * Un file aperto che ha ricevuto codici nuovi (src/main/project-identity.ts): `project` è il nome dell'altro progetto
+ * che ha lo stesso codice (null se il codice del progetto non è cambiato); `modules` i moduli il cui progetto incluso
+ * aveva il codice di un progetto di questo computer.
+ */
+export interface IdentityNotice {
+  project: string | null
+  modules: string[]
+}
+
 export interface OpenedProject {
   file: string
   path: string
   text: string
   origin: Origin | null
+  identity?: IdentityNotice
 }
 
 /** Ciò che l'interfaccia può chiedere alla cartella dei progetti (window.arnia.projects). */

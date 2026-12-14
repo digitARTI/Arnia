@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { askUnsaved } from './confirm'
 import { devEnv } from './dev'
 import { Origins } from './origins'
+import type { ProjectIdentity } from './project-identity'
 import type { Texts } from './texts'
 import { windowOf } from './windows'
 
@@ -18,8 +19,11 @@ const isString = (value: unknown): value is string => typeof value === 'string'
 const openDialog = (win: BrowserWindow | null, options: OpenDialogOptions) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
 const saveDialog = (win: BrowserWindow | null, options: SaveDialogOptions) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
 
-/** `recorded`: un file di progetto appena aperto o salvato, con il suo testo (i Documenti ricordano dove sta). */
-export function registerFiles(t: () => Texts, recorded?: (path: string, text: string) => void) {
+/**
+ * `recorded`: un file di progetto appena aperto o salvato, con il suo testo (i Documenti ricordano dove sta).
+ * `identity`: un file aperto o letto con il codice di un altro progetto vivo ne riceve uno nuovo (project-identity.ts).
+ */
+export function registerFiles(t: () => Texts, recorded?: (path: string, text: string) => void, identity?: Pick<ProjectIdentity, 'claim'>) {
   // L'interfaccia può scrivere solo nei file che la persona ha scelto in una finestra di sistema.
   const approved = new Set<string>()
   const filters = () => [{ name: t().filter, extensions: ['json'] }]
@@ -44,13 +48,14 @@ export function registerFiles(t: () => Texts, recorded?: (path: string, text: st
   const remember = (path: string) => setRecent([path, ...recent.filter((p) => p !== path)])
   // Da dove viene ogni file di progetto: salvato da Arnia su questo computer, o ricevuto.
   const origins = new Origins(join(app.getPath('userData'), 'origini.json'))
+  const claim = (path: string, text: string) => (identity ? identity.claim(path, text) : Promise.resolve({ text }))
   const readProject = async (path: string) => {
     if ((await stat(path)).size > MAX_FILE_BYTES) return { path, text: null }
     approved.add(path)
     remember(path)
-    const text = await readFile(path, 'utf8')
-    recorded?.(path, text)
-    return { path, text, origin: origins.of(path) }
+    const claimed = await claim(path, await readFile(path, 'utf8'))
+    recorded?.(path, claimed.text)
+    return { ...claimed, path, origin: origins.of(path) }
   }
 
   // Solo in sviluppo: un percorso fisso al posto delle finestre di sistema, per le prove automatiche.
@@ -78,7 +83,8 @@ export function registerFiles(t: () => Texts, recorded?: (path: string, text: st
       path = result.filePaths[0]
     }
     if ((await stat(path)).size > MAX_FILE_BYTES) return { path, text: null }
-    return { path, text: await readFile(path, 'utf8') }
+    // Un progetto da includere con il codice di un altro progetto vivo ne riceve uno nuovo, come quando si apre.
+    return { ...(await claim(path, await readFile(path, 'utf8'))), path }
   })
 
   ipcMain.handle('draft:get', () => {

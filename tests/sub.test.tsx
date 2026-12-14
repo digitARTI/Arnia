@@ -357,6 +357,19 @@ describe('progetti inclusi nell’interfaccia', () => {
     expect(problems()).toEqual(['Esperto: nessun modulo gli consegna Domanda.', 'Fine: nessun modulo gli consegna Testo.'])
   })
 
+  it('un progetto incluso con il codice di un altro progetto vivo riceve un codice nuovo, e lo si dice', async () => {
+    const user = userEvent.setup()
+    const read = async () => ({ path: 'x', text: file('assistente.arnia.json'), identity: { project: 'Mio', modules: ['Interno'] } })
+    render(<App lang="it" initial={withSub(undefined)} services={services({ readProjectFile: read })} />)
+    await user.keyboard('{ArrowDown}')
+    await user.click(screen.getByRole('button', { name: 'Scegli il progetto' }))
+    await waitFor(() =>
+      expect(status()).toBe(
+        'Incluso il progetto Assistente, con 4 moduli. Il Sotto-agente «Esperto» aveva il codice di un tuo progetto. Gli ho dato un codice nuovo: non vede i ricordi né i file di quel progetto. Il Sotto-agente «Interno» aveva il codice di un tuo progetto. Gli ho dato un codice nuovo: non vede i ricordi né i file di quel progetto.',
+      ),
+    )
+  })
+
   it('un file che non è un progetto viene rifiutato con una spiegazione', async () => {
     const user = userEvent.setup()
     render(

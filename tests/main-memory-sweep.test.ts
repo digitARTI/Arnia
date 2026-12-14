@@ -173,12 +173,13 @@ describe('progetti fuori dalla cartella dei progetti', () => {
     expect(s.engine.purged).toEqual(['fuori'])
   })
 
-  it('senza moduli della memoria non si crea nessuna cartella', async () => {
+  it('anche senza moduli della memoria il progetto riceve la sua cartella, con il file registrato (il registro dei codici)', async () => {
     const s = setup()
     const root = cartellaTemporanea('arnia-mem-sweep-senza-')
     const path = join(root, 'p.arnia.json')
     await recordProjectText(s.userData, path, write(path, { ...emptyProject('Senza'), id: 'senza' }))
-    expect(await hasProjectDir(s.userData, 'senza')).toBe(false)
+    expect(await hasProjectDir(s.userData, 'senza')).toBe(true)
+    expect(readFileSync(join(projectDir(s.userData, 'senza'), 'progetto'), 'utf8').trim()).toBe(path)
   })
 
   it('un Sotto-agente con la memoria dentro un progetto tenuto altrove: i suoi ricordi vivono con il file che lo include', async () => {
@@ -188,8 +189,8 @@ describe('progetti fuori dalla cartella dei progetti', () => {
     const inner = { ...emptyProject('Incluso'), id: 'incluso', modules: [memoryModule] }
     const text = write(path, { ...emptyProject('Esterno'), id: 'esterno', modules: [{ id: 's', type: 'subagent', name: 'S', config: { project: inner } }] })
     await recordProjectText(s.userData, path, text)
-    // L'esterno non ha moduli della memoria suoi: nessuna cartella per lui.
-    expect(await hasProjectDir(s.userData, 'esterno')).toBe(false)
+    // L'esterno non ha moduli della memoria suoi: la sua cartella è solo il registro del suo file.
+    expect(await hasProjectDir(s.userData, 'esterno')).toBe(true)
     s.engine.projects.add('incluso')
     await s.sweep(T0)
     await s.sweep(T0 + 400 * DAY)

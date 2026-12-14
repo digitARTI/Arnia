@@ -4,7 +4,8 @@
 //
 // Il cestino è quello del sistema e Arnia non sa quando si svuota. Accanto a ogni archivio c'è `progetto`, con i
 // percorsi in cui il principale ha visto il file del progetto (aperto, salvato, duplicato: uno per riga, il più
-// recente per primo, al massimo 20). Un archivio è orfano solo se il suo progetto non è vivo (nella cartella dei
+// recente per primo, al massimo 20). È il registro dei codici di tutti i progetti, anche di quelli senza Documenti né
+// memoria (la loro cartella contiene solo `progetto`): dice a quale file appartiene un codice (project-identity.ts). Un archivio è orfano solo se il suo progetto non è vivo (nella cartella dei
 // progetti o aperto ora) e nessuno di quei file è più il progetto: tutti mancano o sono diventati un altro progetto
 // (un progetto che lo include come Sotto-agente o ciclo vale come il progetto: i ricordi dell'incluso servono a lui).
 // Allora si tiene 30 giorni da quando Arnia se ne accorge (data in `orfano`), poi si cancella. Senza `progetto`, o se
@@ -195,8 +196,8 @@ export async function copyUploads(userData: string, fromId: string, toId: string
 }
 
 /**
- * Registra dove sta il file del progetto, accanto al suo archivio. Solo se la cartella dell'archivio c'è già (un
- * progetto che non usa i Documenti non ne riceve una), o con `create`. Un percorso non assoluto non si registra.
+ * Registra dove sta il file del progetto, accanto al suo archivio. Solo se la cartella dell'archivio c'è già, o con
+ * `create`. Un percorso non assoluto non si registra.
  */
 export async function recordProjectFile(userData: string, projectId: string, path: string, create = false): Promise<void> {
   if (!PROJECT_ID.test(projectId) || !isAbsolute(path)) return
@@ -223,6 +224,23 @@ async function writeAtomic(path: string, text: string): Promise<void> {
     await rm(temp, { force: true }).catch(() => undefined)
     throw error
   }
+}
+
+/**
+ * La semina del registro all'avvio, con i file della cartella dei progetti: registra il file solo se il codice non ne
+ * ha ancora uno. Così anche i progetti non più aperti da prima del registro hanno il loro file. Mai un errore.
+ */
+export async function seedProjectFile(userData: string, projectId: string, path: string): Promise<void> {
+  if ((await recordedProjectPaths(userData, projectId)).length > 0) return
+  await recordProjectFile(userData, projectId, path, true).catch(() => undefined)
+}
+
+/** Un codice di progetto valido (lo stesso controllo di src/shared/project.ts). */
+export const isProjectId = (id: unknown): id is string => typeof id === 'string' && PROJECT_ID.test(id)
+
+/** I file registrati per un codice, il più recente per primo; vuoto se il codice non è noto. */
+export async function recordedProjectPaths(userData: string, projectId: string): Promise<string[]> {
+  return isProjectId(projectId) ? recordedPaths(projectDir(userData, projectId)) : []
 }
 
 /** I percorsi registrati accanto all'archivio, il più recente per primo (solo quelli assoluti). */
@@ -252,16 +270,17 @@ function projectOfText(text: string): Project | null {
 }
 
 /**
- * Come recordProjectFile, dal testo del file appena letto o scritto. Non fallisce mai: è solo un promemoria. Un
- * progetto con moduli della memoria (anche nei progetti inclusi) riceve la cartella se non l'ha, e così ogni progetto
- * incluso che ne ha, con il percorso di chi lo include: i ricordi restano finché quel file c'è, ovunque stia.
+ * Come recordProjectFile, dal testo del file appena letto o scritto. Non fallisce mai: è solo un promemoria. Ogni
+ * progetto riceve la cartella se non l'ha (il registro dei codici, vedi in cima), e così ogni progetto incluso con
+ * moduli della memoria, con il percorso di chi lo include: i ricordi restano finché quel file c'è, ovunque stia.
+ * Il testo è quello che vale in Arnia: per un file che ha ricevuto un codice nuovo (project-identity.ts), quello nuovo.
  */
 export async function recordProjectText(userData: string, path: string, text: string): Promise<void> {
   const id = idOfText(text)
   if (!id) return
   const project = text.includes('"memory') ? projectOfText(text) : null
   const withMemory = project ? memoryProjectIds(project) : []
-  await recordProjectFile(userData, id, path, withMemory.includes(id)).catch(() => undefined)
+  await recordProjectFile(userData, id, path, true).catch(() => undefined)
   for (const other of withMemory) if (other !== id) await recordProjectFile(userData, other, path, true).catch(() => undefined)
 }
 

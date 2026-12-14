@@ -495,12 +495,13 @@ describe('gli archivi dei progetti eliminati', () => {
     expect(await sweepOrphans(cartellaTemporanea('arnia-documenti-vuota-'), new Set(), t0)).toEqual([])
   })
 
-  it('il file del progetto si registra se l’archivio c’è già, o quando lo si chiede', async () => {
+  it('il file del progetto si registra se l’archivio c’è già, o quando lo si chiede; il testo di un progetto sempre', async () => {
     const userData = cartellaTemporanea('arnia-documenti-registro-')
     const text = JSON.stringify({ ...emptyProject('P'), id: 'reg' })
-    await recordProjectText(userData, '/progetti/p.arnia.json', text)
+    await recordProjectFile(userData, 'reg', '/progetti/p.arnia.json')
     expect(existsSync(projectDir(userData, 'reg'))).toBe(false)
-    await recordProjectFile(userData, 'reg', '/progetti/p.arnia.json', true)
+    // Il registro dei codici vale per ogni progetto aperto o salvato, anche senza Documenti (project-identity.ts).
+    await recordProjectText(userData, '/progetti/p.arnia.json', text)
     const recorded = () => readFileSync(join(projectDir(userData, 'reg'), 'progetto'), 'utf8').split('\n').filter(Boolean)
     expect(recorded()).toEqual(['/progetti/p.arnia.json'])
     // Tutti i percorsi visti, il più recente per primo, senza doppioni.

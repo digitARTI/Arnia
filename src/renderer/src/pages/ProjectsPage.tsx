@@ -130,7 +130,7 @@ export function ProjectsPage(props: {
     once(async () => {
       const opened = await attempt(() => api?.open(entry.file))
       if (refused(opened)) return false
-      props.onOpen({ path: opened.path, text: opened.text, origin: opened.origin ?? undefined }, startWith)
+      props.onOpen({ path: opened.path, text: opened.text, origin: opened.origin ?? undefined, ...(opened.identity ? { identity: opened.identity } : {}) }, startWith)
       return true
     })
   const createAndOpen = (project: Project, startWith?: StartWith) =>

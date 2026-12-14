@@ -12,7 +12,7 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
-import { copyUploads, liveAtDeletion, recordProjectFile, recordProjectText, recordTrashed, systemTrashDirs } from './documents-files'
+import { copyUploads, liveAtDeletion, recordProjectFile, recordProjectText, recordTrashed, seedProjectFile, systemTrashDirs } from './documents-files'
 import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
 import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
@@ -20,6 +20,7 @@ import { sweepMemoryAndDocuments } from './memory-sweep'
 import { createMemoryBridge } from './memory-bridge'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
+import { createProjectIdentity } from './project-identity'
 import { registerProjects } from './projects'
 import { detectScreenReader, runCommand } from './screen-reader'
 import { ToolGate } from './gate'
@@ -119,7 +120,9 @@ export function registerServices(): Services {
   // Dove sta il file di ogni progetto aperto o salvato, accanto al suo archivio dei Documenti (se ne ha uno): così un
   // archivio non sembra orfano solo perché il progetto sta in un'altra cartella (documents-files.ts).
   const recordProject = (path: string, text: string) => void recordProjectText(userData, path, text)
-  const files = registerFiles(() => t, recordProject)
+  // Un file con il codice di un altro progetto vivo riceve un codice nuovo: i dati di quel progetto restano suoi.
+  const identity = createProjectIdentity(userData)
+  const files = registerFiles(() => t, recordProject, identity)
 
   const store = new ProfileStore(join(userData, 'services.json'), systemCrypto, lang)
   ipcMain.handle('profiles:list', () => store.list())
@@ -174,6 +177,7 @@ export function registerServices(): Services {
     setSettings: (patch) => void applySettings(patch, null),
     copyDocuments: (fromId, toId) => copyUploads(userData, fromId, toId),
     recorded: recordProject,
+    identity,
     // Nel cestino il progetto tiene i suoi caricati: si cerca il file nel cestino e lo si registra (documents-files.ts).
     trashed: (projectId, path, trashDirs) => recordTrashed(userData, projectId, path, trashDirs ?? systemTrashDirs(path)),
   })
@@ -393,6 +397,8 @@ export function registerServices(): Services {
   // valgono vivi anche se il loro file non sta (più) nella cartella; e quelli il cui file registrato c'è ancora.
   const sweepDocuments = async () => {
     try {
+      // Il registro dei codici conosce anche i progetti della cartella non più aperti da prima che ci fosse.
+      for (const { path, id } of await projectStore.ids()) await seedProjectFile(userData, id, path)
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
       for (const id of [...documentsHandlers.openIds(), ...follow.ids()]) ids.add(id)

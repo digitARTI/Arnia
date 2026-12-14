@@ -10,7 +10,7 @@ La definizione eseguibile è in [src/shared/project.ts](../src/shared/project.ts
 |---|---|
 | `format` | Sempre `arnia.project`. Serve a riconoscere il file |
 | `version` | Versione del formato. Ora è 2 |
-| `id` | Identificativo del progetto: lettere minuscole, cifre e trattini |
+| `id` | Identificativo (codice) del progetto: lettere minuscole, cifre e trattini. Vedi «Il codice del progetto» |
 | `name` | Nome letto dall'interfaccia |
 | `description` | Descrizione di una riga |
 | `modules` | Elenco dei moduli |
@@ -25,6 +25,18 @@ Ogni modulo ha `id`, `type` (il tipo definito nel contratto dei moduli), `name` 
 Ogni collegamento ha `from` e `to`, ciascuno con `module` (identificativo del modulo) e `port` (identificativo della porta).
 
 I permessi sono `folders` (cartelle accessibili), `tools` (strumenti consentiti), `maxSteps` (limite di passi), `maxCostUsd` (limite di spesa, oppure `null`) e `maxMinutes` (durata massima).
+
+## Il codice del progetto
+
+Su ogni computer Arnia lega al codice (`id`) dati che non stanno nel file: i ricordi e i quaderni della Memoria, i file caricati dei Documenti, le cartelle e i server autorizzati. Il codice da solo non basta a prenderli: un file che dichiara il codice di un altro progetto non ne eredita i dati.
+
+- Arnia tiene un registro dei file di ogni progetto aperto o salvato (`<dati dell'app>/documenti/<id>/progetto`, i percorsi visti, il più recente per primo; all'avvio vi entrano anche i file della cartella dei progetti non ancora registrati).
+- Quando un file si apre (Apri, Recenti, la cartella dei progetti) o si legge per includerlo, e il suo codice appartiene a **un altro file che esiste ancora e ha ancora quel codice**, il file appena aperto riceve un codice nuovo, e Arnia lo dice. Il codice nuovo vale nel progetto aperto e si scrive nel file al prossimo salvataggio: il progetto risulta modificato, e il file ricevuto non si sovrascrive da solo.
+- Se il file registrato non c'è più o non ha più quel codice (spostato, rinominato, ripristinato da una copia), il codice resta e i dati seguono il progetto: il registro passa al nuovo percorso. Lo stesso file riaperto o salvato sul posto non cambia nulla.
+- Due file con lo stesso codice nella cartella dei progetti: quello già registrato lo tiene, l'altro ne riceve uno nuovo quando si apre.
+- Un progetto non ancora noto (codice mai visto, o appena cambiato) che incorpora Sotto-agenti o cicli con il codice di un progetto di questo computer: i codici di quei progetti inclusi cambiano, a ogni livello, e Arnia lo dice. Un progetto già noto tiene i suoi inclusi: includere un proprio progetto ne condivide i ricordi per scelta.
+
+Il codice resta comunque leggibile e modificabile da chiunque abbia il file: non è un segreto, ed è il registro a decidere a quale file appartiene. La logica è in [src/main/project-identity.ts](../src/main/project-identity.ts).
 
 ## Regole
 

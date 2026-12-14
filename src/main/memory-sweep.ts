@@ -7,8 +7,8 @@
 //  3. i file di vettori rimasti senza progetto, senza cartella e fuori dalla cartella dei progetti si tolgono.
 // Un codice è vivo se è nella cartella dei progetti, aperto, seguito dai Documenti, incluso (Sotto-agente o ciclo, a
 // ogni livello) in un progetto della cartella o in una copia approvata di un'automazione (`moreLive`), oppure se un
-// file registrato accanto alla sua cartella è ancora il progetto o lo include. Un progetto con moduli della memoria,
-// aperto o salvato ovunque, registra il suo file (documents-files.ts, recordProjectText): spostarlo fuori dalla
+// file registrato accanto alla sua cartella è ancora il progetto o lo include. Ogni progetto aperto o salvato
+// ovunque registra il suo file (documents-files.ts, recordProjectText): spostarlo fuori dalla
 // cartella dei progetti o cambiare cartella dei progetti non perde nulla finché il file c'è; se il file sparisce
 // valgono i 30 giorni. Niente Electron qui.
 import { ensureProjectDir, hasProjectDir, projectGone, sweepOrphans } from './documents-files'

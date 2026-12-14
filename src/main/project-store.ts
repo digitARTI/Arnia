@@ -7,6 +7,7 @@ import { includedProjectIds } from '../shared/memory'
 import { loadProject, serializeProject, type Project } from '../shared/project'
 import { isProjectFile, newProjectId, projectEntry, uniqueFileName, uniqueName, type OpenedProject, type ProjectEntry, type ProjectList } from '../shared/project-files'
 import type { Origins } from './origins'
+import type { ProjectIdentity } from './project-identity'
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 
@@ -28,6 +29,11 @@ export function createProjectStore(opts: {
   recorded?: (path: string, text: string) => void
   /** Un progetto appena spostato nel cestino, con il percorso da cui è partito: i Documenti tengono i suoi caricati. */
   trashed?: (projectId: string, path: string) => void | Promise<void>
+  /**
+   * Il codice dei progetti (project-identity.ts): un file aperto con il codice di un altro file vivo ne riceve uno
+   * nuovo, e chi lo legge dopo lo vede con quello finché non si salva.
+   */
+  identity?: Pick<ProjectIdentity, 'claim' | 'apply'>
 }) {
   const pathOf = (file: string) => join(opts.dir(), file)
   const exists = (path: string) =>
@@ -39,7 +45,8 @@ export function createProjectStore(opts: {
   const readProject = async (path: string): Promise<Project | null> => {
     try {
       if ((await stat(path)).size > MAX_FILE_BYTES) return null
-      const loaded = loadProject(JSON.parse(await readFile(path, 'utf8')))
+      const raw: unknown = JSON.parse(await readFile(path, 'utf8'))
+      const loaded = loadProject(opts.identity ? opts.identity.apply(path, raw) : raw)
       return loaded.ok ? loaded.project : null
     } catch {
       return null
@@ -106,10 +113,11 @@ export function createProjectStore(opts: {
       const path = pathOf(file)
       try {
         if ((await stat(path)).size > MAX_FILE_BYTES) return null
-        const text = await readFile(path, 'utf8')
+        const read = await readFile(path, 'utf8')
+        const { text, identity } = opts.identity ? await opts.identity.claim(path, read) : { text: read, identity: undefined }
         opts.approve(path)
         opts.recorded?.(path, text)
-        return { file, path, text, origin: opts.origins.of(path) }
+        return { file, path, text, origin: opts.origins.of(path), ...(identity ? { identity } : {}) }
       } catch {
         return null
       }
@@ -185,6 +193,12 @@ export function createProjectStore(opts: {
     async liveIds(): Promise<{ ids: Set<string>; complete: boolean }> {
       const projects = await Promise.all((await files()).map((f) => readProject(pathOf(f))))
       return { ids: new Set(projects.flatMap((p) => (p ? [p.id, ...includedProjectIds(p)] : []))), complete: projects.every((p) => p !== null) }
+    },
+
+    /** I file della cartella con il loro codice, per la semina del registro dei codici all'avvio (documents-files.ts). */
+    async ids(): Promise<{ path: string; id: string }[]> {
+      const found = await Promise.all((await files()).sort().map(async (f) => ({ path: pathOf(f), project: await readProject(pathOf(f)) })))
+      return found.flatMap(({ path, project }) => (project ? [{ path, id: project.id }] : []))
     },
 
     async trash(file: string): Promise<{ ok: boolean }> {

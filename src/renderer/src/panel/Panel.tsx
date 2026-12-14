@@ -18,7 +18,7 @@ import { settingsDialog } from '../dialogs/SettingsDialog'
 import { useExperience } from '../experience/useExperience'
 import { translator } from '../i18n'
 import type { Services } from '../services'
-import { isMac, stopper } from '../util'
+import { identityText, isMac, stopper } from '../util'
 import { PANEL_TABS, type PanelContext, type PanelTab } from './context'
 import { HistoryTab, type HistoryFocus } from './HistoryTab'
 import { AutomationsTab } from './AutomationsTab'
@@ -247,6 +247,9 @@ export function Panel(props: {
       why = error instanceof Error ? error.message : String(error)
     }
     if (!project) return announce(t('auto.panel.newError', { why }))
+    // Un file con il codice di un altro progetto ne ha ricevuto uno nuovo: lo si dice, come nell'editor.
+    const renamed = identityText(opened.identity, t)
+    if (renamed) announce(renamed)
     setDialog({ kind: 'form', mode: { kind: 'new', project, sourcePath: opened.path } })
   }
   const readProject = async (path: string | null): Promise<{ project: Project; path: string } | null> => {

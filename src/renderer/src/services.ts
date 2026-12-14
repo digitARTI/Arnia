@@ -7,7 +7,7 @@ import type { Origin } from '../../shared/policy'
 import type { AskAnswer, memoryRow, UiRunAsk, UiRunEnded, UiRunEvent, UiStartRequest } from '../../shared/protocol'
 import { DEFAULT_SETTINGS, mergeSettings, type Settings } from '../../shared/settings'
 import type { AutomationServices } from './automations/api'
-import type { ProjectsApi } from '../../shared/project-files'
+import type { IdentityNotice, ProjectsApi } from '../../shared/project-files'
 import type { indexStatus } from '../../shared/documents-protocol'
 import type { z } from 'zod'
 import { automationServices, type AutomationBridge } from './automations/bridge'
@@ -34,6 +34,8 @@ export interface OpenedFile {
   missing?: boolean
   /** Da dove viene il file: salvato da Arnia su questo computer, oppure ricevuto (scaricato, copiato). */
   origin?: Origin
+  /** Il file aveva il codice di un altro progetto (o lo avevano suoi Sotto-agenti): nel testo ci sono già quelli nuovi. */
+  identity?: IdentityNotice
 }
 
 /**

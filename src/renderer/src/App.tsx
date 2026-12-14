@@ -45,7 +45,7 @@ import {
   type Services,
 } from './services'
 import { newProjectId } from '../../shared/project-files'
-import { COMMAND_IDS, emptyProject, fileName, initialProject, isMac, isWindows, stopper, usesModel } from './util'
+import { COMMAND_IDS, emptyProject, fileName, identityText, initialProject, isMac, isWindows, stopper, usesModel } from './util'
 import { ZONES, ZoneSection, type Zone, type ZoneRefs } from './zones/ZoneSection'
 import { Library } from './zones/Library'
 import { Documents, projectFileOf } from './zones/Documents'
@@ -566,11 +566,12 @@ export function App(props: {
     announce(t('svc.removed', { name: profile.name }))
   }
 
-  const replaceProject = (next: Project, path: string | null) => {
+  /** `changed`: il progetto è diverso dal suo file (ha ricevuto un codice nuovo), quindi ha modifiche da salvare. */
+  const replaceProject = (next: Project, path: string | null, changed = false) => {
     setLastAnswers({})
     setCaseResults([])
     setHistory(createHistory(next))
-    setFile({ path, saved: next })
+    setFile({ path, saved: changed ? { ...next } : next })
     setActiveKey('0')
     setResult('')
     if (next.modules[0]) setFocusRequest({ moduleId: next.modules[0].id })
@@ -869,7 +870,8 @@ export function App(props: {
     if (!loaded.ok) return announce(t(`file.error.${loaded.code}`, { details: loaded.details.slice(0, 3).join('; ') }))
     // Le impostazioni che il tipo di un modulo non dichiara non devono poter cambiare nulla: si tolgono, e si dice dove.
     const { project: sane, dropped } = sanitizeProject(loaded.project)
-    replaceProject(sane, opened.path)
+    // Un codice nuovo (era quello di un altro progetto) vale da modifica: si scrive nel file al prossimo salvataggio.
+    replaceProject(sane, opened.path, !!opened.identity)
     const opening = ++openings.current
     const countWith = (folders: DocumentFolderInfo[] | null) => {
       const ctx = folders ? { ...fieldCtx, folderAuthorized: (path: string) => folders.find((f) => f.path === path)?.authorized } : fieldCtx
@@ -886,6 +888,7 @@ export function App(props: {
             problems: String(count),
           }),
           droppedText(dropped),
+          identityText(opened.identity, t),
         ]
           .filter(Boolean)
           .join(' '),
@@ -1592,6 +1595,7 @@ export function App(props: {
                         // Le cartelle dei Documenti di un incluso non si portano (sanitizeProject): lo si dice.
                         (loaded.project.documents?.folders.length ?? 0) > 0 ? t('sub.embedded.noFolders') : '',
                         droppedText(dropped),
+                        identityText(opened.identity, t, selected.name),
                       ]
                         .filter(Boolean)
                         .join(' '),
