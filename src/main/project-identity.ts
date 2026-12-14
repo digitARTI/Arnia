@@ -264,6 +264,15 @@ export function createProjectIdentity(userData: string, opts: { maxApproved?: nu
         fresh = true
       }
       const inner = includedIds(raw)
+      // Un incluso che ha ricevuto un codice nuovo prima di essere approvato (aperto prima che la migrazione finisse) e
+      // che il file sul disco porta ancora con il codice originale, ora approvato: torna il suo codice.
+      let restored = false
+      for (const from of [...ids.keys()]) {
+        if (from === raw.id || !inner.has(from) || !trusted.has(from)) continue
+        ids.delete(from)
+        restored = true
+      }
+      if (restored && ids.size === 0) forget(key)
       for (const id of inner) {
         if (ids.has(id) || trusted.has(id) || !(await hasProjectDir(userData, id))) continue
         ids.set(id, newProjectId())
@@ -274,8 +283,8 @@ export function createProjectIdentity(userData: string, opts: { maxApproved?: nu
         return { text }
       }
       const result = renamed(raw, ids)
-      const identity: IdentityNotice = fresh ? { project: before ? before.identity.project : other, modules: result.modules } : { ...before!.identity, told: true }
-      if (fresh) {
+      const identity: IdentityNotice = fresh ? { project: before ? before.identity.project : other, modules: result.modules } : { project: before!.identity.project, modules: result.modules, told: true }
+      if (fresh || restored) {
         changed.delete(key)
         changed.set(key, { id: raw.id, ids, identity: { project: identity.project, modules: identity.modules } })
         storeChanges()

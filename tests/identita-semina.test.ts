@@ -3,7 +3,7 @@
 // cartella dei progetti e i recenti; un file che non risponde (un disco di rete appeso) non blocca chi apre.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ensureProjectDir, recordedProjectPaths } from '../src/main/documents-files'
+import { ensureProjectDir, recordedProjectPaths, recordProjectFile } from '../src/main/documents-files'
 import { createProjectIdentity, seedKnownProjects } from '../src/main/project-identity'
 import { emptyProject } from '../src/renderer/src/util'
 import { cartellaTemporanea } from './fixtures/cartelle'
@@ -98,6 +98,21 @@ describe('la migrazione degli inclusi al primo avvio', () => {
     }
     await seedKnownProjects(createProjectIdentity(s.userData), s.userData, [late], async () => [], { timeoutMs: 10 })
     expect(existsSync(s.mark)).toBe(true)
+  })
+
+  it('aperto prima che la migrazione finisca (tempo massimo scaduto), il proprio incluso riprende il suo codice quando è approvato', async () => {
+    const s = setup()
+    const own = await ownWithInclude(s)
+    // Il progetto era registrato in un percorso che non c'è più (spostato): il file di ora non è «lui» nel registro.
+    await recordProjectFile(s.userData, 'esterno', join(s.root, 'prima.arnia.json'), true)
+    const identity = createProjectIdentity(s.userData)
+    const seeding = seedKnownProjects(identity, s.userData, [join(s.root, 'lento.arnia.json'), own.path], async () => [], { timeoutMs: 200, capMs: 20 })
+    const early = await identity.claim(own.path, own.text)
+    expect(innerId(early.text)).not.toBe('mio')
+    await seeding
+    // Il file sul disco ha ancora il codice originale, ora approvato: torna quello, senza avviso.
+    expect(await identity.claim(own.path, own.text)).toEqual({ text: own.text })
+    expect(await createProjectIdentity(s.userData).claim(own.path, own.text)).toEqual({ text: own.text })
   })
 
   it('chi apre aspetta la semina al più il tempo massimo complessivo', async () => {
