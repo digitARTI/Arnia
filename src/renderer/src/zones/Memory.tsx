@@ -111,7 +111,6 @@ export function Memory(props: {
   const [live, setLive] = useState({ n: 0, text: '' })
   const gathered = useRef<string[]>([])
   const stopGather = useRef<(() => void) | null>(null)
-  const stopRewrite = useRef<(() => void) | null>(null)
   const saidLast = useRef('')
   const notebooksHeading = useId()
   const hintId = useId()
@@ -137,32 +136,16 @@ export function Memory(props: {
         stopGather.current = null
         const all = gathered.current.join(' ')
         gathered.current = []
-        stopRewrite.current?.()
-        stopRewrite.current = null
-        if (all !== saidLast.current) {
-          saidLast.current = all
-          setLive((prev) => ({ n: prev.n + 1, text: all }))
-          return
-        }
-        // La stessa frase di prima (un altro ricordo eliminato, la stessa ricerca): VoiceOver la taceva, il testo della
-        // regione non cambiava. Prima si svuota, poco dopo si riscrive, come fa l'annunciatore dell'app.
-        setLive((prev) => ({ n: prev.n + 1, text: '' }))
-        stopRewrite.current = clock.every(30, () => {
-          stopRewrite.current?.()
-          stopRewrite.current = null
-          setLive((prev) => ({ n: prev.n + 1, text: all }))
-        })
+        // La stessa frase di prima (un altro ricordo eliminato, la stessa ricerca rifatta): VoiceOver la taceva, anche
+        // svuotando la regione per un attimo. Uno spazio indivisibile in fondo, una volta sì e una no, la fa diversa.
+        const text = all === saidLast.current.trimEnd() && !saidLast.current.endsWith('\u00a0') ? `${all}\u00a0` : all
+        saidLast.current = text
+        setLive((prev) => ({ n: prev.n + 1, text }))
       })
     },
     [clock],
   )
-  useEffect(
-    () => () => {
-      stopGather.current?.()
-      stopRewrite.current?.()
-    },
-    [],
-  )
+  useEffect(() => () => stopGather.current?.(), [])
 
   const choose = useCallback((name: string | null) => {
     chosenRef.current = name
