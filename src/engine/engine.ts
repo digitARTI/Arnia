@@ -431,6 +431,8 @@ export class Engine {
         this.memoryChanged(message.projectId, [], ids)
         return this.reply(message.id, { removed })
       }
+      case 'memory.projects':
+        return this.reply(message.id, { ids: this.store?.memoryProjects() ?? [] })
       case 'memory.purge':
         // I vettori di un progetto cancellato se ne vanno con il loro archivio (il principale, memory.drop): qui nessun avviso.
         return this.reply(message.id, { removed: this.store?.purgeMemories(message.projectId) ?? 0 })

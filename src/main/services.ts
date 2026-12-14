@@ -12,7 +12,7 @@ import { createConfirm } from './confirm'
 import { CredentialStore } from './credentials'
 import { devEnv } from './dev'
 import { ENGINE_EXEC_ARGV, engineArgs } from './engine-args'
-import { copyUploads, liveAtDeletion, markTrashed, recordProjectText, sweepOrphans, systemTrashDirs } from './documents-files'
+import { copyUploads, liveAtDeletion, markTrashed, projectGone, recordProjectFile, recordProjectText, sweepOrphans, systemTrashDirs } from './documents-files'
 import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
 import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
@@ -174,7 +174,11 @@ export function registerServices(): Services {
     copyDocuments: (fromId, toId) => copyUploads(userData, fromId, toId),
     recorded: recordProject,
     // Nel cestino il progetto tiene i suoi caricati: si cerca il file nel cestino e lo si registra (documents-files.ts).
-    trashed: (projectId, path, trashDirs) => markTrashed(userData, projectId, path, trashDirs ?? systemTrashDirs(path)),
+    trashed: async (projectId, path, trashDirs) => {
+      // Anche un progetto che non usa i Documenti ha una cartella nel cestino: segna che c'è e tiene la sua memoria.
+      await recordProjectFile(userData, projectId, path, true).catch(() => undefined)
+      await markTrashed(userData, projectId, path, trashDirs ?? systemTrashDirs(path))
+    },
   })
 
   const profileOf = (id: unknown) => (isString(id) ? store.resolve(id) : null)
@@ -394,7 +398,7 @@ export function registerServices(): Services {
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
       for (const id of [...documentsHandlers.openIds(), ...follow.ids()]) ids.add(id)
-      const deleted = await sweepOrphans(
+      await sweepOrphans(
         userData,
         ids,
         Date.now(),
@@ -406,11 +410,17 @@ export function registerServices(): Services {
         // Una cartella dei progetti che ora non si legge tutta vale come «vivo»: nel dubbio non si cancella.
         async (id) => documentsHandlers.openIds().includes(id) || follow.ids().includes(id) || (await liveAtDeletion(() => projectStore.liveIds(), id)),
       )
-      // Solo i progetti davvero cancellati: anche la loro memoria (ricordi e vettori) se ne va. Aspetta il motore.
-      if (deleted.length > 0) {
-        await engine.ready().catch(() => undefined)
-        for (const id of deleted) await memoryHandlers.purge(id)
-      }
+      // La memoria dei progetti che non ci sono più, con la stessa regola: né nella cartella dei progetti, né aperti,
+      // né con una cartella dei Documenti (un progetto passato dal cestino ne ha una, e ci resta finché i Documenti
+      // la tengono: la sua memoria si tiene con lei). Se il motore non è pronto si rifà alla prossima pulizia.
+      await engine.ready().catch(() => undefined)
+      const gone = (id: string) =>
+        projectGone(
+          userData,
+          id,
+          async () => ids.has(id) || documentsHandlers.openIds().includes(id) || follow.ids().includes(id) || (await liveAtDeletion(() => projectStore.liveIds(), id)),
+        )
+      await memoryHandlers.sweep(gone)
     } catch {
       // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.
     }

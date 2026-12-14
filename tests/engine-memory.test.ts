@@ -383,6 +383,8 @@ describe('la memoria nel motore', () => {
       expect(all(store, 'quad', 'storico').map((m) => m.id)).toEqual([a.id])
       expect(await r.request({ type: 'memory.deleteNotebook', projectId: 'quad', notebook: 'storico' })).toEqual({ removed: 1 })
       expect(changed(r).at(-1)).toMatchObject({ upserts: [], deletes: [a.id] })
+      seed(store, 'altro', 'x')
+      expect(((await r.request({ type: 'memory.projects' })) as { ids: string[] }).ids).toEqual(['altro', 'quad'])
       expect(await r.request({ type: 'memory.purge', projectId: 'quad' })).toEqual({ removed: 1 })
       expect(((await r.request({ type: 'memory.notebooks', projectId: 'quad' })) as { items: unknown[] }).items).toEqual([])
     })

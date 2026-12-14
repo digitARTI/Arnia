@@ -48,6 +48,24 @@ export function projectDir(userData: string, projectId: string): string {
   return join(userData, 'documenti', projectId)
 }
 
+/** La cartella dei Documenti di un progetto c'è (anche vuota: basta a dire che il progetto è stato visto). */
+export async function hasProjectDir(userData: string, projectId: string): Promise<boolean> {
+  if (!PROJECT_ID.test(projectId)) return true
+  return stat(projectDir(userData, projectId)).then((info) => info.isDirectory(), (error: NodeJS.ErrnoException) => error?.code !== 'ENOENT')
+}
+
+/**
+ * Un progetto che ha lasciato qualcosa fuori dal suo file (la memoria) non c'è più: non è nella cartella dei progetti,
+ * non è aperto, e non ha una cartella dei Documenti. Chi passa dal cestino ne ha una (registrata da Arnia quando lo
+ * sposta), che i Documenti tengono con le loro regole (sweepOrphans): finché c'è, il progetto non è «andato».
+ * `isLive` ricontrolla subito prima, come per i Documenti (liveAtDeletion).
+ */
+export async function projectGone(userData: string, projectId: string, isLive: (projectId: string) => Promise<boolean>): Promise<boolean> {
+  if (!PROJECT_ID.test(projectId)) return false
+  if (await hasProjectDir(userData, projectId)) return false
+  return !(await isLive(projectId))
+}
+
 /** La cartella dei file caricati: la radice della fonte `uploads` del processo dei documenti. */
 export function uploadsDir(userData: string, projectId: string): string {
   return join(projectDir(userData, projectId), 'caricati')

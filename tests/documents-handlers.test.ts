@@ -10,6 +10,7 @@ import {
   addUploads,
   liveAtDeletion,
   markTrashed,
+  projectGone,
   projectDir,
   recordProjectFile,
   recordProjectText,
@@ -630,6 +631,23 @@ describe('gli archivi dei progetti eliminati', () => {
       expect(systemTrashDirs('/Users/io/Documents/Arnia/p.arnia.json', 'darwin', '/Users/io')).toEqual(['/Users/io/.Trash'])
       expect(systemTrashDirs('D:\\Progetti\\p.arnia.json', 'win32', 'C:\\Users\\io')).toEqual(['D:\\$Recycle.Bin'])
       expect(systemTrashDirs('/home/io/p.arnia.json', 'linux', '/home/io')).toEqual(['/home/io/.local/share/Trash/files'])
+    })
+
+    it('projectGone: cancellato senza Documenti sì; nel cestino, vivo o con Documenti no', async () => {
+      const userData = cartellaTemporanea('arnia-documenti-gone-')
+      const live = new Set(['vivo'])
+      const isLive = async (id: string) => live.has(id)
+      // Un progetto mai passato dai Documenti e sparito.
+      expect(await projectGone(userData, 'perso', isLive)).toBe(true)
+      // Nel cestino: Arnia gli ha dato la sua cartella.
+      await recordProjectFile(userData, 'cestino', '/progetti/c.arnia.json', true)
+      expect(await projectGone(userData, 'cestino', isLive)).toBe(false)
+      expect(await projectGone(userData, 'vivo', isLive)).toBe(false)
+      // Svuotato il cestino e passati i giorni, la cartella se ne va (sweepOrphans) e il progetto è andato.
+      rmSync(projectDir(userData, 'cestino'), { recursive: true })
+      expect(await projectGone(userData, 'cestino', isLive)).toBe(true)
+      // Un codice che non è di un progetto non vale mai.
+      expect(await projectGone(userData, '../x', isLive)).toBe(false)
     })
 
     it('un progetto senza cartella dei Documenti non ne riceve una', async () => {

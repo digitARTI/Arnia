@@ -6,7 +6,7 @@
 //
 // Le risposte sono `{ ok: true, … }` oppure `{ ok: false, code }`; i codici: `no-project` (il file non si legge, con
 // `message`), `memory-bad-notebook`, `memory-bad-text`, `memory-not-found`, `engine-unavailable`.
-import { rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { clampMemory, normalizeNotebook, RECALL_MAX } from '../../shared/memory'
 import type { Project } from '../../shared/project'
@@ -60,6 +60,13 @@ export function createMemoryHandlers(deps: MemoryHandlerDeps) {
     if (!isString(memoryId)) return null
     const row = (await call('memory.get', { memoryId })) as Row | null
     return row && row.projectId === project.id ? row : null
+  }
+
+  /** Il processo dei Documenti chiude l'archivio dei vettori del progetto, poi se ne cancella il file. */
+  const dropVectors = async (projectId: string): Promise<void> => {
+    await deps.documents.memoryDrop(projectId).catch(() => undefined)
+    const base = join(deps.userData, 'memoria-vettori', `${projectId}.sqlite`)
+    for (const path of [base, `${base}-wal`, `${base}-shm`, `${base}-journal`]) await rm(path, { force: true }).catch(() => undefined)
   }
 
   return {
@@ -174,16 +181,48 @@ export function createMemoryHandlers(deps: MemoryHandlerDeps) {
       }),
 
     /**
-     * Un progetto cancellato per sempre (il Cestino svuotato): via i suoi ricordi dal motore, e via il suo archivio dei
-     * vettori, che il processo dei Documenti prima chiude. Ogni passo si prova anche se l'altro non riesce; non
-     * fallisce mai: al peggio resta un archivio che nessuno chiede più.
+     * Un progetto cancellato per sempre: via i suoi ricordi dal motore, e via il suo archivio dei vettori, che il
+     * processo dei Documenti prima chiude. Ogni passo si prova anche se l'altro non riesce; non fallisce mai.
      */
     async purge(projectId: string): Promise<void> {
       if (!PROJECT_ID.test(projectId)) return
       await call('memory.purge', { projectId }).catch(() => undefined)
-      await deps.documents.memoryDrop(projectId).catch(() => undefined)
-      const base = join(deps.userData, 'memoria-vettori', `${projectId}.sqlite`)
-      for (const path of [base, `${base}-wal`, `${base}-shm`, `${base}-journal`]) await rm(path, { force: true }).catch(() => undefined)
+      await dropVectors(projectId)
+    },
+
+    /**
+     * La pulizia dei progetti cancellati: quelli che hanno ricordi nel motore e quelli che hanno solo un archivio di
+     * vettori. `isGone` dice se un progetto non c'è più (documents-files.ts, `projectGone`), e deve controllare
+     * da sé che non sia tornato vivo. Si può ripetere: il motore che non risponde lascia i suoi ricordi a
+     * dopo (la prossima pulizia), ma i vettori rimasti senza progetto si tolgono comunque. Dice quali ha pulito.
+     */
+    async sweep(isGone: (projectId: string) => Promise<boolean>): Promise<string[]> {
+      const cleaned: string[] = []
+      let withMemories: string[] | null = null
+      try {
+        withMemories = ((await call('memory.projects', {})) as { ids: string[] }).ids
+      } catch {
+        // Motore non pronto: i ricordi si guardano alla prossima pulizia.
+      }
+      for (const id of withMemories ?? []) {
+        if (!PROJECT_ID.test(id) || !(await isGone(id).catch(() => false))) continue
+        try {
+          await call('memory.purge', { projectId: id })
+        } catch {
+          continue
+        }
+        await dropVectors(id)
+        cleaned.push(id)
+      }
+      const files = await readdir(join(deps.userData, 'memoria-vettori')).catch(() => [] as string[])
+      for (const name of files) {
+        const id = name.endsWith('.sqlite') ? name.slice(0, -'.sqlite'.length) : null
+        if (!id || !PROJECT_ID.test(id) || cleaned.includes(id) || !(await isGone(id).catch(() => false))) continue
+        // Con il motore fermo non si sa se ha ancora ricordi di questo progetto: i vettori si rifanno, i ricordi no.
+        await dropVectors(id)
+        cleaned.push(id)
+      }
+      return cleaned
     },
   }
 }

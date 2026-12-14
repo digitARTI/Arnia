@@ -192,3 +192,80 @@ describe('la pulizia con il Cestino', () => {
     expect(calls).toEqual([])
   })
 })
+
+describe('la pulizia dei progetti cancellati', () => {
+  const plant = (userData: string, id: string) => {
+    const folder = join(userData, 'memoria-vettori')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, `${id}.sqlite`), 'x')
+    return join(folder, `${id}.sqlite`)
+  }
+
+  it('un progetto cancellato che non ha mai usato i Documenti: ricordi e vettori vanno; uno vivo o nel cestino resta', async () => {
+    const purged: string[] = []
+    const { handlers, userData, dropped } = setup({
+      engine: (type, body) => {
+        if (type === 'memory.projects') return { ids: ['perso', 'vivo', 'cestino'] }
+        purged.push(body.projectId as string)
+        return { removed: 1 }
+      },
+    })
+    const files = Object.fromEntries(['perso', 'vivo', 'cestino'].map((id) => [id, plant(userData, id)]))
+    // `gone` è la regola del principale: il cestino tiene una cartella dei Documenti, quindi non è «cancellato».
+    const cleaned = await handlers.sweep(async (id) => id === 'perso')
+    expect(cleaned).toEqual(['perso'])
+    expect(purged).toEqual(['perso'])
+    expect(dropped).toEqual(['perso'])
+    expect(existsSync(files.perso)).toBe(false)
+    expect(existsSync(files.vivo)).toBe(true)
+    expect(existsSync(files.cestino)).toBe(true)
+  })
+
+  it('motore non pronto: i ricordi si puliscono alla pulizia dopo', async () => {
+    let up = false
+    const purged: string[] = []
+    const { handlers, userData } = setup({
+      engine: (type, body) => {
+        if (!up) throw { code: 'engine-stopped' }
+        if (type === 'memory.projects') return { ids: ['perso'] }
+        purged.push(body.projectId as string)
+        return { removed: 2 }
+      },
+    })
+    const file = plant(userData, 'perso')
+    expect(await handlers.sweep(async () => true)).toEqual(['perso']) // i vettori, comunque
+    expect(purged).toEqual([])
+    expect(existsSync(file)).toBe(false)
+    up = true
+    expect(await handlers.sweep(async () => true)).toEqual(['perso'])
+    expect(purged).toEqual(['perso'])
+  })
+
+  it('motore non pronto: ricordi di un progetto senza vettori restano, e al giro dopo vanno', async () => {
+    let up = false
+    const purged: string[] = []
+    const { handlers } = setup({
+      engine: (type, body) => {
+        if (!up) throw { code: 'engine-stopped' }
+        if (type === 'memory.projects') return { ids: ['perso'] }
+        purged.push(body.projectId as string)
+        return { removed: 2 }
+      },
+    })
+    expect(await handlers.sweep(async () => true)).toEqual([])
+    up = true
+    expect(await handlers.sweep(async () => true)).toEqual(['perso'])
+    expect(purged).toEqual(['perso'])
+  })
+
+  it('un archivio di vettori senza ricordi e senza progetto si cancella; uno con progetto resta', async () => {
+    const { handlers, userData } = setup({ engine: () => ({ ids: [] }) })
+    const orphan = plant(userData, 'orfano')
+    const kept = plant(userData, 'presente')
+    writeFileSync(join(userData, 'memoria-vettori', 'nota.txt'), 'x')
+    expect(await handlers.sweep(async (id) => id === 'orfano')).toEqual(['orfano'])
+    expect(existsSync(orphan)).toBe(false)
+    expect(existsSync(kept)).toBe(true)
+    expect(existsSync(join(userData, 'memoria-vettori', 'nota.txt'))).toBe(true)
+  })
+})

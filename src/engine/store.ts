@@ -955,6 +955,14 @@ export class Store {
     return found
   }
 
+  /** I codici dei progetti che hanno ricordi o quaderni, per ritrovare quelli che non ci sono più. */
+  memoryProjects(): string[] {
+    const rows = this.db
+      .prepare('SELECT project_id AS id FROM memories UNION SELECT project_id AS id FROM memory_notebooks ORDER BY id')
+      .all() as { id: string }[]
+    return rows.map((r) => r.id)
+  }
+
   /** Le impronte dei ricordi di un progetto, per codice, a pagine (`after` è l'ultimo codice della pagina precedente). */
   memoryFingerprints(projectId: string, after: string | null, limit: number): { id: string; fingerprint: string }[] {
     return this.db

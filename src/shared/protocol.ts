@@ -312,6 +312,8 @@ const fromMain = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('memory.renameNotebook'), id, projectId, from: notebook, to: notebook }),
   z.strictObject({ v, type: z.literal('memory.deleteNotebook'), id, projectId, notebook }),
   z.strictObject({ v, type: z.literal('memory.purge'), id, projectId }),
+  /** I codici dei progetti che hanno ricordi o quaderni (per la pulizia di quelli cancellati). */
+  z.strictObject({ v, type: z.literal('memory.projects'), id }),
   z.strictObject({ v, type: z.literal('memory.fingerprints'), id, projectId, after: memoryId.nullable(), limit: z.number().int().min(1).max(5000) }),
   /** I ricordi con questi codici (MemoryStore.memoryById), nell'ordine dei codici. */
   z.strictObject({ v, type: z.literal('memory.texts'), id, ids: z.array(memoryId).max(5000) }),
@@ -506,6 +508,7 @@ const replies = {
   'memory.renameNotebook': z.strictObject({ moved: count }),
   'memory.deleteNotebook': z.strictObject({ removed: count }),
   'memory.purge': z.strictObject({ removed: count }),
+  'memory.projects': z.strictObject({ ids: z.array(projectId).max(1_000_000) }),
   'memory.fingerprints': z.strictObject({ items: z.array(z.strictObject({ id: memoryId, fingerprint })).max(5000) }),
   'memory.texts': z.strictObject({ items: z.array(memoryRow).max(5000) }),
   /** Le richieste che un pacchetto successivo riempirà rispondono così finché non ci sono. */
