@@ -452,6 +452,92 @@ describe('la sezione Memoria', () => {
     expect(reachable).toEqual([0, 2, 0])
   })
 
+  it('nella griglia, destra e sinistra passano dal testo ai pulsanti della riga e indietro', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const row = () => rowsOf('Ricordi di clienti')[1]
+    items('Ricordi di clienti')[1].focus()
+    const buttons = () => within(row()).getAllByRole('button')
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(buttons()[0])
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(buttons()[1])
+    // All'ultima cella si resta.
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(buttons()[1])
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(buttons()[0])
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(items('Ricordi di clienti')[1])
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(items('Ricordi di clienti')[1])
+    // Da un pulsante, giù porta al testo della riga dopo.
+    await user.keyboard('{ArrowRight}{ArrowDown}')
+    expect(document.activeElement).toBe(items('Ricordi di clienti')[2])
+  })
+
+  it('eliminando l’unico ricordo del quaderno il fuoco va al titolo dei ricordi', async () => {
+    const user = userEvent.setup()
+    // Come nell'archivio vero, il quaderno resta anche senza ricordi.
+    const mem = fakeMemory({ memories: sample(), empty: ['principale'] })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const options = () => within(screen.getByRole('listbox')).getAllByRole('option')
+    options()[0].focus()
+    await user.keyboard('{ArrowDown}')
+    await screen.findByRole('grid', { name: 'Ricordi di principale' })
+    items('Ricordi di principale')[0].focus()
+    await user.keyboard('{Delete}')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina' }))
+    await waitFor(() => expect(screen.queryByRole('grid', { name: 'Ricordi di principale' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^Ricordi di principale/ })))
+  })
+
+  it('se i quaderni non si rileggono dopo una cancellazione, il fuoco va comunque al titolo dei quaderni', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: [...sample(), entry('clienti', 'Prova due', { origin: 'editor', test: true })] })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const said = spoken()
+    const notebooks = mem.api.notebooks
+    mem.api.notebooks = async () => ({ ok: false, code: 'engine-unavailable' })
+    await user.click(screen.getByRole('button', { name: 'Cancella i ricordi delle prove' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancella i ricordi delle prove' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^Quaderni/ })))
+    await settle()
+    expect(said).toEqual(['2 ricordi di prova cancellati da clienti. La Memoria non ha risposto. Riprova tra poco.'])
+    // Lo stesso con «Elimina quaderno».
+    mem.api.notebooks = notebooks
+    await user.click(screen.getByRole('option', { name: /^principale/ }))
+    mem.api.notebooks = async () => ({ ok: false, code: 'engine-unavailable' })
+    await user.click(screen.getByRole('button', { name: 'Elimina quaderno' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina quaderno' }))
+    await waitFor(() => expect(mem.calls).toContain('deleteNotebook principale'))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^Quaderni/ })))
+  })
+
+  it('il testo che arriva al limite di caratteri lo si annuncia, una volta', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const said = spoken()
+    await user.click(screen.getByRole('button', { name: 'Nuovo ricordo' }))
+    const area = within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Testo del ricordo' })
+    await user.click(area)
+    await user.paste('a'.repeat(7998))
+    await user.keyboard('bb')
+    await user.keyboard('cc')
+    await settle()
+    expect(said).toEqual(['Raggiunto il limite di 8000 caratteri: il testo oltre si taglia.'])
+    // Sotto il limite e di nuovo sopra: si ridice.
+    await user.keyboard('{Backspace}{Backspace}{Backspace}d')
+    await settle()
+    expect(said).toHaveLength(2)
+  })
+
   it('i ricordi sono una griglia: la cella col fuoco dice solo il testo, le frecce restano alla pagina', async () => {
     // In un elenco semplice NVDA restava in modalità navigazione: le frecce muovevano il suo cursore e non il fuoco,
     // e la voce col fuoco diceva anche «Leggi e modifica il ricordo del … Elimina il ricordo del …» (anche Grillo).

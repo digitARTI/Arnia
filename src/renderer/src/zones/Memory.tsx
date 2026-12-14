@@ -172,7 +172,10 @@ export function Memory(props: {
       if (!reply?.ok) {
         const message = failure(reply)
         setError(message)
-        say(message)
+        // Dopo un comando il fuoco va comunque in un punto fermo, il titolo dei quaderni: il punto deciso dal comando
+        // può non esserci più. Prima l'esito del comando, poi l'errore.
+        if (then) setFocusTo({ key: 'notebooks-heading', then: [then.then, message].filter(Boolean).join(' ') })
+        else say(message)
         // Senza quaderni letti, nessun suggerimento: non restano quelli di prima.
         outside.current.onNotebooks?.([])
         return null
@@ -634,6 +637,7 @@ export function Memory(props: {
           open.kind === 'edit' || open.kind === 'new' ? (
             <TextDialog
               t={t}
+              onLimit={() => say(t('memory.text.limit', { max: String(MEMORY_MAX_CHARS) }))}
               title={open.kind === 'edit' ? t('memory.edit.title', { when: when(open.memory.createdAt) }) : t('memory.new.title', { name: open.notebook })}
               info={open.kind === 'edit' ? t('memory.edit.info', { origin: originText(t, open.memory), updated: when(open.memory.updatedAt) }) : undefined}
               initial={open.kind === 'edit' ? open.memory.text : ''}
@@ -797,6 +801,15 @@ function MemoryList(props: {
       props.onDelete(items[i].id)
       return
     }
+    // Destra e sinistra passano tra le celle della riga: il testo, «Leggi e modifica», «Elimina» (come in una griglia).
+    if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault()
+      const row = event.currentTarget as HTMLElement
+      const stops = [row.querySelector<HTMLElement>('[data-memory-cell]'), ...row.querySelectorAll<HTMLElement>('button')].filter((el) => el !== null)
+      const at = stops.indexOf(event.target as HTMLElement)
+      stops[Math.max(0, Math.min(stops.length - 1, at + (event.key === 'ArrowRight' ? 1 : -1)))]?.focus()
+      return
+    }
     const to = arrowTarget(event, i, items.length)
     if (to !== null) go(to)
   }
@@ -880,7 +893,16 @@ function useSaving(onSave: (value: string) => Promise<string | null>) {
 }
 
 /** Leggi e modifica, o Nuovo ricordo: un'area di testo con il limite detto. Ctrl+Invio salva. */
-function TextDialog(props: { t: Translate; title: string; info?: string; initial: string; onSave: (text: string) => Promise<string | null>; onClose: () => void }) {
+function TextDialog(props: {
+  t: Translate
+  title: string
+  info?: string
+  initial: string
+  onSave: (text: string) => Promise<string | null>
+  onClose: () => void
+  /** Il testo è arrivato al limite di caratteri (ogni volta che ci arriva da sotto): la sezione lo annuncia. */
+  onLimit?: () => void
+}) {
   const { t } = props
   const [text, setText] = useState(props.initial)
   const { error, setError, saving, submit } = useSaving(props.onSave)
@@ -920,7 +942,10 @@ function TextDialog(props: { t: Translate; title: string; info?: string; initial
           aria-describedby={described}
           value={text}
           onChange={(e) => {
-            setText(e.target.value)
+            const value = e.target.value
+            // Il conteggio non si legge (vedi sotto): arrivare al limite sì, una volta, nella regione della sezione.
+            if ([...text].length < MEMORY_MAX_CHARS && [...value].length >= MEMORY_MAX_CHARS) props.onLimit?.()
+            setText(value)
             setError('')
           }}
         />
