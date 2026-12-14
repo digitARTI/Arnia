@@ -311,6 +311,31 @@ describe('conservazione dell’archivio', () => {
     expect(retentionDays(12)).toBe(30)
     store.close()
   })
+
+  it('i ricordi non contano nel tetto: tanti ricordi non tolgono la cronologia, le esecuzioni sì', () => {
+    const store = openStore(':memory:').store!
+    const hash = store.saveSnapshot({ id: 'p', name: 'P' })
+    const now = 100 * 86_400_000
+    store.insertRun({ id: 'recente', kind: 'manual', snapshotHash: hash, projectName: 'P', at: now - 1000 })
+    store.setRunStatus('recente', 'done', null, now - 1000)
+    store.appendEvent('recente', 0, { type: 'done' }, now)
+    store.vacuum()
+    const runsOnly = store.sizeBytes()
+    const words = 'mela pera fico uva kiwi '.repeat(160)
+    for (let i = 0; i < 300; i++) {
+      store.addMemory({ projectId: 'p', notebook: 'principale', text: `${i} ${words}`, origin: 'manual', originName: null, runId: null, test: false, at: i })
+    }
+    expect(store.sizeBytes()).toBeGreaterThan(runsOnly + 1024 * 1024)
+    expect(store.memoryBytes()).toBeGreaterThan(1024 * 1024)
+    // Il tetto poco sopra la sola cronologia: i ricordi da soli lo superano, ma non contano.
+    expect(pruneArchive(store, now, null, runsOnly + 64 * 1024)).toEqual({ removed: 0, overCap: false })
+    expect(store.runOf('recente')).not.toBeNull()
+    // Le esecuzioni oltre il tetto si tolgono ancora; i ricordi restano tutti.
+    expect(pruneArchive(store, now, null, 1)).toEqual({ removed: 1, overCap: true })
+    expect(store.runOf('recente')).toBeNull()
+    expect(store.notebooksOf('p')).toEqual([{ notebook: 'principale', count: 300, tests: 0 }])
+    store.close()
+  })
 })
 
 describe('cronologia', () => {

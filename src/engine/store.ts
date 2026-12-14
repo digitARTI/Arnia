@@ -991,6 +991,22 @@ export class Store {
   }
 
   /**
+   * I byte dei ricordi (tabelle, indici e indice per parole della memoria): non contano nel tetto, perché i ricordi
+   * non si cancellano mai da soli (PIANO 2.20). Con `dbstat` il conto è esatto; senza, una stima dal testo.
+   */
+  memoryBytes(): number {
+    try {
+      const row = this.db
+        .prepare("SELECT coalesce(sum(pgsize), 0) AS bytes FROM dbstat WHERE name LIKE 'memor%' OR name LIKE 'sqlite_autoindex_memor%'")
+        .get() as { bytes: number }
+      return Number(row.bytes)
+    } catch {
+      const row = this.db.prepare('SELECT coalesce(sum(length(CAST(text AS BLOB)) + 200), 0) AS bytes FROM memories').get() as { bytes: number }
+      return Number(row.bytes) * 2
+    }
+  }
+
+  /**
    * Cancella le esecuzioni finite più vecchie di `before` (al massimo `limit`, dalla più vecchia), con eventi,
    * chiamate, effetti e domande. Mai quelle in attesa, interrotte, o con effetti sconosciuti.
    */
