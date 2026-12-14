@@ -271,13 +271,13 @@ progetto. Aggiungere uno di questi moduli cambia il progetto e chiede una nuova 
 5. Fuori dalle prove i ricordi di prova non si richiamano, se non si accende «Includi i ricordi di prova».
 6. Salvataggio automatico solo per le esecuzioni riuscite.
 7. Un Sotto-agente usa i quaderni del progetto incluso, condivisi con il progetto originale.
-12. Rinominare un quaderno cambia anche i moduli di questo progetto; eliminarlo no.
-13. Il salvataggio automatico guarda solo il progetto stesso; i Sotto-agenti fanno il loro.
 8. Ricordi lunghi al massimo 8000 caratteri.
 9. Nessuna cancellazione da sola; avviso oltre 10.000 ricordi in un quaderno.
 10. Ricordi di un progetto nel Cestino cancellati solo allo svuotamento.
 11. Nessuna soglia minima di somiglianza: si prendono i più pertinenti secondo la fusione, come nei Documenti. Cheshire
     Cat usa 0,7 sul coseno, ma i punteggi di e5 stanno quasi tutti tra 0,7 e 0,9 e una soglia fissa scarterebbe a caso.
+12. Rinominare un quaderno cambia anche i moduli di questo progetto; eliminarlo no.
+13. Il salvataggio automatico guarda solo il progetto stesso; i Sotto-agenti fanno il loro.
 
 ## Lasciato a chi costruisce
 
