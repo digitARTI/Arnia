@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La vita dell'app (docs/tappa-3.md, 6.2–6.3): finestra chiusa, uscita, seconda istanza, avvio all'accesso.
-import { automationIdsOf, cleanup, createLifecycle, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState, type LifecycleDeps } from '../src/main/lifecycle'
+import { automationIdsOf, cleanup, createLifecycle, LIFE_TEXTS, readAutomations, registerSystemChannels, runningAutomations, type AutomationsState, type LifecycleDeps } from '../src/main/lifecycle'
 
 function setup(over: Partial<{ keep: boolean; automations: AutomationsState; running: number; confirm: boolean; windowsClose: boolean }> = {}) {
   const log: string[] = []
@@ -192,6 +192,13 @@ describe('Togli automazioni e avvio all’accesso', () => {
     const { log, deps: d } = deps({ cleanup: true, archive: true }, [])
     expect(await cleanup(d)).toEqual({ ok: true, login: true, disabled: 0, failed: 0, archive: true })
     expect(log.at(-1)).toBe('delete archive')
+  })
+
+  it('la conferma dell’archivio dice che si perdono anche i ricordi degli agenti', () => {
+    expect(LIFE_TEXTS.it.archive).toBe('Cancellare anche l’archivio delle esecuzioni e i ricordi degli agenti?')
+    expect(LIFE_TEXTS.it.archiveDetail).toContain('tutti i ricordi degli agenti (la Memoria di ogni progetto)')
+    expect(LIFE_TEXTS.en.archive).toBe('Also delete the run history and the agents’ memories?')
+    expect(LIFE_TEXTS.en.archiveDetail).toContain('all the agents’ memories (the Memory of every project)')
   })
 
   it('"Annulla" non tocca nulla', async () => {

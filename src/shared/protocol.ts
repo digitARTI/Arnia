@@ -384,6 +384,11 @@ const fromEngine = z.discriminatedUnion('type', [
     limit: z.number().int().min(1).max(200),
     candidates: z.array(memoryId).max(5000).nullable(),
   }),
+  /**
+   * Un modulo Ricordi ha portato almeno un ricordo nell'esecuzione: per il cancello conta come lettura di dati del
+   * computer (come la Conoscenza), quindi prima di ogni sito nuovo si chiede. Nessuna risposta (senza `id`).
+   */
+  z.strictObject({ v, type: z.literal('run.readLocal'), runId: code }),
   /** Ricordi cambiati nell'archivio: il principale allinea i vettori. Nessuna risposta (senza `id`). */
   z.strictObject({
     v,

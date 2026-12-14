@@ -142,8 +142,9 @@ export const LIFE_TEXTS = {
     cleanupDetail:
       'Arnia non partirà più all’accesso al computer e tutte le automazioni si spegneranno. Fallo prima di spostare Arnia nel Cestino. I tuoi progetti restano dove sono.',
     cleanupYes: 'Togli',
-    archive: 'Cancellare anche l’archivio delle esecuzioni?',
-    archiveDetail: 'La cronologia di tutte le esecuzioni andrà persa. Arnia si chiuderà. Le impostazioni e i progetti restano.',
+    archive: 'Cancellare anche l’archivio delle esecuzioni e i ricordi degli agenti?',
+    archiveDetail:
+      'La cronologia di tutte le esecuzioni andrà persa, e con lei tutti i ricordi degli agenti (la Memoria di ogni progetto): stanno nello stesso archivio. Arnia si chiuderà. Le impostazioni e i progetti restano.',
     archiveYes: 'Cancella l’archivio',
     archiveNo: 'Lascia l’archivio',
   },
@@ -157,8 +158,9 @@ export const LIFE_TEXTS = {
     cleanupDetail:
       'Arnia will no longer start when you log in and every automation will be turned off. Do this before moving Arnia to the Trash. Your projects stay where they are.',
     cleanupYes: 'Remove',
-    archive: 'Also delete the run history?',
-    archiveDetail: 'The history of every run will be lost. Arnia will close. Settings and projects stay.',
+    archive: 'Also delete the run history and the agents’ memories?',
+    archiveDetail:
+      'The history of every run will be lost, and with it all the agents’ memories (the Memory of every project): they are in the same archive. Arnia will close. Settings and projects stay.',
     archiveYes: 'Delete the history',
     archiveNo: 'Keep the history',
   },

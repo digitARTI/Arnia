@@ -1129,7 +1129,13 @@ export class Engine {
     const test = TEST_KINDS.has(kind)
     return {
       // Nelle prove i ricordi di prova si vedono sempre.
-      recall: (req, signal) => this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: runId, includeTests: test || req.includeTests }, signal),
+      recall: async (req, signal) => {
+        const found = await this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: runId, includeTests: test || req.includeTests }, signal)
+        // I ricordi possono contenere dati arrivati da fuori o letti dal computer: per le pagine web valgono come la
+        // Conoscenza. Il principale lo sa prima di ogni strumento che segue (i messaggi arrivano in ordine).
+        if (found.memories.length > 0) this.send({ type: 'run.readLocal', runId })
+        return found
+      },
       save: async (req) => {
         const store = this.store
         const notebook = normalizeNotebook(req.notebook)

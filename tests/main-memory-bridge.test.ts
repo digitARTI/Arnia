@@ -43,6 +43,13 @@ function setup(count = 0, missing: (ids: string[]) => string[] = () => []) {
 }
 
 describe('il ponte della memoria', () => {
+  it('run.readLocal del motore arriva al cancello per quell’esecuzione', async () => {
+    const marked: unknown[] = []
+    const runs = createRunHandlers({ engine: { alive: true, request: async () => ({}), send: () => {}, reply: () => {} }, gate: { readLocal: (runId: unknown) => void marked.push(runId) } } as unknown as RunHandlerDeps)
+    await runs.engineMessage({ v: 1, type: 'run.readLocal', runId: 'esecuzione-1' })
+    expect(marked).toEqual(['esecuzione-1'])
+  })
+
   it('memory.changed arriva al processo dei Documenti', async () => {
     const { bridge, calls } = setup()
     const replies: unknown[] = []

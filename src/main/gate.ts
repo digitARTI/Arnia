@@ -337,6 +337,12 @@ export class ToolGate {
     return { ok: true, runId, name, args, folder, server, projectId, ...(documents ? { documents: true as const } : {}) }
   }
 
+  /** L'esecuzione ha ricevuto dati del computer senza uno strumento (i ricordi di un modulo Ricordi, dal motore). */
+  readLocal(runId: unknown): void {
+    const run = typeof runId === 'string' ? this.runs.get(runId) : undefined
+    if (run) run.web.readLocal = true
+  }
+
   /** Dopo un uso riuscito: ricorda se l'esecuzione ha letto dati locali. */
   done(allowed: Allowed): void {
     const run = this.runs.get(allowed.runId)

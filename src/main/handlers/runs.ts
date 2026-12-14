@@ -277,6 +277,8 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           const found = deps.memory ? await deps.memory.nearest({ projectId, question, limit, candidates }) : { items: [], vectors: 'assenti' as const }
           return engine.reply(message.id, found)
         }
+        case 'run.readLocal':
+          return gate.readLocal(message.runId)
         case 'memory.changed':
           return deps.memory?.changed({ projectId: message.projectId, upserts: message.upserts, deletes: message.deletes })
         case 'gate.begin':

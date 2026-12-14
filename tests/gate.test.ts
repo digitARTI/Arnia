@@ -185,6 +185,22 @@ describe('pagine web dopo dati locali (punto 5)', () => {
     await gate.authorize({ runId: run.runId, name: 'fetch_url', args: { url: 'https://a.example/' }, folder: '', path: ['agente'], inner: false })
     expect(asked.map((q) => q.kind)).toEqual(['site'])
   })
+
+  it('anche i ricordi richiamati contano come lettura locale (run.readLocal dal motore); senza, nessuna domanda', async () => {
+    const { gate, asked } = setup()
+    const fetch = (runId: string) => ({ runId, name: 'fetch_url', args: { url: 'https://a.example/' }, folder: '', path: ['agente'], inner: false })
+    const quiet = gate.begin(agentProject({ web: true }))
+    const recalled = gate.begin(agentProject({ web: true }))
+    if (!quiet.ok || !recalled.ok) throw new Error('non registrata')
+    expect(await gate.authorize(fetch(quiet.runId))).toMatchObject({ ok: true })
+    expect(asked).toEqual([])
+    gate.readLocal(recalled.runId)
+    // Un'esecuzione sconosciuta o un valore strano non fanno nulla.
+    gate.readLocal('sconosciuta')
+    gate.readLocal(42)
+    await gate.authorize(fetch(recalled.runId))
+    expect(asked.map((q) => q.kind)).toEqual(['site'])
+  })
 })
 
 describe('richieste malformate o ostili', () => {

@@ -45,9 +45,16 @@ const recallSaveProject = (id = 'prova-memoria', recall: Record<string, unknown>
     link('modello.text', 'risposta.text'),
   ])
 
+/** I motori aperti da questo file: si chiudono dopo ogni prova, prima che le cartelle temporanee si cancellino (Windows). */
+const opened: Rig[] = []
+afterEach(() => {
+  for (const r of opened.splice(0)) r.engine.shutdown('test')
+})
+
 async function rig(answer: (call: { messages: ModelCall['messages'] }, n: number) => { text: string } | Promise<{ text: string }> = () => ({ text: 'Fatto' }), memoryWait = 30) {
   const calls: ModelCall['messages'][] = []
   const r = new Rig(archiveFile(), new FakeClock(), (req, n) => (calls.push(req.messages), answer(req, n)), () => {}, { memoryWait })
+  opened.push(r)
   await r.hello()
   const store = (r.engine as unknown as { store: Store }).store
   return { r, calls, store }
@@ -234,6 +241,16 @@ describe('la memoria nel motore', () => {
     await r.until((m) => m.type === 'memory.nearest')
     r.send({ type: 'run.stop', runId })
     expect(await r.ended(runId)).toMatchObject({ outcome: 'stopped' })
+  })
+
+  it('un richiamo con almeno un ricordo segna l’esecuzione come «ha letto dati del computer»; senza ricordi no', async () => {
+    const { r, store } = await rig()
+    const empty = await runManual(r, recallProject('vuoto-memoria'), { domanda: 'Rossi' })
+    expect(r.received.filter((m) => m.type === 'run.readLocal')).toEqual([])
+    seed(store, 'prova-memoria', 'Rossi ha pagato')
+    const full = await runManual(r, recallProject(), { domanda: 'Rossi' })
+    expect(r.received.filter((m) => m.type === 'run.readLocal')).toEqual([{ v: expect.any(Number), type: 'run.readLocal', runId: full.runId }])
+    expect(empty.runId).not.toBe(full.runId)
   })
 
   it('le prove sono segnate e fuori dalle prove non si richiamano', async () => {
