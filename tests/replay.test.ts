@@ -5,7 +5,11 @@ import { resolve } from 'node:path'
 import { argsHash, hasSideEffects, journalTool, verifyOf, DONE_BY_PERSON } from '../src/engine/journal'
 import { MAX_RECORDED_CHARS, replayChat, requestHash } from '../src/engine/replay'
 import { openStore, type Store } from '../src/engine/store'
-import type { ModelCall, ToolRequest } from '../src/shared/engine'
+import { runProject, type ModelCall, type ToolRequest } from '../src/shared/engine'
+import { loadProject } from '../src/shared/project'
+import { moduleOfSite } from '../src/engine/engine'
+import { unknownQuestion } from '../src/engine/recovery'
+import type { EffectRow } from '../src/engine/store'
 import type { ChatResult } from '../src/shared/openai'
 
 const RUN = 'r1'
@@ -217,5 +221,106 @@ describe('diario degli effetti', () => {
     expect(verifyOf(write({ args: { path: '../fuori.txt', content: 'x' } }))).toBeNull()
     expect(verifyOf(write({ folder: 'relativa' }))).toBeNull()
     expect(verifyOf(write({ server: 'srv' }))).toBeNull()
+  })
+})
+
+describe('un Ciclo o un Sotto-agente rifatto dopo un errore', () => {
+  type Module = { id: string; type: string; name: string; config: Record<string, unknown> }
+  const link = (from: string, to: string) => {
+    const [a, b] = [from.split('.'), to.split('.')]
+    return { from: { module: a[0], port: a[1] }, to: { module: b[0], port: b[1] } }
+  }
+  const project = (id: string, modules: Module[], connections: ReturnType<typeof link>[]): Record<string, unknown> => ({
+    format: 'arnia.project',
+    version: 1,
+    id,
+    name: id,
+    description: '',
+    modules,
+    connections,
+    permissions: { folders: [], tools: [], maxSteps: 20, maxCostUsd: null, maxMinutes: 10 },
+  })
+  const input: Module = { id: 'domanda', type: 'input', name: 'Domanda', config: { question: 'Che cosa?' } }
+  const modelOf: Module = { id: 'modello', type: 'model', name: 'Modello', config: { profile: 'ollama', model: 'finto' } }
+  const output: Module = { id: 'risposta', type: 'output', name: 'Risposta', config: { format: 'plain' } }
+  const inner = () => project('interno', [input, modelOf, output], [link('domanda.text', 'modello.prompt'), link('modello.text', 'risposta.text')])
+  const loopOf = (config: Record<string, unknown> = {}) =>
+    project('esterno', [input, { id: 'ciclo', type: 'loop', name: 'Ciclo', config: { project: inner(), split: 'line', maxItems: 5, ...config } }, output], [
+      link('domanda.text', 'ciclo.text'),
+      link('ciclo.text', 'risposta.text'),
+    ])
+  const subOf = (config: Record<string, unknown> = {}) =>
+    project('esterno', [input, { id: 'sub', type: 'subagent', name: 'Sotto-agente', config: { project: inner(), ...config } }, output], [
+      link('domanda.text', 'sub.domanda'),
+      link('sub.risposta', 'risposta.text'),
+    ])
+
+  /** Un modello che non riesce la prima volta che gli si chiede `fails`, e poi risponde con la richiesta in maiuscolo. */
+  function flaky(fails: string) {
+    const prompts: string[] = []
+    let failed = false
+    const chat = async (c: ModelCall): Promise<ChatResult> => {
+      const prompt = c.messages.at(-1)!.content
+      prompts.push(prompt)
+      if (prompt === fails && !failed) {
+        failed = true
+        throw { code: 'http', status: 500, message: 'servizio giù' }
+      }
+      return { text: prompt.toUpperCase() }
+    }
+    return { prompts, chat }
+  }
+
+  async function run(raw: Record<string, unknown>, answer: string, live: (c: ModelCall) => Promise<ChatResult>) {
+    const loaded = loadProject(raw)
+    if (!loaded.ok) throw new Error('progetto non valido')
+    const outputs: string[] = []
+    const outcome = await runProject(loaded.project, {
+      askInput: async () => answer,
+      chat: replayChat(deps(), (c) => live(c)),
+      emit: (event) => {
+        if (event.type === 'output') outputs.push(event.text)
+      },
+      retryDelayMs: 1,
+    })
+    return { outcome, outputs }
+  }
+  const nothingLive = async (): Promise<ChatResult> => {
+    throw new Error('nessuna chiamata dal vivo alla ripresa')
+  }
+
+  it('il ciclo riprova solo l’elemento fallito, con un punto nuovo; gli elementi riusciti non si richiedono', async () => {
+    const model = flaky('tre')
+    expect(await run(loopOf({ retries: 1 }), 'uno\ndue\ntre', model.chat)).toEqual({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
+    // Il primo giro chiede uno, due, tre (fallisce); il secondo ripete uno e due dal registro e chiede di nuovo tre.
+    expect(model.prompts).toEqual(['uno', 'due', 'tre', 'tre'])
+    expect(store.llmCall(RUN, 'ciclo[1]/modello#1')).toMatchObject({ status: 'ok' })
+    expect(store.llmCall(RUN, 'ciclo[2]/modello#1')).toMatchObject({ status: 'ok' })
+    expect(store.llmCall(RUN, 'ciclo[3]/modello#1')).toMatchObject({ status: 'failed' })
+    expect(store.llmCall(RUN, 'ciclo[3~1]/modello#1')).toMatchObject({ status: 'ok' })
+    // Alla ripresa la stessa sequenza si rifà tutta dal registro: l'errore del primo tentativo, poi la risposta del secondo.
+    expect(await run(loopOf({ retries: 1 }), 'uno\ndue\ntre', nothingLive)).toEqual({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
+  })
+
+  it('anche un ciclo in parallelo riprova con un punto nuovo', async () => {
+    const model = flaky('due')
+    expect(await run(loopOf({ retries: 1, parallel: true }), 'uno\ndue\ntre', model.chat)).toMatchObject({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
+    expect(store.llmCall(RUN, 'ciclo[2]/modello#1')).toMatchObject({ status: 'failed' })
+    expect(store.llmCall(RUN, 'ciclo[2~1]/modello#1')).toMatchObject({ status: 'ok' })
+  })
+
+  it('il sotto-agente riprova con un punto nuovo invece di ripetere l’errore registrato', async () => {
+    const model = flaky('ciao')
+    expect(await run(subOf({ retries: 1 }), 'ciao', model.chat)).toEqual({ outcome: 'done', outputs: ['CIAO'] })
+    expect(model.prompts).toEqual(['ciao', 'ciao'])
+    expect(store.llmCall(RUN, 'sub/modello#1')).toMatchObject({ status: 'failed' })
+    expect(store.llmCall(RUN, 'sub[~1]/modello#1')).toMatchObject({ status: 'ok' })
+    expect(await run(subOf({ retries: 1 }), 'ciao', nothingLive)).toEqual({ outcome: 'done', outputs: ['CIAO'] })
+  })
+
+  it('il modulo di un punto con il tentativo resta quello del progetto', () => {
+    expect(moduleOfSite('ciclo[3~1]/modello#1')).toBe('ciclo')
+    expect(moduleOfSite('sub[~1]/modello#1')).toBe('sub')
+    expect(unknownQuestion({ site: 'ciclo[3~1]/salva#1', tool: 'write_file', server: null, args_json: null } as EffectRow).moduleId).toBe('ciclo')
   })
 })

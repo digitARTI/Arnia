@@ -562,13 +562,23 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   }
 
   type ErrorEvent = Extract<RunEvent, { type: 'error' }>
+  // I tentativi di ogni progetto incluso, per modulo esterno ed elemento. Il progetto incluso riparte con i suoi
+  // ordinali da 1: senza il tentativo nel punto, un Ciclo o un Sotto-agente rifatto dopo un errore ritroverebbe nel
+  // registro lo stesso errore. Solo un giro finito in errore fa salire il tentativo: gli elementi riusciti restano
+  // nel loro punto e alla ripresa si ripetono dal registro. La sequenza è la stessa a ogni esecuzione.
+  const attempts = new Map<string, { attempt: number; failed: boolean }>()
   // Esegue un progetto incluso. I suoi Ingressi ricevono ciò che `feed` restituisce; i suoi passi
   // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
   const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '', signal: AbortSignal = controller.signal) => {
     const outputs = new Map<string, string>()
     const saves: AutoSave[] = []
     const state: { failure: ErrorEvent | null } = { failure: null }
-    const outerSite = (site: string | undefined): string => `${outerId}${prefix ? `[${prefix}]` : ''}/${site ?? ''}`
+    const key = `${outerId}[${prefix}]`
+    const previous = attempts.get(key)
+    const attempt = previous ? previous.attempt + (previous.failed ? 1 : 0) : 0
+    // «ciclo[3]/modello#1», poi al secondo tentativo «ciclo[3~1]/modello#1»; per un Sotto-agente «sub[~1]/…».
+    const tag = attempt > 0 ? `${prefix}~${attempt}` : prefix
+    const outerSite = (site: string | undefined): string => `${outerId}${tag ? `[${tag}]` : ''}/${site ?? ''}`
     const via = (event: { moduleId?: string; via?: string }): string =>
       [prefix, sub.modules.find((m) => m.id === event.moduleId)?.name ?? event.moduleId, event.via].filter(Boolean).join(' › ')
     const outcome = await runProject(
@@ -632,6 +642,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       signal,
       depth + 1,
     )
+    attempts.set(key, { attempt, failed: outcome === 'error' })
     return { outcome, outputs, failure: state.failure, saves }
   }
 

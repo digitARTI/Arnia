@@ -1,8 +1,7 @@
 // @vitest-environment node
 // La memoria nel motore: i moduli Ricordi e Salva nella memoria, il richiamo (parole + vettori dal principale) e il
 // salvataggio automatico. Il motore vero, con l'archivio, un finto principale e un modello finto (fixtures/motore-r).
-import { runProject, type ModelCall } from '../src/shared/engine'
-import { loadProject } from '../src/shared/project'
+import type { ModelCall } from '../src/shared/engine'
 import type { Store } from '../src/engine/store'
 import { archiveFile, FakeClock, fire, never, Rig, saveAutomation, settle, type Message } from './fixtures/motore-r'
 
@@ -252,22 +251,13 @@ describe('la memoria nel motore', () => {
     })
 
     it('un ciclo rifatto dopo un tentativo fallito salva una volta sola', async () => {
-      // Il motore condiviso con un ospite semplice: nel motore vero la ripetizione dal registro rifarebbe lo stesso
-      // errore registrato nel giro rifatto (stesso identificativo), quindi qui il servizio non ha registro.
-      const saved: { projectId: string; notebook: string; text: string }[] = []
+      // Nel motore vero, con il registro: l'elemento fallito si rifà con un punto nuovo («ciclo[2~1]/…»), invece di
+      // ripetere l'errore registrato; gli elementi riusciti si ripetono dal registro, senza richiedere il modello.
       let n = 0
-      const loaded = loadProject(loopOf({ retries: 1 }))
-      if (!loaded.ok) throw new Error('progetto non valido')
-      const outcome = await runProject(loaded.project, {
-        askInput: async () => 'uno\ndue\ntre',
-        chat: async () => (++n === 2 ? Promise.reject(new Error('servizio giù')) : { text: 'Fatto' }),
-        emit: () => {},
-        retryDelayMs: 1,
-        notebooks: { recall: async () => ({ memories: [], vectors: 'assenti' }), save: async (req) => (saved.push(req), { cut: false }) },
-      })
-      expect(outcome).toBe('done')
-      expect(n).toBe(5)
-      expect(saved.map((x) => `${x.projectId}:${x.text.split('\n')[1]}`).sort()).toEqual(['interno:due', 'interno:tre', 'interno:uno'])
+      const { r, store } = await rig(() => (++n === 2 ? Promise.reject(new Error('servizio giù')) : { text: 'Fatto' }))
+      expect((await runManual(r, loopOf({ retries: 1 }), { domanda: 'uno\ndue\ntre' })).outcome).toBe('done')
+      expect(n).toBe(4)
+      expect(all(store, 'interno').map((m) => m.text.split('\n')[1]).sort()).toEqual(['due', 'tre', 'uno'])
     })
   })
 
