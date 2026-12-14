@@ -4,9 +4,10 @@
 //
 //   principale → documenti (ognuno con `id`, la risposta è `reply` con `re` uguale):
 //     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract ·
-//     documentText · keywordIn · cancel · shutdown
+//     documentText · keywordIn · memory.upsert · memory.delete · memory.sync · memory.nearest · cancel · shutdown
 //   documenti → principale: reply · status.changed · log
 import { z } from 'zod'
+import { MEMORY_MAX_CHARS } from './memory'
 import { isAbsolutePath } from './paths'
 
 /** Numero di una richiesta: la risposta lo ripete in `re`. */
@@ -15,6 +16,13 @@ const id = z.number().int().nonnegative()
 const projectId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
 const path = z.string().min(1).max(4000)
 const count = z.number().int().nonnegative()
+
+// La memoria: i vettori dei ricordi (i testi stanno nell'archivio del motore, il principale li porta qui).
+/** Come l'identificativo di src/shared/project.ts: minuscole, cifre, trattini (più stretto del `projectId` qui sopra). */
+const memoryProject = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+const memoryId = z.string().min(1).max(200)
+const memoryFingerprint = z.string().regex(/^[0-9a-f]{64}$/)
+const memoryVectors = z.enum(['sqlite-vec', 'memoria', 'assenti'])
 const absolute = path.refine(isAbsolutePath, 'Il percorso deve essere assoluto')
 
 export { isAbsolutePath } from './paths'
@@ -63,6 +71,29 @@ export const toDocuments = z.discriminatedUnion('type', [
     query: z.string().max(10_000),
     pathPrefix: absolute,
     limit: z.number().int().positive().max(1000),
+  }),
+  /** Mette o rifà i vettori di questi ricordi. */
+  z.strictObject({
+    type: z.literal('memory.upsert'),
+    id,
+    projectId: memoryProject,
+    items: z.array(z.strictObject({ id: memoryId, text: z.string().max(MEMORY_MAX_CHARS), fingerprint: memoryFingerprint })).max(200),
+  }),
+  z.strictObject({ type: z.literal('memory.delete'), id, projectId: memoryProject, ids: z.array(memoryId).max(5000) }),
+  /** Allinea i vettori all'archivio: toglie da solo quelli in più, risponde con i codici che mancano o sono vecchi. */
+  z.strictObject({
+    type: z.literal('memory.sync'),
+    id,
+    projectId: memoryProject,
+    items: z.array(z.strictObject({ id: memoryId, fingerprint: memoryFingerprint })).max(5000),
+  }),
+  z.strictObject({
+    type: z.literal('memory.nearest'),
+    id,
+    projectId: memoryProject,
+    question: z.string().max(10_000),
+    limit: z.number().int().min(1).max(200),
+    candidates: z.array(memoryId).max(5000).nullable(),
   }),
   /** Ferma l'estrazione `re` (chi l'ha chiesta ha rinunciato): l'OCR in corso si interrompe. */
   z.strictObject({ type: z.literal('cancel'), id, re: id }),
@@ -125,6 +156,10 @@ export const replyBodies = {
   extract: z.strictObject({ text: z.string().nullable(), unread: count }),
   documentText: z.string().nullable(),
   keywordIn: z.array(z.strictObject({ path: z.string(), page: z.number().int().nullable(), text: z.string() })).max(1000),
+  'memory.upsert': empty,
+  'memory.delete': empty,
+  'memory.sync': z.strictObject({ missing: z.array(memoryId).max(5000) }),
+  'memory.nearest': z.strictObject({ ids: z.array(memoryId).max(200), vectors: memoryVectors }),
   cancel: empty,
   shutdown: empty,
 } satisfies Record<DocumentsRequestType, z.ZodType>

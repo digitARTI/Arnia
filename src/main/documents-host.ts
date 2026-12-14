@@ -64,6 +64,10 @@ const TIMEOUTS: Record<DocumentsRequestType, number> = {
   extract: 30 * 60_000,
   documentText: 60_000,
   keywordIn: 60_000,
+  'memory.upsert': 120_000,
+  'memory.delete': 30_000,
+  'memory.sync': 120_000,
+  'memory.nearest': 60_000,
   cancel: 10_000,
   shutdown: SHUTDOWN_TIMEOUT,
 }

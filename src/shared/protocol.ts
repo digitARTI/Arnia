@@ -3,6 +3,7 @@
 // Un messaggio non valido si scarta; una richiesta non valida riceve { ok: false, code: 'bad-message' }.
 import { z } from 'zod'
 import type { RunEvent } from './engine'
+import { MEMORY_MAX_CHARS, NOTEBOOK_MAX, RECALL_MAX } from './memory'
 import { isAbsolutePath } from './paths'
 
 export const PROTOCOL_VERSION = 1
@@ -22,6 +23,33 @@ const code = z.string().min(1).max(200)
 const text = (max = 100_000) => z.string().max(max)
 const lang = z.enum(['it', 'en'])
 const answers = z.record(z.string().max(200), z.string().max(100_000))
+
+// La memoria (modulo Memoria): i ricordi stanno nell'archivio del motore, i vettori nel processo dei Documenti.
+/** Un progetto: lo stesso identificativo di src/shared/project.ts (minuscole, cifre, trattini). */
+const projectId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+const notebook = z.string().min(1).max(NOTEBOOK_MAX)
+const memoryText = z.string().max(MEMORY_MAX_CHARS)
+const memoryId = code
+const fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
+const timestamp = z.number().int().nonnegative()
+const count = z.number().int().nonnegative()
+/** Come si cerca per significato (la regola di searchProject). */
+export const memoryVectors = z.enum(['sqlite-vec', 'memoria', 'assenti'])
+const memoryOrigin = z.enum(['automation', 'chat', 'editor', 'case', 'manual'])
+/** Un ricordo così come lo dà l'archivio del motore (MemoryRow). */
+export const memoryRow = z.strictObject({
+  id: memoryId,
+  projectId,
+  notebook,
+  text: memoryText,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  origin: memoryOrigin,
+  originName: text(200).nullable(),
+  runId: code.nullable(),
+  test: z.boolean(),
+  fingerprint,
+})
 
 /** Ciò che il motore sa di un servizio AI: mai la chiave, che chiede con secret.get. */
 const profile = z.strictObject({ id: code, baseUrl: text(2000), local: z.boolean() })
@@ -237,6 +265,52 @@ const fromMain = z.discriminatedUnion('type', [
   z.strictObject({ v, type: z.literal('system'), event: z.enum(['resume', 'suspend', 'timezone', 'shutdown', 'unlock']), zone: z.string().min(1).max(100).optional() }),
   /** Gli eventi del sistema annotati nell'archivio, dal più recente: `from` e `to` in ms, compresi. */
   z.strictObject({ v, type: z.literal('system.events'), id, from: z.number().optional(), to: z.number().optional(), limit: z.number().int().min(1).max(500).optional() }),
+  // La memoria: le richieste della sezione e dell'allineamento dei vettori, con i campi dei metodi dello Store.
+  z.strictObject({ v, type: z.literal('memory.notebooks'), id, projectId }),
+  z.strictObject({
+    v,
+    type: z.literal('memory.list'),
+    id,
+    projectId,
+    notebook,
+    before: z.strictObject({ at: timestamp, id: memoryId }).nullable(),
+    limit: z.number().int().min(1).max(200),
+  }),
+  z.strictObject({ v, type: z.literal('memory.get'), id, memoryId }),
+  z.strictObject({
+    v,
+    type: z.literal('memory.add'),
+    id,
+    projectId,
+    notebook,
+    text: memoryText,
+    origin: memoryOrigin,
+    originName: text(200).nullable(),
+    runId: code.nullable(),
+    test: z.boolean(),
+    at: timestamp,
+  }),
+  z.strictObject({ v, type: z.literal('memory.update'), id, memoryId, text: memoryText, at: timestamp }),
+  z.strictObject({ v, type: z.literal('memory.delete'), id, memoryId }),
+  z.strictObject({
+    v,
+    type: z.literal('memory.search'),
+    id,
+    projectId,
+    notebook,
+    question: text(10_000),
+    limit: z.number().int().min(1).max(RECALL_MAX),
+    excludeRun: code.nullable(),
+    includeTests: z.boolean(),
+  }),
+  z.strictObject({ v, type: z.literal('memory.createNotebook'), id, projectId, notebook, at: timestamp }),
+  z.strictObject({ v, type: z.literal('memory.deleteTests'), id, projectId, notebook }),
+  z.strictObject({ v, type: z.literal('memory.renameNotebook'), id, projectId, from: notebook, to: notebook }),
+  z.strictObject({ v, type: z.literal('memory.deleteNotebook'), id, projectId, notebook }),
+  z.strictObject({ v, type: z.literal('memory.purge'), id, projectId }),
+  z.strictObject({ v, type: z.literal('memory.fingerprints'), id, projectId, after: memoryId.nullable(), limit: z.number().int().min(1).max(5000) }),
+  /** I ricordi con questi codici (MemoryStore.memoryById), nell'ordine dei codici. */
+  z.strictObject({ v, type: z.literal('memory.texts'), id, ids: z.array(memoryId).max(5000) }),
   z.strictObject({ v, type: z.literal('shutdown'), id, reason: text(200) }),
   z.strictObject({ v, type: z.literal('ping'), id }),
   z.strictObject({ v, type: z.literal('reply'), re: id, body: z.unknown() }),
@@ -289,6 +363,28 @@ const fromEngine = z.discriminatedUnion('type', [
     runId: code.optional(),
     title: text(200),
     body: text(500),
+  }),
+  /**
+   * I ricordi più vicini alla domanda per significato (chiede al processo dei Documenti, tramite il principale).
+   * `candidates`: i codici tra cui scegliere (null: tutto il quaderno).
+   */
+  z.strictObject({
+    v,
+    type: z.literal('memory.nearest'),
+    id,
+    projectId,
+    notebook,
+    question: text(10_000),
+    limit: z.number().int().min(1).max(200),
+    candidates: z.array(memoryId).max(5000).nullable(),
+  }),
+  /** Ricordi cambiati nell'archivio: il principale allinea i vettori. Nessuna risposta (senza `id`). */
+  z.strictObject({
+    v,
+    type: z.literal('memory.changed'),
+    projectId,
+    upserts: z.array(z.strictObject({ id: memoryId, text: memoryText, fingerprint })).max(200),
+    deletes: z.array(memoryId).max(5000),
   }),
   z.strictObject({ v, type: z.literal('pending.changed'), count: z.number().int().nonnegative() }),
   z.strictObject({ v, type: z.literal('automations.changed') }),
@@ -391,6 +487,22 @@ const replies = {
     }),
     z.strictObject({ ok: z.literal(false), code }),
   ]),
+  // La memoria: le risposte del motore alle richieste del principale, e quella del principale a memory.nearest.
+  'memory.nearest': z.strictObject({ ids: z.array(memoryId).max(200), vectors: memoryVectors }),
+  'memory.notebooks': z.strictObject({ items: z.array(z.strictObject({ notebook, count, tests: count })).max(100_000) }),
+  'memory.list': z.strictObject({ items: z.array(memoryRow).max(200) }),
+  'memory.get': memoryRow.nullable(),
+  'memory.add': memoryRow,
+  'memory.update': memoryRow.nullable(),
+  'memory.delete': z.strictObject({ ok: z.boolean() }),
+  'memory.search': z.strictObject({ ids: z.array(memoryId).max(RECALL_MAX) }),
+  'memory.createNotebook': z.strictObject({ created: z.boolean() }),
+  'memory.deleteTests': z.strictObject({ removed: count }),
+  'memory.renameNotebook': z.strictObject({ moved: count }),
+  'memory.deleteNotebook': z.strictObject({ removed: count }),
+  'memory.purge': z.strictObject({ removed: count }),
+  'memory.fingerprints': z.strictObject({ items: z.array(z.strictObject({ id: memoryId, fingerprint })).max(5000) }),
+  'memory.texts': z.strictObject({ items: z.array(memoryRow).max(5000) }),
   /** Le richieste che un pacchetto successivo riempirà rispondono così finché non ci sono. */
   generic: z.union([z.strictObject({ ok: z.literal(false), code }), z.record(z.string(), z.unknown())]),
 } as const

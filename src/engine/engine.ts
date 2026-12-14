@@ -338,6 +338,22 @@ export class Engine {
       }
       case 'history.rerun':
         return this.reply(message.id, this.automations?.rerun(message.runId) ?? { ok: false, code: 'no-archive' })
+      case 'memory.notebooks':
+      case 'memory.list':
+      case 'memory.get':
+      case 'memory.add':
+      case 'memory.update':
+      case 'memory.delete':
+      case 'memory.search':
+      case 'memory.createNotebook':
+      case 'memory.deleteTests':
+      case 'memory.renameNotebook':
+      case 'memory.deleteNotebook':
+      case 'memory.purge':
+      case 'memory.fingerprints':
+      case 'memory.texts':
+        // Il protocollo c'è (src/shared/protocol.ts); i gestori arrivano con il lavoro sul motore della memoria.
+        return this.reply(message.id, { ok: false, code: 'not-implemented' })
       default: {
         // Ogni richiesta del protocollo ha il suo caso: qui non arriva niente (il compilatore lo controlla).
         const unexpected: never = message
