@@ -51,8 +51,13 @@ Controllo dei tipi (`npm run -s typecheck`) e lint (`npm run -s lint`) passano s
   `tests/engine-memory.test.ts` finiscono con `HookTimeoutError` nella pulizia delle cartelle temporanee
   (`afterAll` di `tests/fixtures/cartelle.ts`, 10 s): su Windows cancellare le cartelle dell'archivio del motore
   appena chiuso è lento. Tutte le prove dentro i file passano. I primi tre falliscono allo stesso modo anche nei giri
-  dei rami precedenti su elitedesk (`_prove/vf-vitest.txt`, `_prove/vf3-vitest.txt`); `engine-memory` usa lo stesso
-  aiuto (fixture `motore-r`) e si aggiunge a loro.
+  dei rami precedenti su elitedesk (`_prove/vf-vitest.txt`, `_prove/vf3-vitest.txt`). `engine-memory` lasciava
+  aperti i suoi motori: ora li chiude dopo ogni prova (`shutdown`), e su elitedesk passa senza tempo scaduto (20
+  prove più una nuova, 3,6 s).
+- **Ricordi e pagine web**: un richiamo con almeno un ricordo ora conta come lettura di dati del computer
+  (`run.readLocal` dal motore al cancello): prima di un sito nuovo l'Agente chiede, come dopo la Conoscenza.
+- **«Cancella l'archivio»**: la conferma in «Togli automazioni e avvio all'accesso» ora dice che si cancellano anche i
+  ricordi degli agenti.
 - Il fallimento noto di `e2e/automazioni.spec.ts:135` (tra mezzanotte e l'una) non si è visto: i giri erano di
   pomeriggio.
 
