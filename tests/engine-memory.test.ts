@@ -253,6 +253,32 @@ describe('la memoria nel motore', () => {
     expect(empty.runId).not.toBe(full.runId)
   })
 
+  it('dopo un arresto, un’automazione che aveva richiamato ricordi riparte nel cancello come «ha letto dati del computer»', async () => {
+    /** Prima vita: il modello non risponde mai, il motore sparisce dopo il richiamo. Seconda: il gate.begin della ripresa. */
+    async function crashAfterRecall(seeded: boolean) {
+      const archive = archiveFile()
+      const clock = new FakeClock()
+      const first = new Rig(archive, clock, () => never(), () => {}, { memoryWait: 30 })
+      await first.hello()
+      const store = (first.engine as unknown as { store: Store }).store
+      if (seeded) seed(store, 'prova-memoria', 'Rossi ha pagato')
+      const id = await saveAutomation(first, recallProject())
+      const { runId } = fire(first, id, { testo: 'Rossi' })
+      await first.until((m) => m.type === 'run.event' && m.runId === runId && (m.event as { type: string; memory?: unknown }).type === 'step' && (m.event as { memory?: unknown }).memory !== undefined)
+      await settle()
+      first.engine.abandon()
+      // Il processo è sparito: il sistema chiude l'archivio.
+      store.close()
+      const second = new Rig(archive, clock, () => ({ text: 'Fatto' }), () => {}, { memoryWait: 30 })
+      opened.push(second)
+      await second.hello()
+      const begun = await second.until((m) => m.type === 'gate.begin' && m.runId === runId)
+      return begun.web
+    }
+    expect(await crashAfterRecall(true)).toEqual({ readLocal: true })
+    expect(await crashAfterRecall(false)).toEqual({ readLocal: false })
+  })
+
   it('le prove sono segnate e fuori dalle prove non si richiamano', async () => {
     const { r, calls, store } = await rig(() => ({ text: 'Rossi vuole lo sconto' }))
     await runManual(r, recallProject(), { domanda: 'Rossi' })

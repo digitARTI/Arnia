@@ -869,7 +869,12 @@ export class Engine {
     const trigger = (JSON.parse(row.trigger_json ?? 'null') ?? { fields: {}, untrusted: false }) as { fields?: Record<string, string>; untrusted?: boolean }
 
     // Passo 7: il principale registra l'esecuzione nel cancello con lo stesso codice. Lo stato web si ricostruisce.
-    const readLocal = trigger.untrusted === true || store.effectsOf(runId).some((e) => e.status === 'done' && readsLocalData({ name: e.tool, server: e.server ?? undefined }))
+    // Anche un richiamo di ricordi fatto prima dell'arresto: non lascia effetti, ma il suo passo è nel registro.
+    const recalled = () => store.eventsOf(runId).some((e) => e.type === 'step' && ((e as { memory?: { recalled?: number } }).memory?.recalled ?? 0) > 0)
+    const readLocal =
+      trigger.untrusted === true ||
+      store.effectsOf(runId).some((e) => e.status === 'done' && readsLocalData({ name: e.tool, server: e.server ?? undefined })) ||
+      (recovered && recalled())
     let gate: { ok: boolean; code?: string }
     try {
       // Anche l'innesco salvato: il principale lo confronta con quello consentito dalla persona.

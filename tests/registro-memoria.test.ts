@@ -52,7 +52,7 @@ describe('la memoria nel Registro', () => {
 
   it('«solo per parole» solo quando i vettori sono assenti', () => {
     expect(memoryText({ notebook: 'principale', recalled: 2, vectors: 'assenti' }, it_)).toBe(
-      '2 ricordi dal quaderno principale. Cercati solo per parole: la ricerca per significato non è disponibile.',
+      '2 ricordi dal quaderno principale. Cercati solo per parole: la ricerca per significato ora non è disponibile. Torna da sola; se continua, riavvia Arnia.',
     )
     expect(memoryText({ notebook: 'principale', recalled: 2, vectors: 'assenti' }, en)).toMatch(/only by words/)
     // Senza vettori (domanda vuota) o con i vettori nella memoria non si dice nulla della ricerca.
@@ -72,7 +72,7 @@ describe('la memoria nel Registro', () => {
     f.handle({ type: 'step', moduleId: 'ricordi', received: ['Chi è Anna?'], produced: '…', memory: { notebook: 'principale', recalled: 2, vectors: 'assenti' } })
     f.handle({ type: 'step', moduleId: 'salva', received: ['Anna è la sorella'], produced: '', memory: { notebook: 'principale', saved: true } })
     expect(f.steps().map((s) => s.note)).toEqual([
-      '2 ricordi dal quaderno principale. Cercati solo per parole: la ricerca per significato non è disponibile.',
+      '2 ricordi dal quaderno principale. Cercati solo per parole: la ricerca per significato ora non è disponibile. Torna da sola; se continua, riavvia Arnia.',
       'Salvato nel quaderno principale.',
     ])
   })
