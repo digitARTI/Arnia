@@ -2,6 +2,7 @@
 import { compatible, type ModuleDefinition, type PortDef, type Registry } from './modules'
 import { badFieldNames, fieldNames, references, slotOf } from './variables'
 import { definitionOf, embedded, fieldNeeded, fieldShown, UNKNOWN_CONTEXT, type FieldContext } from './modules'
+import { notebookOf } from './memory'
 import { isInsideFolder } from './paths'
 import type { Project, ProjectModule } from './project'
 
@@ -20,6 +21,8 @@ export type ProblemCode =
   | 'unknown-variable'
   /** Nomi di campo scritti male nei Campi della risposta di un Modello. */
   | 'bad-fields'
+  /** Un nome di quaderno che non si può usare in Ricordi o Salva nella memoria (troppo lungo, caratteri di controllo). */
+  | 'bad-notebook'
   /**
    * Un modulo che interroga un servizio in rete senza prezzo, in un progetto con limite di spesa (`unpricedModels`).
    * Non lo dà `validate`, che non sa quali servizi sono sul computer: lo aggiunge l'interfaccia. `detail` è il nome completo.
@@ -96,6 +99,9 @@ export function validate(project: Project, registry: Registry, depth = 0, ctx: F
     }
     if (m.type === 'model' && badFieldNames(m.config).length > 0) {
       problems.push({ code: 'bad-fields', moduleId: m.id, fieldId: 'fields', detail: badFieldNames(m.config).join(', ') })
+    }
+    if ((m.type === 'memoryRecall' || m.type === 'memorySave') && notebookOf(m.config) === null) {
+      problems.push({ code: 'bad-notebook', moduleId: m.id, fieldId: 'notebook' })
     }
     // I richiami {{…}} devono corrispondere a qualcosa: è il controllo dei dati che passano tra i moduli.
     for (const fieldId of TEXTS_WITH_VARIABLES[m.type] ?? []) {

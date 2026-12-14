@@ -112,6 +112,9 @@ const errorWhy = (event: ErrorEvent, moduleOf: ModuleOf, t: Translate): string =
   if (cause?.code === 'documents-stopped') return t('run.error.documentsStopped', { module })
   if (cause?.code === 'documents-unavailable') return t('run.error.documentsUnavailable', { module })
   if (cause?.code === 'not-available') return t('run.error.documentsMissing', { module })
+  // La memoria: un nome di quaderno che non si può usare (lo dicono anche i Problemi), l'archivio che ora non c'è.
+  if (cause?.code === 'bad-notebook') return t('run.error.badNotebook', { module })
+  if (cause?.code === 'memory-unavailable') return t('run.error.memoryUnavailable', { module })
   const server = String((cause as { server?: unknown } | undefined)?.server ?? '')
   if (cause?.code === 'server-missing') return t('run.error.serverMissing', { module, server })
   if (cause?.code === 'server-failed') return t('run.error.serverFailed', { module, server, message })
