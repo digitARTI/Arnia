@@ -111,6 +111,8 @@ export function Memory(props: {
   const [live, setLive] = useState({ n: 0, text: '' })
   const gathered = useRef<string[]>([])
   const stopGather = useRef<(() => void) | null>(null)
+  const stopRewrite = useRef<(() => void) | null>(null)
+  const saidLast = useRef('')
   const notebooksHeading = useId()
   const hintId = useId()
   const searchHelp = useId()
@@ -135,12 +137,32 @@ export function Memory(props: {
         stopGather.current = null
         const all = gathered.current.join(' ')
         gathered.current = []
-        setLive((prev) => ({ n: prev.n + 1, text: all }))
+        stopRewrite.current?.()
+        stopRewrite.current = null
+        if (all !== saidLast.current) {
+          saidLast.current = all
+          setLive((prev) => ({ n: prev.n + 1, text: all }))
+          return
+        }
+        // La stessa frase di prima (un altro ricordo eliminato, la stessa ricerca): VoiceOver la taceva, il testo della
+        // regione non cambiava. Prima si svuota, poco dopo si riscrive, come fa l'annunciatore dell'app.
+        setLive((prev) => ({ n: prev.n + 1, text: '' }))
+        stopRewrite.current = clock.every(30, () => {
+          stopRewrite.current?.()
+          stopRewrite.current = null
+          setLive((prev) => ({ n: prev.n + 1, text: all }))
+        })
       })
     },
     [clock],
   )
-  useEffect(() => () => stopGather.current?.(), [])
+  useEffect(
+    () => () => {
+      stopGather.current?.()
+      stopRewrite.current?.()
+    },
+    [],
+  )
 
   const choose = useCallback((name: string | null) => {
     chosenRef.current = name

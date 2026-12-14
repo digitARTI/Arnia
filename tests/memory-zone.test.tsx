@@ -369,6 +369,31 @@ describe('la sezione Memoria', () => {
     expect(mem.calls.filter((c) => c.startsWith('delete '))).toHaveLength(2)
   })
 
+  it('lo stesso annuncio due volte di seguito: la regione prima si svuota, poi lo riscrive', async () => {
+    // VoiceOver taceva il secondo «Ricordo eliminato.» (e la stessa ricerca rifatta): il testo della regione non cambiava.
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const region = document.querySelector('[data-memory-live]')!
+    const seen: string[] = []
+    const watch = new MutationObserver(() => {
+      const text = region.textContent ?? ''
+      if (seen.at(-1) !== text) seen.push(text)
+    })
+    watch.observe(region, { childList: true, subtree: true, characterData: true })
+    for (const rows of [2, 1]) {
+      items('Ricordi di clienti')[0].focus()
+      await user.keyboard('{Delete}')
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina' }))
+      await waitFor(() => expect(items('Ricordi di clienti')).toHaveLength(rows))
+      await settle()
+    }
+    await settle()
+    watch.disconnect()
+    expect(seen).toEqual(['Ricordo eliminato.', '', 'Ricordo eliminato.'])
+  })
+
   it('cancella le prove dice quante sono', async () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: [...sample(), entry('clienti', 'Prova due', { origin: 'editor', test: true })] })
