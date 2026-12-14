@@ -189,6 +189,44 @@ describe('la memoria nel motore', () => {
     expect(all(store, 'esterno')).toEqual([])
   })
 
+  describe('un Sotto-agente dentro un Sotto-agente', () => {
+    // profondo (Ricordi → Modello) dentro mezzo (con un suo Ricordi) dentro esterno.
+    const middle = () =>
+      project('mezzo', [input, recallOf(), { id: 'sotto', type: 'subagent', name: 'Sotto', config: { project: recallProject('profondo') } }, output], [
+        link('domanda.text', 'ricordi.query'),
+        link('domanda.text', 'sotto.domanda'),
+        link('sotto.risposta', 'risposta.text'),
+      ])
+    const outerOf = (failing: boolean) =>
+      failing
+        ? project('esterno', [input, { id: 'medio', type: 'subagent', name: 'Medio', config: { project: middle() } }, modelOf, output], [
+            link('domanda.text', 'medio.domanda'),
+            link('medio.risposta', 'modello.prompt'),
+            link('modello.text', 'risposta.text'),
+          ])
+        : project('esterno', [input, { id: 'medio', type: 'subagent', name: 'Medio', config: { project: middle() } }, output], [
+            link('domanda.text', 'medio.domanda'),
+            link('medio.risposta', 'risposta.text'),
+          ])
+
+    it('ogni livello salva nei quaderni del suo progetto, alla fine riuscita', async () => {
+      const { r, store } = await rig(() => ({ text: 'Fatto dentro' }))
+      expect((await runManual(r, outerOf(false), { domanda: 'Chiama Rossi' })).outcome).toBe('done')
+      const remembered = 'Richiesta:\nChiama Rossi\n\nRisposta:\nFatto dentro'
+      expect(all(store, 'profondo').map((m) => m.text)).toEqual([remembered])
+      expect(all(store, 'mezzo').map((m) => m.text)).toEqual([remembered])
+      expect(all(store, 'esterno')).toEqual([])
+    })
+
+    it('se il progetto esterno poi non riesce, nessun livello salva', async () => {
+      const { r, store } = await rig((_req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : { text: 'Fatto dentro' }))
+      expect((await runManual(r, outerOf(true), { domanda: 'Chiama Rossi' })).outcome).toBe('error')
+      expect(all(store, 'profondo')).toEqual([])
+      expect(all(store, 'mezzo')).toEqual([])
+      expect(all(store, 'esterno')).toEqual([])
+    })
+  })
+
   describe('il salvataggio automatico dei progetti inclusi vale solo se tutta l’esecuzione riesce', () => {
     const loopOf = (config: Record<string, unknown> = {}) =>
       project('esterno', [input, { id: 'ciclo', type: 'loop', name: 'Ciclo', config: { project: recallProject('interno'), split: 'line', maxItems: 5, ...config } }, output], [
