@@ -334,6 +334,41 @@ describe('la sezione Memoria', () => {
     expect(onBody).toEqual([])
   })
 
+  it('confermata l’eliminazione, il fuoco non torna sulla riga che sparisce: va dritto alla vicina', async () => {
+    // VoiceOver diceva «vuoto» (dal tasto Canc) o «pulsante» (dal pulsante Elimina) prima della voce vicina: la finestra
+    // si chiudeva subito, riportava il fuoco alla riga eliminata e la riga spariva un attimo dopo.
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    // Dove va il fuoco dopo la conferma, fuori dalla finestra: ogni posto deve esserci ancora alla fine.
+    let landed: HTMLElement[] = []
+    const record = (event: FocusEvent) => {
+      const el = event.target as HTMLElement
+      if (!el.closest('[role=dialog]')) landed.push(el)
+    }
+    document.addEventListener('focusin', record)
+    const confirm = async (rows: number, neighbour: string) => {
+      landed = []
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina' }))
+      await waitFor(() => expect(items('Ricordi di clienti')).toHaveLength(rows))
+      await waitFor(() => expect(document.activeElement?.textContent).toContain(neighbour))
+      expect(landed.filter((el) => !el.isConnected).map((el) => el.getAttribute('aria-label') ?? el.textContent)).toEqual([])
+    }
+    // Dal tasto Canc sulla cella del testo (la riga in mezzo: il fuoco va alla seguente).
+    let next = items('Ricordi di clienti')[2].textContent!
+    items('Ricordi di clienti')[1].focus()
+    await user.keyboard('{Delete}')
+    await confirm(2, next)
+    // Dal pulsante Elimina dell'ultima riga (il fuoco va alla precedente).
+    next = items('Ricordi di clienti')[0].textContent!
+    rowsOf('Ricordi di clienti')[1].querySelectorAll('button')[1].focus()
+    await user.keyboard('{Enter}')
+    await confirm(1, next)
+    document.removeEventListener('focusin', record)
+    expect(mem.calls.filter((c) => c.startsWith('delete '))).toHaveLength(2)
+  })
+
   it('cancella le prove dice quante sono', async () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: [...sample(), entry('clienti', 'Prova due', { origin: 'editor', test: true })] })

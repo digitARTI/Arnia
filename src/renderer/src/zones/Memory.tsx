@@ -104,6 +104,8 @@ export function Memory(props: {
   const [open, setOpen] = useState<Open | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const pendingRef = useRef(false)
+  /** La finestra che si chiude non riporta il fuoco a chi l'ha aperta: sparisce, e il fuoco va al vicino. */
+  const focusElsewhere = useRef(false)
   const [focusTo, setFocusTo] = useState<{ key: string; then?: string } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const [live, setLive] = useState({ n: 0, text: '' })
@@ -330,6 +332,7 @@ export function Memory(props: {
   const busy = (key: string) => (pending !== null && pending !== key) || undefined
 
   const openDialog = (next: Open) => {
+    focusElsewhere.current = false
     setOpen(next)
     outside.current.onDialog?.(true)
   }
@@ -467,17 +470,24 @@ export function Memory(props: {
   const confirmed = async () => {
     const what = open
     if (!what) return
-    closeDialog()
     if (what.kind === 'delete') {
       const list = shown
       const target = neighbour(list, list.findIndex((m) => m.id === what.memory.id), (m) => `mem:${m.id}`, 'memories-heading')
-      if (!(await run(() => api.delete(file, what.memory.id)))) return
+      // La finestra resta aperta finché il principale risponde, poi si chiude nello stesso disegno che toglie la voce.
+      // Chiusa prima, riportava il fuoco alla riga eliminata, e VoiceOver diceva «vuoto» o «pulsante» prima della vicina.
+      const done = await run(() => api.delete(file, what.memory.id))
+      focusElsewhere.current = done !== null
+      closeDialog()
+      if (!done) return
       // La voce sparisce e il fuoco va alla vicina nello stesso disegno.
       setMemories((l) => l?.filter((m) => m.id !== what.memory.id) ?? l)
       setResults((r) => (r ? { ...r, items: r.items.filter((m) => m.id !== what.memory.id) } : r))
       setFocusTo({ key: target, then: t('memory.deleted') })
       await refreshNotebooks(file)
-    } else if (what.kind === 'deleteTests') {
+      return
+    }
+    closeDialog()
+    if (what.kind === 'deleteTests') {
       const reply = await run(() => api.deleteTests(file, what.notebook))
       if (!reply) return
       // Senza più prove il pulsante da cui si è partiti sparisce: il fuoco va sul quaderno nello stesso disegno.
@@ -693,6 +703,7 @@ export function Memory(props: {
               okText={open.kind === 'delete' ? t('memory.delete') : open.kind === 'deleteTests' ? t('memory.deleteTests') : t('memory.deleteNotebook')}
               onConfirm={() => guard(openerKey, confirmed)}
               onClose={closeDialog}
+              returnFocus={() => !focusElsewhere.current}
             />
           ),
           document.body,
@@ -859,10 +870,18 @@ function MemoryList(props: {
 }
 
 /** Una conferma: il fuoco parte da Annulla, la frase dice che cosa si perde. */
-function ConfirmDialog(props: { t: Translate; title: string; text: string; okText: string; onConfirm: () => void; onClose: () => void }) {
+function ConfirmDialog(props: {
+  t: Translate
+  title: string
+  text: string
+  okText: string
+  onConfirm: () => void
+  onClose: () => void
+  returnFocus?: () => boolean
+}) {
   const textId = useId()
   return (
-    <Dialog title={props.title} describedBy={textId} onClose={props.onClose}>
+    <Dialog title={props.title} describedBy={textId} onClose={props.onClose} returnFocus={props.returnFocus}>
       <p id={textId}>{props.text}</p>
       <div className="dialog-actions">
         <button type="button" data-autofocus onClick={props.onClose}>

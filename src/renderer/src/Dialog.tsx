@@ -53,8 +53,15 @@ export function Dialog(props: {
   describedBy?: string
   /** Ctrl+Invio, da qualunque punto della finestra: come Esc per onClose. */
   onConfirm?: () => void
+  /**
+   * Chiesto alla chiusura (si usa quella data all'apertura): false se il fuoco non deve tornare a chi ha aperto la
+   * finestra, perché sparisce nello stesso momento e il fuoco va altrove (un ricordo eliminato: va al vicino).
+   */
+  returnFocus?: () => boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // Quella data all'apertura: si chiede alla chiusura, quindi deve leggere uno stato che non passa dal disegno.
+  const returnFocus = useRef(props.returnFocus)
   const titleId = useId()
   const descriptionId = useId()
 
@@ -72,11 +79,12 @@ export function Dialog(props: {
         ? handoff.to
         : document.querySelector<HTMLElement>('[data-page-title]')
     handoff.to = null
+    const shouldReturn = returnFocus.current
     const box = ref.current
     const first = box?.querySelector<HTMLElement>('[data-autofocus]') ?? (box ? reachable(box)[0] : undefined)
     first?.focus()
     return () => {
-      if (!opener?.isConnected) return
+      if (!opener?.isConnected || shouldReturn?.() === false) return
       opener.focus()
       if (document.activeElement === opener) return
       handoff.to = opener
