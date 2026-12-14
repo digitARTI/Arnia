@@ -910,6 +910,14 @@ export class Store {
     })
   }
 
+  /** I codici dei ricordi di un quaderno (solo quelli di prova se `testsOnly`), per dire ai vettori che cosa se ne va. */
+  memoryIdsOf(projectId: string, notebook: string, testsOnly: boolean): string[] {
+    const rows = this.db
+      .prepare('SELECT id FROM memories WHERE project_id = ? AND notebook = ? AND (? = 0 OR test = 1) ORDER BY seq')
+      .all(projectId, notebook, testsOnly ? 1 : 0) as { id: string }[]
+    return rows.map((r) => r.id)
+  }
+
   deleteTestMemories(projectId: string, notebook: string): number {
     return Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook).changes)
   }

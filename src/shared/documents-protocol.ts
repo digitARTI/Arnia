@@ -4,7 +4,7 @@
 //
 //   principale → documenti (ognuno con `id`, la risposta è `reply` con `re` uguale):
 //     hello · project.open · project.close · search · status · skipped · pause · resume · rebuild · extract ·
-//     documentText · keywordIn · memory.upsert · memory.delete · memory.sync · memory.nearest · cancel · shutdown
+//     documentText · keywordIn · memory.upsert · memory.delete · memory.drop · memory.sync · memory.nearest · cancel · shutdown
 //   documenti → principale: reply · status.changed · log
 import { z } from 'zod'
 import { MEMORY_MAX_CHARS } from './memory'
@@ -95,6 +95,8 @@ export const toDocuments = z.discriminatedUnion('type', [
     end: z.boolean(),
     items: z.array(z.strictObject({ id: memoryId, fingerprint: memoryFingerprint })).max(5000),
   }),
+  /** Chiude l'archivio dei vettori del progetto (cancellato: il principale ne toglie poi il file). */
+  z.strictObject({ type: z.literal('memory.drop'), id, projectId: memoryProject }),
   z.strictObject({
     type: z.literal('memory.nearest'),
     id,
@@ -166,6 +168,7 @@ export const replyBodies = {
   keywordIn: z.array(z.strictObject({ path: z.string(), page: z.number().int().nullable(), text: z.string() })).max(1000),
   'memory.upsert': empty,
   'memory.delete': empty,
+  'memory.drop': empty,
   'memory.sync': z.strictObject({ missing: z.array(memoryId).max(5000) }),
   /** Con l'impronta di ogni vettore: il motore scarta quelli di un ricordo cambiato dopo. */
   'memory.nearest': z.strictObject({ items: z.array(z.strictObject({ id: memoryId, fingerprint: memoryFingerprint })).max(200), vectors: memoryVectors }),

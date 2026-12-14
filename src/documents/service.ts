@@ -498,6 +498,18 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         for (const id of message.ids) memorySeen.get(message.projectId)?.delete(id)
         ;(await memoryStore(message.projectId)).delete(message.ids)
         return {}
+      case 'memory.drop': {
+        // In fila con gli aggiornamenti in corso: nessuno deve riaprire l'archivio subito dopo.
+        const run = async () => {
+          memorySeen.delete(message.projectId)
+          memoryStores.get(message.projectId)?.close()
+          memoryStores.delete(message.projectId)
+        }
+        const next = memoryChain.then(run, run)
+        memoryChain = next.catch(() => undefined)
+        await next
+        return {}
+      }
       case 'memory.sync': {
         const { projectId } = message
         if (message.start) memorySeen.set(projectId, new Set())

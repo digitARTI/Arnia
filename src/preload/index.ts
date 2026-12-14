@@ -140,4 +140,18 @@ contextBridge.exposeInMainWorld('arnia', {
     // `{ projectFile, status }`, dal processo dei documenti.
     onStatus: (handler: (message: unknown) => void) => listen('documents:status', handler),
   },
+  // La memoria di un progetto (quaderni e ricordi), indicato con il nome del suo file nella cartella dei progetti.
+  memory: {
+    notebooks: (projectFile: string) => ipcRenderer.invoke('memory:notebooks', projectFile),
+    list: (projectFile: string, notebook: string, before?: { at: number; id: string } | null) => ipcRenderer.invoke('memory:list', projectFile, notebook, before ?? null),
+    get: (projectFile: string, memoryId: string) => ipcRenderer.invoke('memory:get', projectFile, memoryId),
+    add: (projectFile: string, notebook: string, text: string) => ipcRenderer.invoke('memory:add', projectFile, notebook, text),
+    update: (projectFile: string, memoryId: string, text: string) => ipcRenderer.invoke('memory:update', projectFile, memoryId, text),
+    delete: (projectFile: string, memoryId: string) => ipcRenderer.invoke('memory:delete', projectFile, memoryId),
+    search: (projectFile: string, notebook: string, question: string, limit?: number) => ipcRenderer.invoke('memory:search', projectFile, notebook, question, limit),
+    createNotebook: (projectFile: string, notebook: string) => ipcRenderer.invoke('memory:createNotebook', projectFile, notebook),
+    deleteTests: (projectFile: string, notebook: string) => ipcRenderer.invoke('memory:deleteTests', projectFile, notebook),
+    renameNotebook: (projectFile: string, from: string, to: string) => ipcRenderer.invoke('memory:renameNotebook', projectFile, from, to),
+    deleteNotebook: (projectFile: string, notebook: string) => ipcRenderer.invoke('memory:deleteNotebook', projectFile, notebook),
+  },
 })

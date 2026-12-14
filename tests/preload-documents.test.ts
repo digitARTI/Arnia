@@ -67,3 +67,24 @@ describe('preload dei Documenti', () => {
     expect(got).toEqual([message])
   })
 })
+
+describe('preload della memoria', () => {
+  it('ogni funzione porta al suo canale con il file del progetto', async () => {
+    const memory = exposed.memory as unknown as Record<string, (...args: unknown[]) => unknown>
+    const call = async (name: string, ...args: unknown[]) => {
+      await memory[name](...args)
+      return calls.at(-1)
+    }
+    expect(await call('notebooks', 'a')).toEqual({ kind: 'invoke', channel: 'memory:notebooks', args: ['a'] })
+    expect(await call('list', 'a', 'q')).toEqual({ kind: 'invoke', channel: 'memory:list', args: ['a', 'q', null] })
+    expect(await call('get', 'a', 'm')).toEqual({ kind: 'invoke', channel: 'memory:get', args: ['a', 'm'] })
+    expect(await call('add', 'a', 'q', 't')).toEqual({ kind: 'invoke', channel: 'memory:add', args: ['a', 'q', 't'] })
+    expect(await call('update', 'a', 'm', 't')).toEqual({ kind: 'invoke', channel: 'memory:update', args: ['a', 'm', 't'] })
+    expect(await call('delete', 'a', 'm')).toEqual({ kind: 'invoke', channel: 'memory:delete', args: ['a', 'm'] })
+    expect(await call('search', 'a', 'q', 'x', 5)).toEqual({ kind: 'invoke', channel: 'memory:search', args: ['a', 'q', 'x', 5] })
+    expect(await call('createNotebook', 'a', 'q')).toEqual({ kind: 'invoke', channel: 'memory:createNotebook', args: ['a', 'q'] })
+    expect(await call('deleteTests', 'a', 'q')).toEqual({ kind: 'invoke', channel: 'memory:deleteTests', args: ['a', 'q'] })
+    expect(await call('renameNotebook', 'a', 'q', 'r')).toEqual({ kind: 'invoke', channel: 'memory:renameNotebook', args: ['a', 'q', 'r'] })
+    expect(await call('deleteNotebook', 'a', 'q')).toEqual({ kind: 'invoke', channel: 'memory:deleteNotebook', args: ['a', 'q'] })
+  })
+})

@@ -337,4 +337,65 @@ describe('la memoria nel motore', () => {
     expect(memoryStep(r, long.runId)).toEqual([{ notebook: 'principale', saved: true, cut: true }])
     expect([...all(store, 'vuoto')[0].text]).toHaveLength(8000)
   })
+
+  describe('le richieste della sezione', () => {
+    const changed = (r: Rig) => r.received.filter((m) => m.type === 'memory.changed')
+
+    it('scrive, modifica e cancella: ogni modifica avvisa i vettori', async () => {
+      const { r, store } = await rig()
+      const at = Date.UTC(2026, 11, 14)
+      const added = (await r.request({ type: 'memory.add', projectId: 'sez', notebook: 'principale', text: 'Rossi vuole lo sconto', origin: 'manual', originName: null, runId: null, test: false, at })) as { id: string; fingerprint: string }
+      expect(store.memoryById([added.id])[0]).toMatchObject({ origin: 'manual', test: false })
+      expect(changed(r).at(-1)).toMatchObject({ projectId: 'sez', upserts: [{ id: added.id, text: 'Rossi vuole lo sconto', fingerprint: added.fingerprint }], deletes: [] })
+      expect(await r.request({ type: 'memory.get', memoryId: added.id })).toMatchObject({ id: added.id })
+      expect(await r.request({ type: 'memory.get', memoryId: 'sparito' })).toBeNull()
+      const edited = (await r.request({ type: 'memory.update', memoryId: added.id, text: 'Rossi non vuole più lo sconto', at: at + 1 })) as { fingerprint: string }
+      expect(edited.fingerprint).not.toBe(added.fingerprint)
+      expect(changed(r).at(-1)).toMatchObject({ upserts: [{ id: added.id, fingerprint: edited.fingerprint }] })
+      expect(await r.request({ type: 'memory.update', memoryId: 'sparito', text: 'x', at })).toBeNull()
+      const before = changed(r).length
+      expect(await r.request({ type: 'memory.delete', memoryId: added.id })).toEqual({ ok: true })
+      expect(changed(r).at(-1)).toMatchObject({ upserts: [], deletes: [added.id] })
+      expect(await r.request({ type: 'memory.delete', memoryId: added.id })).toEqual({ ok: false })
+      expect(changed(r).length).toBe(before + 1)
+    })
+
+    it('quaderni: elenco, pagine, prove, rinomina, cancellazione, e tutto per progetto', async () => {
+      const { r, store } = await rig()
+      const at = Date.UTC(2026, 11, 14)
+      const a = seed(store, 'quad', 'Uno', { at })
+      const t = seed(store, 'quad', 'Prova', { at: at + 1, test: true })
+      seed(store, 'quad', 'Altro', { notebook: 'clienti', at: at + 2 })
+      expect(await r.request({ type: 'memory.createNotebook', projectId: 'quad', notebook: 'vuoto', at })).toEqual({ created: true })
+      expect(await r.request({ type: 'memory.createNotebook', projectId: 'quad', notebook: 'vuoto', at })).toEqual({ created: false })
+      expect(((await r.request({ type: 'memory.notebooks', projectId: 'quad' })) as { items: unknown[] }).items).toEqual([
+        { notebook: 'clienti', count: 1, tests: 0 },
+        { notebook: 'principale', count: 2, tests: 1 },
+        { notebook: 'vuoto', count: 0, tests: 0 },
+      ])
+      const page = (await r.request({ type: 'memory.list', projectId: 'quad', notebook: 'principale', before: null, limit: 1 })) as { items: { id: string }[] }
+      expect(page.items.map((m) => m.id)).toEqual([t.id])
+      const next = (await r.request({ type: 'memory.list', projectId: 'quad', notebook: 'principale', before: { at: at + 1, id: t.id }, limit: 5 })) as { items: { id: string }[] }
+      expect(next.items.map((m) => m.id)).toEqual([a.id])
+      expect(await r.request({ type: 'memory.deleteTests', projectId: 'quad', notebook: 'principale' })).toEqual({ removed: 1 })
+      expect(changed(r).at(-1)).toMatchObject({ projectId: 'quad', upserts: [], deletes: [t.id] })
+      expect(await r.request({ type: 'memory.renameNotebook', projectId: 'quad', from: 'principale', to: 'storico' })).toEqual({ moved: 1 })
+      expect(all(store, 'quad', 'storico').map((m) => m.id)).toEqual([a.id])
+      expect(await r.request({ type: 'memory.deleteNotebook', projectId: 'quad', notebook: 'storico' })).toEqual({ removed: 1 })
+      expect(changed(r).at(-1)).toMatchObject({ upserts: [], deletes: [a.id] })
+      expect(await r.request({ type: 'memory.purge', projectId: 'quad' })).toEqual({ removed: 1 })
+      expect(((await r.request({ type: 'memory.notebooks', projectId: 'quad' })) as { items: unknown[] }).items).toEqual([])
+    })
+
+    it('la ricerca della sezione include le prove e ogni esecuzione, e usa i vettori come il richiamo', async () => {
+      const { r, store } = await rig()
+      const old = seed(store, 'cerca', 'Il preventivo per Rossi è pronto', { runId: 'r1' })
+      const test = seed(store, 'cerca', 'Il preventivo di prova per Bianchi', { test: true, at: Date.UTC(2026, 11, 14) })
+      seed(store, 'cerca', 'Niente a che vedere con altro')
+      const found = (await r.request({ type: 'memory.search', projectId: 'cerca', notebook: 'principale', question: 'preventivo', limit: 5, excludeRun: null, includeTests: true })) as { ids: string[] }
+      expect(found.ids.sort()).toEqual([old.id, test.id].sort())
+      const without = (await r.request({ type: 'memory.search', projectId: 'cerca', notebook: 'principale', question: 'preventivo', limit: 5, excludeRun: 'r1', includeTests: false })) as { ids: string[] }
+      expect(without.ids).toEqual([])
+    })
+  })
 })

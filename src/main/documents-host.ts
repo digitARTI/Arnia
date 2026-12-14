@@ -66,6 +66,7 @@ const TIMEOUTS: Record<DocumentsRequestType, number> = {
   keywordIn: 60_000,
   'memory.upsert': 120_000,
   'memory.delete': 30_000,
+  'memory.drop': 30_000,
   'memory.sync': 120_000,
   'memory.nearest': 60_000,
   cancel: 10_000,
@@ -160,6 +161,11 @@ export class DocumentsHost {
 
   memoryDelete(projectId: string, ids: string[]): Promise<void> {
     return this.request('memory.delete', { projectId, ids }).then(() => undefined)
+  }
+
+  /** Chiude l'archivio dei vettori di un progetto cancellato, per poterne togliere il file. */
+  memoryDrop(projectId: string): Promise<void> {
+    return this.request('memory.drop', { projectId }).then(() => undefined)
   }
 
   /** Un blocco dell'allineamento: risponde con i ricordi i cui vettori mancano o sono vecchi. */

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // I vettori dei ricordi nel processo dei Documenti: archivio a parte, embedder finto.
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Embedder } from '../src/documents/embedder'
@@ -92,6 +92,17 @@ describe('i vettori dei ricordi', () => {
     expect(idsOf(reply).sort()).toEqual(['a', 'b'])
     const none = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: [] })
     expect(idsOf(none)).toEqual([])
+  })
+
+  it('drop chiude l\'archivio del progetto: il file si può togliere e un nuovo uso lo ricrea vuoto', async () => {
+    const { request, userData } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    expect((await request('memory.drop', { projectId: 'p1' })).ok).toBe(true)
+    rmSync(join(userData, 'memoria-vettori', 'p1.sqlite'), { force: true })
+    // Un progetto mai aperto non è un errore.
+    expect((await request('memory.drop', { projectId: 'mai-aperto' })).ok).toBe(true)
+    const near = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
+    expect(idsOf(near)).toEqual([])
   })
 
   it('delete toglie i vettori', async () => {

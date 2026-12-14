@@ -25,6 +25,7 @@ import { ToolGate } from './gate'
 import { Grants } from './grants'
 import { createAutomationHandlers, type AutomationHandlers } from './handlers/automations'
 import { createDocumentsHandlers } from './handlers/documents'
+import { createMemoryHandlers } from './handlers/memory'
 import { automationsChangedHere, createRunHandlers, engineGaveUp } from './handlers/runs'
 import { createToolHandlers, type ToolHandlers } from './handlers/tools'
 import { createTriggerHandlers } from './handlers/triggers'
@@ -364,6 +365,27 @@ export function registerServices(): Services {
   ipcMain.handle('documents:pause', (_event, file: unknown) => documentsHandlers['documents:pause'](file))
   ipcMain.handle('documents:resume', (_event, file: unknown) => documentsHandlers['documents:resume'](file))
   ipcMain.handle('documents:rebuild', (_event, file: unknown) => documentsHandlers['documents:rebuild'](file))
+  // La memoria dei progetti: i ricordi stanno nell'archivio del motore (il motore, creato più sotto, si lega dopo).
+  const memoryHandlers = createMemoryHandlers({
+    userData,
+    t: () => t,
+    projects: projectStore,
+    engine: { request: (type, body, timeout) => engineCalls.request(type, body, timeout) },
+    documents,
+  })
+  ipcMain.handle('memory:notebooks', (_event, file: unknown) => memoryHandlers['memory:notebooks'](file))
+  ipcMain.handle('memory:list', (_event, file: unknown, notebook: unknown, before: unknown) => memoryHandlers['memory:list'](file, notebook, before))
+  ipcMain.handle('memory:get', (_event, file: unknown, id: unknown) => memoryHandlers['memory:get'](file, id))
+  ipcMain.handle('memory:add', (_event, file: unknown, notebook: unknown, text: unknown) => memoryHandlers['memory:add'](file, notebook, text))
+  ipcMain.handle('memory:update', (_event, file: unknown, id: unknown, text: unknown) => memoryHandlers['memory:update'](file, id, text))
+  ipcMain.handle('memory:delete', (_event, file: unknown, id: unknown) => memoryHandlers['memory:delete'](file, id))
+  ipcMain.handle('memory:search', (_event, file: unknown, notebook: unknown, question: unknown, limit: unknown) =>
+    memoryHandlers['memory:search'](file, notebook, question, limit),
+  )
+  ipcMain.handle('memory:createNotebook', (_event, file: unknown, notebook: unknown) => memoryHandlers['memory:createNotebook'](file, notebook))
+  ipcMain.handle('memory:deleteTests', (_event, file: unknown, notebook: unknown) => memoryHandlers['memory:deleteTests'](file, notebook))
+  ipcMain.handle('memory:renameNotebook', (_event, file: unknown, from: unknown, to: unknown) => memoryHandlers['memory:renameNotebook'](file, from, to))
+  ipcMain.handle('memory:deleteNotebook', (_event, file: unknown, notebook: unknown) => memoryHandlers['memory:deleteNotebook'](file, notebook))
   // Gli archivi dei progetti eliminati, una volta all'avvio. Solo se ogni file della cartella si legge: di un file
   // rovinato non si sa il codice, e il suo archivio non si deve cancellare. I progetti aperti in questa sessione
   // valgono vivi anche se il loro file non sta (più) nella cartella; e quelli il cui file registrato c'è ancora.
@@ -372,7 +394,7 @@ export function registerServices(): Services {
       const { ids, complete } = await projectStore.liveIds()
       if (!complete) return
       for (const id of [...documentsHandlers.openIds(), ...follow.ids()]) ids.add(id)
-      await sweepOrphans(
+      const deleted = await sweepOrphans(
         userData,
         ids,
         Date.now(),
@@ -384,6 +406,11 @@ export function registerServices(): Services {
         // Una cartella dei progetti che ora non si legge tutta vale come «vivo»: nel dubbio non si cancella.
         async (id) => documentsHandlers.openIds().includes(id) || follow.ids().includes(id) || (await liveAtDeletion(() => projectStore.liveIds(), id)),
       )
+      // Solo i progetti davvero cancellati: anche la loro memoria (ricordi e vettori) se ne va. Aspetta il motore.
+      if (deleted.length > 0) {
+        await engine.ready().catch(() => undefined)
+        for (const id of deleted) await memoryHandlers.purge(id)
+      }
     } catch {
       // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.
     }

@@ -378,19 +378,62 @@ export class Engine {
       case 'memory.texts':
         return this.reply(message.id, { items: this.store?.memoryById(message.ids) ?? [] })
       case 'memory.notebooks':
+        return this.reply(message.id, { items: this.store?.notebooksOf(message.projectId) ?? [] })
       case 'memory.list':
+        return this.reply(message.id, { items: this.store?.memoriesOf(message.projectId, message.notebook, message.before, message.limit) ?? [] })
       case 'memory.get':
-      case 'memory.add':
-      case 'memory.update':
-      case 'memory.delete':
-      case 'memory.search':
+        return this.reply(message.id, this.store?.memoryById([message.memoryId])[0] ?? null)
+      case 'memory.add': {
+        const store = this.store
+        if (!store) return this.reply(message.id, { ok: false, code: 'no-archive' })
+        const { id: _id, type: _type, v: _v, ...entry } = message
+        const row = store.addMemory(entry)
+        this.memoryChanged(row.projectId, [row], [])
+        return this.reply(message.id, row)
+      }
+      case 'memory.update': {
+        const row = this.store?.updateMemory(message.memoryId, message.text, message.at) ?? null
+        if (row) this.memoryChanged(row.projectId, [row], [])
+        return this.reply(message.id, row)
+      }
+      case 'memory.delete': {
+        const row = this.store?.memoryById([message.memoryId])[0]
+        const ok = row !== undefined && this.store!.deleteMemory(message.memoryId)
+        if (row && ok) this.memoryChanged(row.projectId, [], [row.id])
+        return this.reply(message.id, { ok })
+      }
+      case 'memory.search': {
+        // Come il richiamo di un modulo: parole e significato fusi; nella sezione anche i ricordi di prova e di ogni esecuzione.
+        const { memories } = await this.recall(
+          message.projectId,
+          message.notebook,
+          message.question,
+          message.limit,
+          { excludeRun: message.excludeRun, includeTests: message.includeTests },
+          new AbortController().signal,
+        )
+        return this.reply(message.id, { ids: memories.map((m) => m.id) })
+      }
       case 'memory.createNotebook':
-      case 'memory.deleteTests':
+        return this.reply(message.id, { created: this.store?.createNotebook(message.projectId, message.notebook, message.at) ?? false })
+      case 'memory.deleteTests': {
+        const ids = this.store?.memoryIdsOf(message.projectId, message.notebook, true) ?? []
+        const removed = this.store?.deleteTestMemories(message.projectId, message.notebook) ?? 0
+        this.memoryChanged(message.projectId, [], ids)
+        return this.reply(message.id, { removed })
+      }
       case 'memory.renameNotebook':
-      case 'memory.deleteNotebook':
+        // I vettori stanno per codice del ricordo: cambiare quaderno non li tocca.
+        return this.reply(message.id, { moved: this.store?.renameNotebook(message.projectId, message.from, message.to) ?? 0 })
+      case 'memory.deleteNotebook': {
+        const ids = this.store?.memoryIdsOf(message.projectId, message.notebook, false) ?? []
+        const removed = this.store?.deleteNotebook(message.projectId, message.notebook) ?? 0
+        this.memoryChanged(message.projectId, [], ids)
+        return this.reply(message.id, { removed })
+      }
       case 'memory.purge':
-        // Il protocollo c'è (src/shared/protocol.ts); i gestori arrivano con il lavoro sul motore della memoria.
-        return this.reply(message.id, { ok: false, code: 'not-implemented' })
+        // I vettori di un progetto cancellato se ne vanno con il loro archivio (il principale, memory.drop): qui nessun avviso.
+        return this.reply(message.id, { removed: this.store?.purgeMemories(message.projectId) ?? 0 })
       default: {
         // Ogni richiesta del protocollo ha il suo caso: qui non arriva niente (il compilatore lo controlla).
         const unexpected: never = message
@@ -1068,6 +1111,14 @@ export class Engine {
     return Number.isSafeInteger(pruned) && pruned > 0 ? { ...result, prunedOverCap: pruned } : result
   }
 
+  /** Dice al principale quali vettori rifare e quali togliere (a blocchi: lo schema ne accetta al più 200 e 5000). */
+  private memoryChanged(projectId: string, upserts: { id: string; text: string; fingerprint: string }[], deletes: string[]): void {
+    for (let i = 0; i < upserts.length; i += 200) {
+      this.send({ type: 'memory.changed', projectId, upserts: upserts.slice(i, i + 200).map(({ id, text, fingerprint }) => ({ id, text, fingerprint })), deletes: [] })
+    }
+    for (let i = 0; i < deletes.length; i += 5000) this.send({ type: 'memory.changed', projectId, upserts: [], deletes: deletes.slice(i, i + 5000) })
+  }
+
   /**
    * I quaderni della memoria per un'esecuzione. Il ricordo si scrive nell'archivio prima di tutto; poi i vettori si
    * aggiornano dal principale, senza aspettare (memory.changed). Il richiamo esclude sempre questa esecuzione.
@@ -1092,7 +1143,7 @@ export class Engine {
           test,
           at: this.now(),
         })
-        this.send({ type: 'memory.changed', projectId: row.projectId, upserts: [{ id: row.id, text: row.text, fingerprint: row.fingerprint }], deletes: [] })
+        this.memoryChanged(row.projectId, [row], [])
         return { cut: clampMemory(req.text).cut }
       },
     }
@@ -1108,7 +1159,7 @@ export class Engine {
     notebook: string,
     question: string,
     limit: number,
-    scope: { excludeRun: string; includeTests: boolean },
+    scope: { excludeRun: string | null; includeTests: boolean },
     signal: AbortSignal,
   ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors | null }> {
     const store = this.store
