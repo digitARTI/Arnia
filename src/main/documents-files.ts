@@ -235,15 +235,38 @@ export async function seedProjectFile(userData: string, projectId: string, path:
   await recordProjectFile(userData, projectId, path, true).catch(() => undefined)
 }
 
-/** Come seedProjectFile, con il codice letto dal file (i recenti fuori dalla cartella dei progetti). Mai un errore. */
-export async function seedProjectFromFile(userData: string, path: string): Promise<void> {
+/**
+ * Il testo di un file di progetto, entro `timeoutMs`: `gone` se il file non c'è (ma la sua cartella sì) o non è un
+ * progetto; `unknown` se non si sa (un disco staccato, un errore, un disco di rete che non risponde in tempo).
+ */
+export async function readProjectWithin(path: string, timeoutMs: number): Promise<{ text: string } | 'gone' | 'unknown'> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<'unknown'>((done) => (timer = setTimeout(() => done('unknown'), timeoutMs)))
+  const read = (async (): Promise<{ text: string } | 'gone' | 'unknown'> => {
+    if (!isAbsolute(path)) return 'gone'
+    const info = await stat(path).catch((error: NodeJS.ErrnoException) => (error?.code === 'ENOENT' ? null : undefined))
+    if (info === undefined) return 'unknown'
+    if (info === null) return (await stat(dirname(path)).then((p) => p.isDirectory(), () => false)) ? 'gone' : 'unknown'
+    if (!info.isFile() || info.size > MAX_PROJECT_BYTES) return 'gone'
+    return readFile(path, 'utf8').then((text) => ({ text }), () => 'unknown' as const)
+  })()
   try {
-    if (!isAbsolute(path) || (await stat(path)).size > MAX_PROJECT_BYTES) return
-    const id = idOfText(await readFile(path, 'utf8'))
-    if (isProjectId(id)) await seedProjectFile(userData, id, path)
-  } catch {
-    // Mancante o illeggibile: nulla da registrare.
+    return await Promise.race([read, late])
+  } finally {
+    clearTimeout(timer)
   }
+}
+
+/**
+ * Come seedProjectFile, con il codice letto dal file (i recenti fuori dalla cartella dei progetti), entro `timeoutMs`.
+ * Falso se il file non ha risposto o non si sa: allora non si registra nulla. Mai un errore.
+ */
+export async function seedProjectFromFile(userData: string, path: string, timeoutMs = 2000): Promise<boolean> {
+  const read = await readProjectWithin(path, timeoutMs)
+  if (read === 'unknown') return false
+  const id = read === 'gone' ? null : idOfText(read.text)
+  if (isProjectId(id)) await seedProjectFile(userData, id, path)
+  return true
 }
 
 /** Un codice di progetto valido (lo stesso controllo di src/shared/project.ts). */

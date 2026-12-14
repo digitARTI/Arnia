@@ -26,7 +26,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { newProjectId, type IdentityNotice } from '../shared/project-files'
-import { hasProjectDir, isProjectId, recordedProjectPaths, seedProjectFile, seedProjectFromFile } from './documents-files'
+import { hasProjectDir, isProjectId, readProjectWithin, recordedProjectPaths, seedProjectFile, seedProjectFromFile } from './documents-files'
 
 /** Un file più grande non è un progetto (come in project-store.ts). */
 const MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -34,8 +34,10 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_DEPTH = 5
 /** Quante sostituzioni non salvate si ricordano: oltre, le più vecchie escono. */
 const MAX_CHANGED = 200
-/** Per quanti file si ricordano gli inclusi approvati: oltre, i più vecchi escono (e i loro inclusi cambieranno). */
+/** Per quanti file si ricordano gli inclusi approvati: oltre, quelli non aperti né salvati da più tempo escono. */
 const MAX_APPROVED = 1000
+/** Quanto si aspetta un file all'avvio (un disco di rete che non risponde): poi si salta. */
+const SEED_TIMEOUT_MS = 2000
 
 export type Claimed = { text: string; identity?: IdentityNotice }
 export type ProjectIdentity = ReturnType<typeof createProjectIdentity>
@@ -155,7 +157,8 @@ function parsed(text: string): Json | null {
   }
 }
 
-export function createProjectIdentity(userData: string) {
+export function createProjectIdentity(userData: string, opts: { maxApproved?: number } = {}) {
+  const maxApproved = opts.maxApproved ?? MAX_APPROVED
   /** I file che hanno ricevuto codici nuovi non ancora salvati: il codice sul disco e la sostituzione. */
   const changesFile = join(userData, 'codici-nuovi.json')
   const changed = readChanges(changesFile)
@@ -171,14 +174,18 @@ export function createProjectIdentity(userData: string) {
     writeJson(changesFile, Object.fromEntries([...changed].map(([path, c]) => [path, { id: c.id, ids: Object.fromEntries(c.ids), identity: c.identity }])))
   }
   const storeApproved = () => {
-    while (approved.size > MAX_APPROVED) approved.delete(approved.keys().next().value!)
+    while (approved.size > maxApproved) approved.delete(approved.keys().next().value!)
     writeJson(approvedFile, Object.fromEntries([...approved].map(([path, ids]) => [path, [...ids]])))
   }
-  /** Gli inclusi approvati per un file diventano `ids`; si scrive solo se cambia qualcosa. */
+  /**
+   * Gli inclusi approvati per un file diventano `ids`, e il file torna il più recente (esce per ultimo). Si scrive solo
+   * se cambia qualcosa, anche solo il posto.
+   */
   const approve = (key: string, ids: ReadonlySet<string>) => {
     const before = approved.get(key)
     if (!before && ids.size === 0) return
-    if (before && before.size === ids.size && [...ids].every((id) => before.has(id))) return
+    const last = [...approved.keys()].at(-1) === key
+    if (last && before && before.size === ids.size && [...ids].every((id) => before.has(id))) return
     approved.delete(key)
     approved.set(key, new Set(ids))
     storeApproved()
@@ -302,21 +309,20 @@ export function createProjectIdentity(userData: string) {
      * Una volta sola, al primo avvio dopo questo cambiamento: gli inclusi dei file già presenti (cartella dei progetti,
      * recenti) sono approvati, perché c'erano prima e sono della persona.
      */
-    async migrate(paths: readonly string[]): Promise<void> {
+    async migrate(paths: readonly string[], how: { listed: boolean; timeoutMs?: number } = { listed: true }): Promise<void> {
       if (existsSync(migratedMark)) return
+      // Il segno si scrive solo se si è letto tutto: la cartella dei progetti (`listed`) e ogni file, o si sa che non
+      // c'è più. Altrimenti (cartella staccata, disco che non risponde) si riprova al prossimo avvio.
+      let complete = how.listed
       for (const path of paths) {
-        try {
-          const info = await stat(path)
-          if (!info.isFile() || info.size > MAX_FILE_BYTES) continue
-          const raw = parsed(await readFile(path, 'utf8'))
-          if (!raw) continue
-          const key = resolve(path)
-          approve(key, new Set([...(approved.get(key) ?? []), ...includedIds(raw)]))
-        } catch {
-          // Mancante o illeggibile: nulla da approvare.
-        }
+        const read = await readProjectWithin(path, how.timeoutMs ?? SEED_TIMEOUT_MS)
+        if (read === 'unknown') complete = false
+        const raw = read === 'gone' || read === 'unknown' ? null : parsed(read.text)
+        if (!raw) continue
+        const key = resolve(path)
+        approve(key, new Set([...(approved.get(key) ?? []), ...includedIds(raw)]))
       }
-      writeJson(migratedMark, { at: new Date().toISOString() })
+      if (complete) writeJson(migratedMark, { at: new Date().toISOString() })
     },
 
     /** Chi apre aspetta `work` (la semina all'avvio) prima di decidere. */
@@ -337,12 +343,18 @@ export function seedKnownProjects(
   userData: string,
   recent: readonly string[],
   folderFiles: () => Promise<readonly { path: string; id: string }[]>,
+  opts: { timeoutMs?: number } = {},
 ): Promise<void> {
+  const timeoutMs = opts.timeoutMs ?? SEED_TIMEOUT_MS
   const work = (async () => {
-    const folder = await folderFiles().catch(() => [])
-    for (const path of recent) await seedProjectFromFile(userData, path)
-    for (const { path, id } of folder) await seedProjectFile(userData, id, path)
-    await identity.migrate([...recent, ...folder.map((f) => f.path)])
+    // La cartella dei progetti ha più tempo (tanti file); se non risponde vale come non letta.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), timeoutMs * 10)))
+    const folder = await Promise.race([folderFiles().catch(() => null), late]).finally(() => clearTimeout(timer))
+    // Un file che non risponde in tempo si salta: né registrato né approvato.
+    for (const path of recent) await seedProjectFromFile(userData, path, timeoutMs)
+    for (const { path, id } of folder ?? []) await seedProjectFile(userData, id, path)
+    await identity.migrate([...recent, ...(folder ?? []).map((f) => f.path)], { listed: folder !== null, timeoutMs })
   })().catch(() => undefined)
   identity.after(work)
   return work

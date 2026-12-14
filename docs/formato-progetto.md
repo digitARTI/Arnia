@@ -43,6 +43,8 @@ Limiti noti:
 
 - **Il progetto vero non c'è più.** Se nessun file registrato è ancora il progetto (cestinato, cancellato, spostato su un disco staccato), un file che dichiara quel codice lo tiene e ne ritrova i dati: è la stessa regola che fa seguire i dati a un progetto spostato o ripristinato da una copia, e Arnia non distingue i due casi.
 - **Un file non ancora aperto nella cartella dei progetti.** Un file con il codice di un altro progetto (o con un Sotto-agente con quel codice) messo nella cartella dei progetti tiene vivi per la pulizia i dati di quel codice finché resta lì senza essere aperto: la pulizia legge i codici dai file della cartella. Aperto una volta, vale con i codici nuovi.
+- **Prima dell'aggiornamento.** Al primo avvio dopo questo cambiamento Arnia si fida dei file che trova già tra i recenti e nella cartella dei progetti: un file ostile già lì prima può essere registrato per primo con il codice di un progetto che non era ancora nel registro, e i suoi inclusi sono approvati. Se a quel primo avvio la cartella dei progetti o un recente non si leggono (disco staccato, disco di rete che non risponde entro 2 secondi), la migrazione si riprova all'avvio dopo, e varrà per i file presenti allora.
+- **Copie fatte fuori da Arnia.** Una copia di un proprio progetto fatta nel Finder o in Esplora file, aperta mentre l'originale c'è ancora, riceve un codice nuovo; e i suoi Sotto-agenti e cicli che includono propri progetti ricevono codici nuovi (con l'avviso), perché quel file non è mai stato scritto da Arnia. Per una copia che tiene tutto, usa Duplica.
 
 ## Regole
 
