@@ -406,6 +406,81 @@ describe('la sezione Memoria', () => {
     expect(said).toEqual(['Il quaderno clienti c’era già.'])
   })
 
+  it('i suggerimenti dei quaderni non passano da un progetto all’altro', async () => {
+    const mem = fakeMemory({ memories: sample() })
+    const seen: string[][] = []
+    const { rerender } = await show(mem, { onNotebooks: (names: string[]) => seen.push(names) })
+    await waitFor(() => expect(seen.at(-1)).toEqual(['clienti', 'principale']))
+    // Un progetto senza file: nessun suggerimento.
+    rerender(<Memory t={t} lang="it" api={mem.api} projectFile={null} onNotebooks={(names) => seen.push(names)} />)
+    await waitFor(() => expect(seen.at(-1)).toEqual([]))
+  })
+
+  it('una risposta in ritardo del progetto di prima non entra in quello nuovo', async () => {
+    const a = fakeMemory({ memories: sample() })
+    const b = fakeMemory({ memories: [entry('fornitori', 'Consegna il martedì.')] })
+    let release!: () => void
+    const late = new Promise<void>((resolve) => (release = resolve))
+    const api: MemoryApi = {
+      ...b.api,
+      notebooks: async (file) => {
+        if (file === 'a.arnia.json') {
+          await late
+          return a.api.notebooks(file)
+        }
+        return b.api.notebooks(file)
+      },
+    }
+    const seen: string[][] = []
+    const onNotebooks = (names: string[]) => seen.push(names)
+    const { rerender } = render(<Memory t={t} lang="it" api={api} projectFile="a.arnia.json" onNotebooks={onNotebooks} />)
+    rerender(<Memory t={t} lang="it" api={api} projectFile="b.arnia.json" onNotebooks={onNotebooks} />)
+    await screen.findByRole('option', { name: 'fornitori, 1 ricordo' })
+    release()
+    await settle()
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['fornitori, 1 ricordo'])
+    expect(seen.at(-1)).toEqual(['fornitori'])
+  })
+
+  it('un errore di un canale si mostra e si annuncia con la sua frase', async () => {
+    const broken = fakeMemory()
+    broken.api.notebooks = async () => ({ ok: false, code: 'engine-unavailable' })
+    render(<Memory t={t} lang="it" api={broken.api} projectFile={FILE} />)
+    const said = spoken()
+    expect(await screen.findByText('La Memoria non ha risposto. Riprova tra poco.')).toBeTruthy()
+    await settle()
+    expect(said).toEqual(['La Memoria non ha risposto. Riprova tra poco.'])
+  })
+
+  it('un ricordo sparito nel frattempo: la finestra lo dice e lo annuncia', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    mem.api.update = async () => ({ ok: false, code: 'memory-not-found' })
+    await show(mem)
+    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    const said = spoken()
+    items('Ricordi di clienti')[0].focus()
+    await user.keyboard('{Enter}')
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByRole('textbox'), ' Altro.')
+    await user.click(within(dialog).getByRole('button', { name: 'Salva' }))
+    const sentence = 'Il ricordo non c’è più: forse è stato cancellato.'
+    expect(await within(dialog).findByText(sentence)).toBeTruthy()
+    expect(within(dialog).getByRole('textbox').getAttribute('aria-invalid')).toBe('true')
+    await settle()
+    expect(said).toEqual([sentence])
+  })
+
+  it('rinominare un quaderno vuoto non parla di ricordi che passano', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample(), empty: ['aaa'] })
+    await show(mem)
+    await user.click(screen.getByRole('button', { name: 'Rinomina' }))
+    const dialog = screen.getByRole('dialog', { name: 'Rinominare il quaderno aaa?' })
+    expect(dialog.textContent).not.toContain('ricord')
+    expect(dialog.textContent).toContain('Nessun modulo di questo progetto lo usa.')
+  })
+
   it('senza il file del progetto lo dice', () => {
     const mem = fakeMemory()
     render(<Memory t={t} lang="it" api={mem.api} projectFile={null} />)

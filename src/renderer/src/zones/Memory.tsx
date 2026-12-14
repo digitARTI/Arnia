@@ -148,7 +148,7 @@ export function Memory(props: {
     (reply: MemoryFailure | null) => {
       if (reply?.message) return reply.message
       const key = `memory.error.${reply?.code ?? 'other'}`
-      return t((key in KNOWN ? key : 'memory.error.other') as MessageKey)
+      return t((key in KNOWN ? key : 'memory.error.other') as MessageKey, { max: String(NOTEBOOK_MAX) })
     },
     [t],
   )
@@ -162,10 +162,14 @@ export function Memory(props: {
       } catch {
         reply = null
       }
+      // Nel frattempo la sezione è passata a un altro progetto: la risposta non è più sua.
+      if (outside.current.projectFile !== file) return null
       if (!reply?.ok) {
         const message = failure(reply)
         setError(message)
         say(message)
+        // Senza quaderni letti, nessun suggerimento: non restano quelli di prima.
+        outside.current.onNotebooks?.([])
         return null
       }
       const items = reply.items
@@ -187,6 +191,8 @@ export function Memory(props: {
     setMemories(null)
     setResults(null)
     setError(null)
+    // I suggerimenti del progetto di prima non valgono per questo.
+    outside.current.onNotebooks?.([])
     if (!projectFile) return
     void refreshNotebooks(projectFile)
   }, [projectFile, refreshNotebooks, choose])
@@ -210,7 +216,11 @@ export function Memory(props: {
           say(failure(reply))
         }
       })
-      .catch(() => alive && say(failure(null)))
+      .catch(() => {
+        if (!alive) return
+        setError(failure(null))
+        say(failure(null))
+      })
     return () => {
       alive = false
     }
@@ -358,7 +368,7 @@ export function Memory(props: {
     } catch {
       reply = null
     }
-    if (!reply?.ok) return failure(reply)
+    if (!reply?.ok) return fail(reply)
     setError(null)
     closeDialog()
     const m = reply.memory
@@ -372,6 +382,13 @@ export function Memory(props: {
       setFocusTo({ key: `mem:${m.id}`, then: t('memory.added', { name: what.notebook }) })
     }
     return null
+  }
+
+  /** L'errore di una finestra: resta scritto nella finestra, legato al campo, e si annuncia. */
+  const fail = (reply: MemoryFailure | null) => {
+    const message = failure(reply)
+    say(message)
+    return message
   }
 
   /** Il nome scritto nella finestra di un quaderno: il nome normalizzato o la frase dell'errore. */
@@ -393,7 +410,7 @@ export function Memory(props: {
       } catch {
         reply = null
       }
-      if (!reply?.ok) return failure(reply)
+      if (!reply?.ok) return fail(reply)
       setError(null)
       closeDialog()
       await refreshNotebooks(file, name)
@@ -411,7 +428,7 @@ export function Memory(props: {
     } catch {
       reply = null
     }
-    if (!reply?.ok) return failure(reply)
+    if (!reply?.ok) return fail(reply)
     setError(null)
     closeDialog()
     renames.current = [...renames.current.filter((r) => r.from !== what.notebook), { from: what.notebook, to: name }]
@@ -612,9 +629,12 @@ export function Memory(props: {
               text={
                 open.kind === 'rename'
                   ? [
-                      count(t, 'memory.rename.count', open.count),
+                      // Un quaderno senza ricordi non ne passa nessuno: la frase non serve.
+                      open.count > 0 ? count(t, 'memory.rename.count', open.count) : '',
                       open.users.length > 0 ? t('memory.rename.users', { list: open.users.join(', ') }) : t('memory.rename.noUsers'),
-                    ].join(' ')
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
                   : undefined
               }
               exists={(value) => {
