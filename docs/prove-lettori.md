@@ -156,8 +156,91 @@ da leggere». Con la correzione finale, tutti e due:
 - **Avanzamento** a 19, 79 e 139 secondi («Documenti: 37 di 321», …), poi la fine («Documenti pronti: 318, non
   letti: 3»). Pausa, silenzio e ripresa come prima.
 
+## La sezione Memoria
+
+14 dicembre 2026, su elitedesk, con NVDA 2026.3.2 e con Grillo (la copia di `main` delle prove), uno alla volta. Un
+progetto nella cartella dei progetti con Domanda, Ricordi (quaderno «clienti»), Salva nella memoria (quaderno «idee»)
+e Risposta, e un archivio preparato prima dell'avvio con sei ricordi: quattro in «clienti» (due di prova, uno scritto a
+mano, uno di un'automazione), due in «principale»; «idee» lo nominano solo i moduli. Le scene: F6 fino alla sezione, le
+frecce sui quaderni e sui ricordi, «Nuovo quaderno» chiuso con Esc, il quaderno ancora vuoto, «Leggi e modifica» con
+Ctrl+Invio, Elimina con Canc e dal pulsante, annullato con Esc e confermato, anche sull'ultima voce, la ricerca,
+«Mostra tutti i ricordi», «Cancella i ricordi delle prove», «Rinomina» e poi Ctrl+Z e Ctrl+Y, i suggerimenti dei
+quaderni nelle Proprietà di Ricordi. Accanto alla voce, dalla porta di debug, dove stava il fuoco; per le eliminazioni
+anche ogni focusin e focusout.
+
+### Difetti di Arnia trovati e corretti
+
+| Che cosa si sentiva | Perché | Prova |
+|---|---|---|
+| NVDA: entrati nei ricordi, le frecce leggevano «pulsante, Leggi e modifica il ricordo del …», «Elimina il ricordo del …» e il fuoco restava sulla prima voce; Invio apriva il ricordo sotto il cursore di NVDA, non quello scelto | In un elenco semplice NVDA resta in modalità navigazione e le frecce non arrivano ad Arnia. Ora i ricordi sono una griglia (una riga per ricordo: la cella del testo e quella dei due pulsanti) e NVDA passa in modalità focus | `tests/memory-zone.test.tsx` |
+| Tutti e due: la voce col fuoco diceva anche i nomi dei suoi pulsanti, con la data tre volte («…: Richiesta: qual è l’indirizzo del condominio? Leggi e modifica il ricordo del 14 dic 2026, 12:30 Elimina il ricordo del 14 dic 2026, 12:30, 1 di 4») | Il nome della voce veniva da tutto il suo contenuto. Ora il fuoco è sulla cella del testo, che si chiama solo con il testo | `tests/memory-zone.test.tsx` |
+| NVDA, nella finestra del ricordo: a ogni lettera scritta ridiceva tutta la descrizione («Origine: … Al massimo 8000 caratteri … Adesso: 84. Invio va a capo, Ctrl più Invio salva.», poi 85, 86, …) | Il conteggio dei caratteri era nella descrizione del campo. Ora sta in una riga sua, che si vede ma non descrive il campo | `tests/memory-zone.test.tsx` |
+| Dopo un ricordo eliminato o «Cancella i ricordi delle prove» il fuoco passava dal corpo della pagina prima di arrivare alla voce vicina o al quaderno | La voce (o il pulsante «Cancella i ricordi delle prove», che sparisce con le prove) toglieva il fuoco e solo al disegno dopo il fuoco si spostava. Ora si sposta nello stesso disegno (effetto di layout) | `tests/memory-zone.test.tsx` |
+| Grillo, nella griglia (con la prima correzione): «…, non selezionato» a ogni riga | Le celle di una griglia si possono scegliere. Ora la riga attiva è scelta (la scelta segue il fuoco, come nei quaderni) e Grillo dice solo il testo | `tests/memory-zone.test.tsx` |
+| Grillo, dopo «Cancella i ricordi delle prove» (con una prima correzione che spostava il fuoco prima di rileggere i quaderni): il quaderno due volte, «clienti, 4 ricordi, 2 di prova» e poi «clienti, 2 ricordi» | Il fuoco arrivava sul quaderno prima che cambiasse il conteggio. Con lo spostamento nello stesso disegno si sente una volta, già aggiornato | `tests/memory-zone.test.tsx` |
+
+### Come si comportano i lettori (sull'ultima versione)
+
+- **F6** porta sul quaderno scelto. NVDA: «Memoria, regione, Quaderni: 3, elenco, clienti, 4 ricordi, 2 di prova, 1 di
+  3»; Grillo: «clienti, 4 ricordi, 2 di prova, 1 di 3» (senza il nome della regione, come sempre).
+- **I quaderni** con le frecce, tutti e due: «idee, usato dai moduli, ancora vuoto, 2 di 3», «principale, 2 ricordi,
+  3 di 3»; sull'ultimo la freccia giù tace; Inizio torna a «clienti». Sul quaderno vuoto Tab passa da «Nuovo ricordo»,
+  «Rinomina» (non c'è «Elimina quaderno») alla ricerca e poi alle Proprietà; che non ha ricordi lo dice solo il nome
+  del quaderno.
+- **I ricordi**: Invio sul quaderno porta alla griglia. NVDA: «Ricordi di clienti, tabella, Frecce per passare da un
+  ricordo all’altro, Invio per leggerlo e modificarlo, Canc per eliminarlo., 14 dic 2026, 12:46, esecuzione
+  dall’editor, prova: Richiesta: qual è l’indirizzo del condominio?, riga 1, colonna 1», poi con le frecce il testo e
+  «riga 2», «riga 3»…; Tab: «colonna 2, Leggi e modifica il ricordo del …, pulsante», «Elimina il ricordo del …,
+  pulsante». Grillo dice solo il testo, senza la posizione (con l'elenco di prima diceva «1 di 4») e senza la frase
+  d'aiuto.
+- **«Leggi e modifica»**: NVDA dice titolo, «form», il campo, l'origine, il limite e il testo; scrivendo, solo le
+  lettere. Grillo solo «Testo del ricordo, campo di testo, …» (non dice titolo e descrizione delle finestre). Ctrl+Invio
+  salva: il fuoco torna sulla cella e si sente «Ricordo salvato.».
+- **Elimina** (Canc sulla cella o il pulsante della riga): NVDA «Eliminare questo ricordo?, dialogo, Il ricordo del …,
+  «…», si cancella per sempre., Annulla, pulsante»; Grillo «Annulla, pulsante». Esc chiude al primo colpo (il fuoco è su
+  un pulsante) e torna da dove si era partiti. Confermato: il fuoco va alla riga seguente, o alla precedente se era
+  l'ultima, e si sente «Ricordo eliminato.».
+- **La ricerca**: «1 ricordo trovato per «caldaia».», con tutti e due; il fuoco resta nel campo; «Mostra tutti i
+  ricordi» lo riporta nel campo. Senza soglia di somiglianza, anche «zzzz» trova «4 ricordi»: è la ricerca del modulo
+  Ricordi, che dà sempre i più vicini (voluto, ma chi ascolta può non aspettarselo).
+- **«Cancella i ricordi delle prove»**: NVDA titolo e «Si cancellano per sempre 2 ricordi di prova. Gli altri ricordi
+  restano.», Grillo «Annulla, pulsante». Confermato: «clienti, 2 ricordi, 1 di 3» e «2 ricordi di prova cancellati da
+  clienti.».
+- **«Rinomina»**: NVDA dice titolo e testo della finestra («Il quaderno ha 4 ricordi, che passano al nome nuovo. Il
+  nome cambia anche in questi moduli del progetto: Ricordi. …») e il campo con il nome selezionato. Dopo Invio tutti e
+  due dicono un attimo «Rinomina, pulsante» (il fuoco torna al pulsante mentre si aspetta la risposta), poi il quaderno
+  «clienti abituali, 4 ricordi, 2 di prova» e «Quaderno clienti rinominato clienti abituali. Aggiornato 1 modulo: salva
+  il progetto.». Lo stesso passaggio dal pulsante si sente dopo «Cancella i ricordi delle prove» con Grillo
+  («Cancella i ricordi delle prove, pulsante»): lasciato com'è.
+- **Ctrl+Z dopo «Rinomina»** (il revisore temeva un doppio annuncio): tutti e due dicono le due frasi una volta
+  ciascuna, in quest'ordine, senza interrompersi: «Annullato: nuovo nome del quaderno clienti nei moduli.» e «I moduli
+  usano di nuovo il quaderno clienti; i ricordi restano in clienti abituali. Per riportarli, rinomina clienti abituali
+  in clienti.». Sono due cose diverse (che cosa è stato annullato, e che i ricordi non sono tornati): restano tutte e
+  due. Grillo ridice anche il quaderno col fuoco, perché cambia la posizione («clienti abituali, …, 2 di 4»: «clienti»
+  torna nell'elenco come quaderno dei moduli ancora vuoto). Ctrl+Y: «Ripetuto: nuovo nome del quaderno clienti nei
+  moduli.», senza la seconda frase.
+- **I suggerimenti nelle Proprietà di Ricordi**: NVDA «Quaderno, casella combinata, con completamento automatico,
+  modificabile, Il nome del quaderno dei ricordi. …, clienti»; Grillo «Quaderno, casella combinata, clienti». Con il
+  campo vuoto, le frecce scorrono i suggerimenti ma **nessuno dei due li legge** (NVDA dice «vuoto», Grillo niente);
+  Invio sceglie e si sente il nome scelto («principale»). Difetto aperto: l'elenco dei suggerimenti di Chromium
+  (`datalist`) non arriva ai lettori; per sentirlo servirebbe una casella combinata fatta da Arnia. Il nome si può
+  sempre scrivere, e i quaderni si leggono nella sezione Memoria.
+- Grillo legge il campo vuoto «Quanti ricordi» come «casella numerica, 0» (il valore è vuoto: vale 5).
+- **NVDA dopo una finestra chiusa** rilegge la pagina («fuori di tabella, fuori di regione, principale punto di
+  riferimento, Comandi principali, gruppo, pulsante, Aggiungi modulo, Memoria, regione, …»), come nei Documenti, e dopo
+  un'eliminazione confermata comincia con «Prova memoria — Arnia, documento, sconosciuto» (sull'ultima versione ogni
+  volta; dopo Esc no). Il registro del fuoco dice che il
+  fuoco va dalla finestra alla cella da cui si era partiti e poi alla vicina, senza mai passare dal corpo della pagina:
+  è NVDA che rilegge quando l'editor smette di essere inert. Aperto, come per i Documenti.
+- In un campo NVDA si tiene il primo Esc (vedi sopra); su un pulsante ne basta uno.
+
+### VoiceOver
+
+Da fare: le stesse scene sul Mac di prova, con il ponte nel Terminale.
+
 ## Rifare le prove
 
 Il banco di prova sta fuori dal progetto (è legato a elitedesk, a NVDA installato e alla copia di Grillo):
 un'attività pianificata nella sessione grafica avvia il lettore e Arnia, preme i tasti e scrive un passo per riga.
-Grillo e NVDA si provano uno alla volta, mai insieme.
+Grillo e NVDA si provano uno alla volta, mai insieme. Per la Memoria l'archivio con i ricordi si prepara prima
+dell'avvio con le migrazioni vere del ramo (`src/engine/migrations.ts`) e qualche riga scritta direttamente.
