@@ -9,6 +9,8 @@ import type { FromDocuments } from '../src/shared/documents-protocol'
 import { cartellaTemporanea } from './fixtures/cartelle'
 
 /** Tre «significati»: gatti, auto, cibo. Il testo punta verso la parola chiave che contiene. */
+/** Gli id di una risposta a memory.nearest, nell'ordine dato. */
+const idsOf = (reply: unknown): string[] => (reply as { body: { items: { id: string }[] } }).body.items.map((i) => i.id)
 const TOPICS = ['gatto', 'auto', 'pizza']
 const vec = (text: string) => {
   const v = new Float32Array(3)
@@ -77,7 +79,7 @@ describe('i vettori dei ricordi', () => {
     const { request } = await setup({ embedder: fakeEmbedder('finto-a', seen) })
     expect((await request('memory.upsert', { projectId: 'p1', items })).ok).toBe(true)
     const reply = await request('memory.nearest', { projectId: 'p1', question: 'dov\'è la pizza?', limit: 2, candidates: null })
-    expect(reply).toMatchObject({ ok: true, body: { ids: ['c', expect.any(String)], vectors: 'sqlite-vec' } })
+    expect(reply).toMatchObject({ ok: true, body: { items: [{ id: 'c', fingerprint: fp(3) }, expect.anything()], vectors: 'sqlite-vec' } })
     // I testi vanno all'embedder così come sono: i prefissi passage/query li mette lui.
     expect(seen).toContain('il gatto dorme')
     expect(seen).toContain("dov'è la pizza?")
@@ -87,9 +89,9 @@ describe('i vettori dei ricordi', () => {
     const { request } = await setup()
     await request('memory.upsert', { projectId: 'p1', items })
     const reply = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: ['a', 'b'] })
-    expect((reply as { body: { ids: string[] } }).body.ids.sort()).toEqual(['a', 'b'])
+    expect(idsOf(reply).sort()).toEqual(['a', 'b'])
     const none = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: [] })
-    expect((none as { body: { ids: string[] } }).body.ids).toEqual([])
+    expect(idsOf(none)).toEqual([])
   })
 
   it('delete toglie i vettori', async () => {
@@ -97,7 +99,7 @@ describe('i vettori dei ricordi', () => {
     await request('memory.upsert', { projectId: 'p1', items })
     await request('memory.delete', { projectId: 'p1', ids: ['c'] })
     const reply = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
-    expect((reply as { body: { ids: string[] } }).body.ids).not.toContain('c')
+    expect(idsOf(reply)).not.toContain('c')
   })
 
   it('allinea i vettori mancanti e toglie quelli in più', async () => {
@@ -114,7 +116,7 @@ describe('i vettori dei ricordi', () => {
     })
     expect((reply as { body: { missing: string[] } }).body.missing.sort()).toEqual(['b', 'd'])
     const near = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
-    expect((near as { body: { ids: string[] } }).body.ids).not.toContain('c')
+    expect(idsOf(near)).not.toContain('c')
   })
 
   it('cambio di modello rifà tutto', async () => {
@@ -127,13 +129,13 @@ describe('i vettori dei ricordi', () => {
     expect((sync as { body: { missing: string[] } }).body.missing.sort()).toEqual(['a', 'b', 'c'])
     // I vettori del modello vecchio non rispondono più.
     const near = await second.request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
-    expect((near as { body: { ids: string[] } }).body.ids).toEqual([])
+    expect(idsOf(near)).toEqual([])
   })
 
   it('senza embedder risponde assenti', async () => {
     const { request } = await setup({ embedder: null })
     const near = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
-    expect(near).toMatchObject({ ok: true, body: { ids: [], vectors: 'assenti' } })
+    expect(near).toMatchObject({ ok: true, body: { items: [], vectors: 'assenti' } })
     expect((await request('memory.upsert', { projectId: 'p1', items })).ok).toBe(false)
   })
 
@@ -151,7 +153,7 @@ describe('i vettori dei ricordi', () => {
     const first = await request('memory.sync', { projectId: 'p1', start: true, end: false, items: [{ id: 'a', fingerprint: fp(1) }] })
     expect((first as { body: { missing: string[] } }).body.missing).toEqual([])
     const near = async () =>
-      ((await request('memory.nearest', { projectId: 'p1', question: 'x', limit: 10, candidates: null })) as { body: { ids: string[] } }).body.ids.sort()
+      idsOf(await request('memory.nearest', { projectId: 'p1', question: 'x', limit: 10, candidates: null })).sort()
     expect(await near()).toEqual(['a', 'b', 'c'])
     const last = await request('memory.sync', { projectId: 'p1', start: false, end: true, items: [{ id: 'b', fingerprint: fp(2) }, { id: 'n', fingerprint: fp(5) }] })
     expect((last as { body: { missing: string[] } }).body.missing).toEqual(['n'])
@@ -169,9 +171,9 @@ describe('i vettori dei ricordi', () => {
     const { request } = await setup({ loadVec: () => ({ ok: false, error: 'no' }) })
     await request('memory.upsert', { projectId: 'p1', items })
     const reply = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 1, candidates: null })
-    expect(reply).toMatchObject({ ok: true, body: { ids: ['c'], vectors: 'memoria' } })
+    expect(reply).toMatchObject({ ok: true, body: { items: [{ id: 'c', fingerprint: fp(3) }], vectors: 'memoria' } })
     const some = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: ['a'] })
-    expect(some).toMatchObject({ body: { ids: ['a'] } })
+    expect(some).toMatchObject({ body: { items: [{ id: 'a', fingerprint: fp(1) }] } })
   })
 
   it("un ricordo scritto durante l'allineamento non viene tolto alla fine", async () => {
@@ -182,7 +184,7 @@ describe('i vettori dei ricordi', () => {
     await request('memory.delete', { projectId: 'p1', ids: ['b'] })
     await request('memory.sync', { projectId: 'p1', start: false, end: true, items: [{ id: 'a', fingerprint: fp(1) }] })
     const near = await request('memory.nearest', { projectId: 'p1', question: 'x', limit: 10, candidates: null })
-    expect((near as { body: { ids: string[] } }).body.ids.sort()).toEqual(['a', 'n'])
+    expect(idsOf(near).sort()).toEqual(['a', 'n'])
   })
 
   it('rifare un ricordo non lo duplica, e alla fine i vettori di un altro modello se ne vanno', async () => {
@@ -191,8 +193,8 @@ describe('i vettori dei ricordi', () => {
     await old.request('memory.upsert', { projectId: 'p1', items })
     await old.request('memory.upsert', { projectId: 'p1', items: [{ id: 'a', text: 'ancora il gatto', fingerprint: fp(8) }] })
     const once = await old.request('memory.nearest', { projectId: 'p1', question: 'gatto', limit: 10, candidates: null })
-    expect((once as { body: { ids: string[] } }).body.ids.filter((id) => id === 'a')).toHaveLength(1)
-    expect((once as { body: { ids: string[] } }).body.ids).toHaveLength(3)
+    expect(idsOf(once).filter((id) => id === 'a')).toHaveLength(1)
+    expect(idsOf(once)).toHaveLength(3)
     await old.service.close()
     const next = await setup({ userData, embedder: fakeEmbedder('finto-b') })
     await next.request('memory.upsert', { projectId: 'p1', items: [items[0]] })

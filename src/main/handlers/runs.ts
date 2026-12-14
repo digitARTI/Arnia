@@ -274,7 +274,7 @@ export function createRunHandlers(deps: RunHandlerDeps) {
         }
         case 'memory.nearest': {
           const { projectId, question, limit, candidates } = message
-          const found = deps.memory ? await deps.memory.nearest({ projectId, question, limit, candidates }) : { ids: [], vectors: 'assenti' as const }
+          const found = deps.memory ? await deps.memory.nearest({ projectId, question, limit, candidates }) : { items: [], vectors: 'assenti' as const }
           return engine.reply(message.id, found)
         }
         case 'memory.changed':

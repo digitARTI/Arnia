@@ -23,7 +23,7 @@ function setup(count = 0, missing: (ids: string[]) => string[] = () => []) {
     },
     memoryNearest: async (projectId: string, req: { question: string; limit: number; candidates: string[] | null }) => {
       calls.push({ type: 'nearest', body: { projectId, ...req } })
-      return { ids: req.candidates?.slice(0, 1) ?? [], vectors: 'memoria' as const }
+      return { items: (req.candidates?.slice(0, 1) ?? []).map((x) => ({ id: x, fingerprint: fp(1) })), vectors: 'memoria' as const }
     },
   }
   const all = Array.from({ length: count }, (_, i) => ({ id: id(i), fingerprint: fp(i) }))
@@ -58,13 +58,13 @@ describe('il ponte della memoria', () => {
     // memory.nearest passa i candidati e risponde al motore.
     await runs.engineMessage({ v: 1, type: 'memory.nearest', id: 7, projectId: 'p', notebook: 'principale', question: 'Rossi', limit: 50, candidates: ['a', 'c'] })
     expect(calls.find((c) => c.type === 'nearest')?.body).toEqual({ projectId: 'p', question: 'Rossi', limit: 50, candidates: ['a', 'c'] })
-    expect(replies).toEqual([{ ids: ['a'], vectors: 'memoria' }])
+    expect(replies).toEqual([{ items: [{ id: 'a', fingerprint: fp(1) }], vectors: 'memoria' }])
   })
 
   it('senza processo dei Documenti i vettori sono assenti', async () => {
     const { bridge, documents } = setup()
     documents.memoryNearest = async () => Promise.reject({ code: 'documents-unavailable' })
-    expect(await bridge.nearest({ projectId: 'p', question: 'Rossi', limit: 5, candidates: ['a'] })).toEqual({ ids: [], vectors: 'assenti' })
+    expect(await bridge.nearest({ projectId: 'p', question: 'Rossi', limit: 5, candidates: ['a'] })).toEqual({ items: [], vectors: 'assenti' })
   })
 
   it('al primo uso di un progetto si allinea', async () => {

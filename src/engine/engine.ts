@@ -1128,10 +1128,13 @@ export class Engine {
             'memory.nearest',
             { projectId, notebook: name, question: question.slice(0, 10_000), limit: MEMORY_CANDIDATES, candidates },
             this.deps.memoryWait ?? MEMORY_WAIT,
-          )) as { ids: string[]; vectors: MemoryVectors }
-          // Un vettore conta solo se il suo ricordo è ancora tra i candidati di questo quaderno.
+          )) as { items: { id: string; fingerprint: string }[]; vectors: MemoryVectors }
+          // Un vettore conta solo se il suo ricordo è ancora tra i candidati di questo quaderno, con la stessa impronta:
+          // il vettore di un ricordo cambiato dopo è del testo vecchio, e finché non si rifà non conta.
           const allowed = new Set(candidates)
-          byMeaning = near.ids.filter((id) => allowed.has(id))
+          const hits = near.items.filter((hit) => allowed.has(hit.id))
+          const current = new Map(store.memoryById(hits.map((hit) => hit.id)).map((m) => [m.id, m.fingerprint]))
+          byMeaning = hits.filter((hit) => current.get(hit.id) === hit.fingerprint).map((hit) => hit.id)
           vectors = near.vectors
         } catch {
           // Processo dei Documenti assente, lento o senza modello: si cerca solo per parole.

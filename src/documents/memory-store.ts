@@ -140,8 +140,11 @@ export class MemoryVectorStore {
     this.delete(all.filter((r) => !keep.has(r.id) || (model !== null && r.model !== model)).map((r) => r.id))
   }
 
-  /** Gli id dei `limit` ricordi più vicini (del modello dato), dal più vicino; `candidates` restringe la scelta. */
-  nearest(query: Float32Array, limit: number, model: string, candidates: readonly string[] | null): string[] {
+  /**
+   * I `limit` ricordi più vicini (del modello dato), dal più vicino, con l'impronta del testo da cui è fatto il vettore;
+   * `candidates` restringe la scelta.
+   */
+  nearest(query: Float32Array, limit: number, model: string, candidates: readonly string[] | null): { id: string; fingerprint: string }[] {
     if (query.length !== this.dims) return []
     if (this.vec && candidates === null) {
       // Il modello giusto si sceglie dopo: si chiedono tutti i vicini possibili, poi si tengono i `limit` del modello.
@@ -150,18 +153,18 @@ export class MemoryVectorStore {
       const near = this.db
         .prepare('SELECT rowid, distance FROM memory_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance')
         .all(bytesOf(query), Math.min(total, MAX_K)) as { rowid: number; distance: number }[]
-      const info = this.db.prepare('SELECT id, model FROM memory_map WHERE rowid = ?')
-      const out: string[] = []
+      const info = this.db.prepare('SELECT id, fingerprint, model FROM memory_map WHERE rowid = ?')
+      const out: { id: string; fingerprint: string }[] = []
       for (const n of near) {
-        const row = info.get(BigInt(n.rowid)) as { id: string; model: string } | undefined
-        if (row && row.model === model) out.push(row.id)
+        const row = info.get(BigInt(n.rowid)) as { id: string; fingerprint: string; model: string } | undefined
+        if (row && row.model === model) out.push({ id: row.id, fingerprint: row.fingerprint })
         if (out.length >= limit) break
       }
       return out
     }
     // Con i candidati (o senza sqlite-vec) si misura in JS; con i candidati si leggono solo le loro righe (a gruppi).
-    const from = `SELECT m.id AS id, v.embedding AS embedding FROM memory_map m JOIN ${this.table} v ON v.rowid = m.rowid WHERE m.model = ?`
-    const rows: { id: string; embedding: Uint8Array }[] = []
+    const from = `SELECT m.id AS id, m.fingerprint AS fingerprint, v.embedding AS embedding FROM memory_map m JOIN ${this.table} v ON v.rowid = m.rowid WHERE m.model = ?`
+    const rows: { id: string; fingerprint: string; embedding: Uint8Array }[] = []
     if (candidates === null) {
       rows.push(...(this.db.prepare(from).all(model) as typeof rows))
     } else {
@@ -171,10 +174,10 @@ export class MemoryVectorStore {
         rows.push(...(this.db.prepare(`${from} AND m.id IN (${part.map(() => '?').join(',')})`).all(model, ...part) as typeof rows))
       }
     }
-    const scored: { id: string; distance: number }[] = []
-    for (const r of rows) scored.push({ id: r.id, distance: cosineDistance(query, vectorOf(r.embedding)) })
+    const scored: { id: string; fingerprint: string; distance: number }[] = []
+    for (const r of rows) scored.push({ id: r.id, fingerprint: r.fingerprint, distance: cosineDistance(query, vectorOf(r.embedding)) })
     scored.sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : 1))
-    return scored.slice(0, limit).map((s) => s.id)
+    return scored.slice(0, limit).map(({ id, fingerprint }) => ({ id, fingerprint }))
   }
 
   close(): void {

@@ -21,6 +21,8 @@ const count = z.number().int().nonnegative()
 /** Come l'identificativo di src/shared/project.ts: minuscole, cifre, trattini (più stretto del `projectId` qui sopra). */
 const memoryProject = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
 const memoryId = z.string().min(1).max(200)
+/** Come clampMemory, conta i punti di codice: un testo di 8000 emoji passa (in UTF-16 sono il doppio). */
+const memoryText = z.string().max(2 * MEMORY_MAX_CHARS).refine((s) => [...s].length <= MEMORY_MAX_CHARS, 'too long')
 const memoryFingerprint = z.string().regex(/^[0-9a-f]{64}$/)
 const memoryVectors = z.enum(['sqlite-vec', 'memoria', 'assenti'])
 const absolute = path.refine(isAbsolutePath, 'Il percorso deve essere assoluto')
@@ -77,7 +79,7 @@ export const toDocuments = z.discriminatedUnion('type', [
     type: z.literal('memory.upsert'),
     id,
     projectId: memoryProject,
-    items: z.array(z.strictObject({ id: memoryId, text: z.string().max(MEMORY_MAX_CHARS), fingerprint: memoryFingerprint })).max(200),
+    items: z.array(z.strictObject({ id: memoryId, text: memoryText, fingerprint: memoryFingerprint })).max(200),
   }),
   z.strictObject({ type: z.literal('memory.delete'), id, projectId: memoryProject, ids: z.array(memoryId).max(5000) }),
   /**
@@ -165,7 +167,8 @@ export const replyBodies = {
   'memory.upsert': empty,
   'memory.delete': empty,
   'memory.sync': z.strictObject({ missing: z.array(memoryId).max(5000) }),
-  'memory.nearest': z.strictObject({ ids: z.array(memoryId).max(200), vectors: memoryVectors }),
+  /** Con l'impronta di ogni vettore: il motore scarta quelli di un ricordo cambiato dopo. */
+  'memory.nearest': z.strictObject({ items: z.array(z.strictObject({ id: memoryId, fingerprint: memoryFingerprint })).max(200), vectors: memoryVectors }),
   cancel: empty,
   shutdown: empty,
 } satisfies Record<DocumentsRequestType, z.ZodType>

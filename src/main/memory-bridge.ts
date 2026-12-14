@@ -62,12 +62,17 @@ export function createMemoryBridge(deps: MemoryBridgeDeps) {
 
   return {
     /** I ricordi più vicini per significato, tra i candidati. Senza processo dei Documenti: nessuno, `assenti`. */
-    async nearest(req: { projectId: string; question: string; limit: number; candidates: string[] | null }): Promise<{ ids: string[]; vectors: Vectors }> {
+    async nearest(req: {
+      projectId: string
+      question: string
+      limit: number
+      candidates: string[] | null
+    }): Promise<{ items: { id: string; fingerprint: string }[]; vectors: Vectors }> {
       ensureSynced(req.projectId)
       try {
         return await documents.memoryNearest(req.projectId, { question: req.question, limit: req.limit, candidates: req.candidates })
       } catch {
-        return { ids: [], vectors: 'assenti' }
+        return { items: [], vectors: 'assenti' }
       }
     },
 

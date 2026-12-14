@@ -73,8 +73,11 @@ describe('memoria: dal motore al principale', () => {
   })
 
   it('controlla le risposte', () => {
-    expect(parseReply('memory.nearest', { ids: ['m1'], vectors: 'sqlite-vec' }).ok).toBe(true)
-    expect(parseReply('memory.nearest', { ids: [], vectors: 'altro' }).ok).toBe(false)
+    expect(parseReply('memory.nearest', { items: [{ id: 'm1', fingerprint: fp }], vectors: 'sqlite-vec' }).ok).toBe(true)
+    expect(parseReply('memory.nearest', { items: [], vectors: 'altro' }).ok).toBe(false)
+    // Ogni vettore porta l'impronta del testo da cui è fatto.
+    expect(parseReply('memory.nearest', { items: [{ id: 'm1' }], vectors: 'memoria' }).ok).toBe(false)
+    expect(parseReply('memory.nearest', { ids: ['m1'], vectors: 'memoria' }).ok).toBe(false)
     expect(parseReply('memory.add', row).ok).toBe(true)
     expect(parseReply('memory.add', { ...row, text: 'x'.repeat(8001) }).ok).toBe(false)
     expect(parseReply('memory.get', null).ok).toBe(true)
@@ -113,8 +116,34 @@ describe('memoria: dal principale al processo dei Documenti', () => {
   it('controlla le risposte', () => {
     expect(parseDocumentsReply('memory.sync', { missing: ['m1'] }).ok).toBe(true)
     expect(parseDocumentsReply('memory.sync', { missing: 'm1' }).ok).toBe(false)
-    expect(parseDocumentsReply('memory.nearest', { ids: ['m1'], vectors: 'memoria' }).ok).toBe(true)
-    expect(parseDocumentsReply('memory.nearest', { ids: [], vectors: 'x' }).ok).toBe(false)
+    expect(parseDocumentsReply('memory.nearest', { items: [{ id: 'm1', fingerprint: fp }], vectors: 'memoria' }).ok).toBe(true)
+    expect(parseDocumentsReply('memory.nearest', { items: [], vectors: 'x' }).ok).toBe(false)
+    expect(parseDocumentsReply('memory.nearest', { items: [{ id: 'm1', fingerprint: 'zz' }], vectors: 'memoria' }).ok).toBe(false)
     expect(parseDocumentsReply('memory.upsert', {}).ok).toBe(true)
+  })
+})
+
+describe('memoria: i limiti contano i caratteri, non le unità UTF-16', () => {
+  // 🐝 è un carattere solo, ma due unità UTF-16: 8000 api sono un ricordo lungo quanto il limite.
+  const bees = (n: number) => '🐝'.repeat(n)
+  const add = { v, type: 'memory.add', id: 4, projectId: 'prog1', notebook: 'principale', text: 'x', origin: 'manual', originName: null, runId: null, test: false, at: 1 }
+
+  it('8000 emoji passano ovunque ci sia il testo di un ricordo, 8001 no', () => {
+    for (const [n, ok] of [[8000, true], [8001, false]] as const) {
+      const text = bees(n)
+      expect(parseFromMain({ ...add, text }).ok).toBe(ok)
+      expect(parseFromMain({ v, type: 'memory.update', id: 5, memoryId: 'm1', text, at: 2 }).ok).toBe(ok)
+      expect(parseFromEngine({ v, type: 'memory.changed', projectId: 'prog1', upserts: [{ id: 'm1', text, fingerprint: fp }], deletes: [] }).ok).toBe(ok)
+      expect(parseReply('memory.add', { ...row, text }).ok).toBe(ok)
+      expect(parseReply('memory.texts', { items: [{ ...row, text }] }).ok).toBe(ok)
+      expect(parseToDocuments({ type: 'memory.upsert', id: 1, projectId: 'prog1', items: [{ id: 'm1', text, fingerprint: fp }] }).ok).toBe(ok)
+    }
+  })
+
+  it('un nome di quaderno di 64 emoji passa, 65 no', () => {
+    expect(parseFromMain({ ...add, notebook: bees(64) }).ok).toBe(true)
+    expect(parseFromMain({ ...add, notebook: bees(65) }).ok).toBe(false)
+    expect(parseFromMain({ v, type: 'memory.renameNotebook', id: 10, projectId: 'prog1', from: 'a', to: bees(64) }).ok).toBe(true)
+    expect(parseReply('memory.notebooks', { items: [{ notebook: bees(65), count: 1, tests: 0 }] }).ok).toBe(false)
   })
 })

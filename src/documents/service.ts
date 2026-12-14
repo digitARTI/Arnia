@@ -382,12 +382,12 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
 
   async function memoryNearest(projectId: string, question: string, limit: number, candidates: string[] | null) {
     const emb = await getEmbedder()
-    if (!emb) return { ids: [] as string[], vectors: 'assenti' as const }
+    if (!emb) return { items: [] as { id: string; fingerprint: string }[], vectors: 'assenti' as const }
     nearestWaiting++
     try {
       const query = await emb.query(question)
       const store = await memoryStore(projectId)
-      return { ids: store.nearest(query, limit, emb.model.id, candidates), vectors: store.vec ? ('sqlite-vec' as const) : ('memoria' as const) }
+      return { items: store.nearest(query, limit, emb.model.id, candidates), vectors: store.vec ? ('sqlite-vec' as const) : ('memoria' as const) }
     } finally {
       nearestWaiting--
     }

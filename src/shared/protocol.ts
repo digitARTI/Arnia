@@ -27,8 +27,12 @@ const answers = z.record(z.string().max(200), z.string().max(100_000))
 // La memoria (modulo Memoria): i ricordi stanno nell'archivio del motore, i vettori nel processo dei Documenti.
 /** Un progetto: lo stesso identificativo di src/shared/project.ts (minuscole, cifre, trattini). */
 const projectId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
-const notebook = z.string().min(1).max(NOTEBOOK_MAX)
-const memoryText = z.string().max(MEMORY_MAX_CHARS)
+/**
+ * I limiti dei ricordi contano i caratteri come clampMemory e normalizeNotebook (punti di codice), non le unità
+ * UTF-16 di zod: un testo di 8000 emoji passa. Il tetto in unità UTF-16 è il doppio, per non leggere testi enormi.
+ */
+const notebook = z.string().min(1).max(2 * NOTEBOOK_MAX).refine((s) => [...s].length <= NOTEBOOK_MAX, 'too long')
+const memoryText = z.string().max(2 * MEMORY_MAX_CHARS).refine((s) => [...s].length <= MEMORY_MAX_CHARS, 'too long')
 const memoryId = code
 const fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
 const timestamp = z.number().int().nonnegative()
@@ -488,7 +492,8 @@ const replies = {
     z.strictObject({ ok: z.literal(false), code }),
   ]),
   // La memoria: le risposte del motore alle richieste del principale, e quella del principale a memory.nearest.
-  'memory.nearest': z.strictObject({ ids: z.array(memoryId).max(200), vectors: memoryVectors }),
+  /** Con l'impronta di ogni vettore: il motore scarta quelli di un ricordo cambiato dopo. */
+  'memory.nearest': z.strictObject({ items: z.array(z.strictObject({ id: memoryId, fingerprint })).max(200), vectors: memoryVectors }),
   'memory.notebooks': z.strictObject({ items: z.array(z.strictObject({ notebook, count, tests: count })).max(100_000) }),
   'memory.list': z.strictObject({ items: z.array(memoryRow).max(200) }),
   'memory.get': memoryRow.nullable(),

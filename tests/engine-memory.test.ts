@@ -210,7 +210,7 @@ describe('la memoria nel motore', () => {
     const answer = (m: Message) => {
       if (m.type !== 'memory.nearest') return
       asked.push(m)
-      r.reply(m, { ids: [byMeaning.id, 'sparito'], vectors: 'memoria' })
+      r.reply(m, { items: [{ id: byMeaning.id, fingerprint: byMeaning.fingerprint }, { id: 'sparito', fingerprint: byMeaning.fingerprint }], vectors: 'memoria' })
     }
     ;(r as unknown as { listeners: ((m: Message) => void)[] }).listeners.push(answer)
     const found = await runManual(r, recallProject(), { domanda: 'Rossi' })
@@ -218,6 +218,29 @@ describe('la memoria nel motore', () => {
     expect(memoryStep(r, found.runId)).toEqual([{ notebook: 'principale', recalled: 3, vectors: 'memoria' }])
     expect(asked[0]).toMatchObject({ projectId: 'prova-memoria', notebook: 'principale', question: 'Rossi' })
     expect(asked[0].candidates).toEqual(expect.arrayContaining([byWords.id, byMeaning.id]))
+  })
+
+  it('un ricordo cambiato dopo il suo vettore non conta per il vettore vecchio', async () => {
+    const { r, calls, store } = await rig()
+    const edited = seed(store, 'prova-memoria', 'Il cliente di Torino è soddisfatto')
+    const old = edited.fingerprint
+    // Il ricordo cambia nell'archivio; il vettore che il processo dei Documenti ha è ancora del testo vecchio.
+    store.updateMemory(edited.id, 'Appunto senza parole in comune', Date.UTC(2026, 11, 13, 10))
+    ;(r as unknown as { listeners: ((m: Message) => void)[] }).listeners.push((m) => {
+      if (m.type === 'memory.nearest') r.reply(m, { items: [{ id: edited.id, fingerprint: old }], vectors: 'memoria' })
+    })
+    const { runId } = await runManual(r, recallProject(), { domanda: 'cliente soddisfatto' })
+    expect(memoryStep(r, runId)).toEqual([{ notebook: 'principale', recalled: 0, vectors: 'memoria' }])
+    expect(systemOf(calls[0])).not.toContain('Appunto senza parole in comune')
+    // Con l'impronta giusta (il vettore rifatto) conta di nuovo.
+    const fresh = store.memoryById([edited.id])[0].fingerprint
+    ;(r as unknown as { listeners: ((m: Message) => void)[] }).listeners.splice(0, 1, (m) => {
+      if (m.type === 'memory.nearest') r.reply(m, { items: [{ id: edited.id, fingerprint: fresh }], vectors: 'memoria' })
+    })
+    const again = await runManual(r, recallProject(), { domanda: 'cliente soddisfatto' })
+    // Il ricordo cambiato per il vettore, e per parole quello salvato in automatico dalla prima esecuzione.
+    expect(memoryStep(r, again.runId)[0]).toMatchObject({ recalled: 2 })
+    expect(systemOf(calls[1])).toContain('Appunto senza parole in comune')
   })
 
   it('domanda vuota dà i più recenti', async () => {

@@ -171,7 +171,7 @@ export class DocumentsHost {
     projectId: string,
     req: { question: string; limit: number; candidates: string[] | null },
     signal?: AbortSignal,
-  ): Promise<{ ids: string[]; vectors: 'sqlite-vec' | 'memoria' | 'assenti' }> {
+  ): Promise<{ items: { id: string; fingerprint: string }[]; vectors: 'sqlite-vec' | 'memoria' | 'assenti' }> {
     return this.request('memory.nearest', { projectId, ...req }, signal)
   }
 
