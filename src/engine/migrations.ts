@@ -237,11 +237,23 @@ END;
  *   senza i segni dei tentativi. Con la stessa chiave il ricordo si riscrive invece di aggiungerne un altro. Nulla per i
  *   ricordi scritti a mano e per quelli di prima.
  * - `runs.memory_scope`: per un'esecuzione che ne riprende un'altra, la prima della serie, che dà le chiavi dei ricordi.
+ * - `memory_keys_held`: le chiavi dei ricordi che la persona ha corretto o cancellato a mano. Un Salva rifatto con una
+ *   di queste chiavi non scrive niente: la correzione resta e un ricordo cancellato non torna. Progetto, quaderno e
+ *   prova servono a liberarle quando si svuota il quaderno, si cancellano le prove o si elimina il progetto.
  */
 const V4 = `
 ALTER TABLE memories ADD COLUMN save_key TEXT;
 CREATE UNIQUE INDEX memories_save_key ON memories (save_key) WHERE save_key IS NOT NULL;
 ALTER TABLE runs ADD COLUMN memory_scope TEXT;
+CREATE INDEX runs_memory_scope ON runs (memory_scope) WHERE memory_scope IS NOT NULL;
+
+CREATE TABLE memory_keys_held (
+  save_key TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  notebook TEXT NOT NULL,
+  test INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE INDEX memory_keys_held_notebook ON memory_keys_held (project_id, notebook);
 `
 
 /** Le migrazioni in ordine: la posizione n porta l'archivio dalla versione n alla n + 1. */

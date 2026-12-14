@@ -10,7 +10,7 @@ import { cartellaTemporanea } from './fixtures/cartelle'
 const folder = () => cartellaTemporanea('arnia-archivio-')
 const project = (id = 'p1', name = 'Riepilogo') => ({ format: 'arnia.project', id, name, modules: [] })
 
-const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen', 'trigger_entries', 'system_events', 'conversation_memory', 'memory_notebooks', 'memories']
+const TABLES = ['meta', 'snapshots', 'automations', 'runs', 'events', 'llm_calls', 'effects', 'pending', 'spend', 'trigger_state', 'trigger_seen', 'trigger_entries', 'system_events', 'conversation_memory', 'memory_notebooks', 'memories', 'memory_keys_held']
 
 describe('apertura e schema', () => {
   it('in memoria crea lo schema completo della versione 4', () => {

@@ -69,6 +69,8 @@ describe('schema v4: la chiave dei ricordi salvati da un modulo', () => {
     // La ricerca per parole funziona ancora sui ricordi di prima.
     expect(store.memoryWords('p1', 'principale', 'sconto', { limit: 5, excludeRun: null, includeTests: true })).toEqual(['vecchio'])
     expect(store.runOf('r1')).toMatchObject({ status: 'done', memory_scope: null })
+    expect(store.tables()).toContain('memory_keys_held')
+    expect(store.heldKeys()).toBe(0)
     const saved = store.saveMemory({ ...base, text: 'Nuovo', at: 10, key: 'k' })
     expect(saved.changed).toBe(true)
     expect(store.saveMemory({ ...base, text: 'Nuovo', at: 11, key: 'k' })).toEqual({ row: saved.row, changed: false })
@@ -77,13 +79,43 @@ describe('schema v4: la chiave dei ricordi salvati da un modulo', () => {
     expect(existsSync(join(dir, 'archivio-prima-v4.db'))).toBe(true)
   })
 
+  it('una chiave trattenuta (ricordo corretto o cancellato a mano) non scrive più; svuotare quaderno o progetto la libera', () => {
+    const store = memory()
+    const edited = store.saveMemory({ ...base, text: 'Arance', at: 100, key: 'a' }).row!
+    store.updateMemory(edited.id, 'Arance corrette', 150, { byPerson: true })
+    expect(store.saveMemory({ ...base, text: 'Arance', at: 200, key: 'a' })).toEqual({ row: null, changed: false })
+    expect(store.memoryById([edited.id])[0].text).toBe('Arance corrette')
+    const gone = store.saveMemory({ ...base, text: 'Banane', at: 100, key: 'b' }).row!
+    expect(store.deleteMemory(gone.id)).toBe(true)
+    expect(store.saveMemory({ ...base, text: 'Banane', at: 200, key: 'b' })).toEqual({ row: null, changed: false })
+    expect(store.memoriesOf('p1', 'principale', null, 10).map((m) => m.text)).toEqual(['Arance corrette'])
+    expect(store.heldKeys()).toEqual(2)
+    // Rinominare il quaderno porta con sé le chiavi trattenute; svuotarlo le libera.
+    store.renameNotebook('p1', 'principale', 'storico')
+    expect(store.deleteNotebook('p1', 'principale')).toBe(0)
+    expect(store.heldKeys()).toEqual(2)
+    store.deleteNotebook('p1', 'storico')
+    expect(store.heldKeys()).toEqual(0)
+    // Eliminare il progetto libera le sue.
+    const other = store.saveMemory({ ...base, projectId: 'p2', text: 'Ciliegie', at: 100, key: 'c' }).row!
+    store.deleteMemory(other.id)
+    expect(store.heldKeys()).toEqual(1)
+    store.purgeMemories('p2')
+    expect(store.heldKeys()).toEqual(0)
+    // Cancellare le prove libera le chiavi dei ricordi di prova.
+    const test = store.saveMemory({ ...base, test: true, text: 'Prova', at: 100, key: 't' }).row!
+    store.deleteMemory(test.id)
+    store.deleteTestMemories('p1', 'principale')
+    expect(store.heldKeys()).toEqual(0)
+  })
+
   it('la stessa chiave riscrive il testo e tiene codice e data di creazione; chiavi diverse, ricordi diversi', () => {
     const store = memory()
-    const first = store.saveMemory({ ...base, text: 'Arance', at: 100, key: 'a' })
+    const first = store.saveMemory({ ...base, text: 'Arance', at: 100, key: 'a' }).row!
     const again = store.saveMemory({ ...base, text: 'Banane', at: 200, key: 'a' })
     expect(again.changed).toBe(true)
-    expect(again.row).toMatchObject({ id: first.row.id, text: 'Banane', createdAt: 100, updatedAt: 200 })
-    expect(again.row.fingerprint).not.toBe(first.row.fingerprint)
+    expect(again.row).toMatchObject({ id: first.id, text: 'Banane', createdAt: 100, updatedAt: 200 })
+    expect(again.row!.fingerprint).not.toBe(first.fingerprint)
     store.saveMemory({ ...base, text: 'Banane', at: 300, key: 'b' })
     // I ricordi a mano non hanno chiave: due uguali restano due.
     add(store, 'A mano')

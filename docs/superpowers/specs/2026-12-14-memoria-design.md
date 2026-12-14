@@ -167,9 +167,11 @@ salva da sola richiesta e risposta alla fine dell'esecuzione.
 - Salva quando il modulo gira, non alla fine: se l'esecuzione dopo fallisce, il ricordo resta (è successo davvero).
 - Mai lo stesso ricordo due volte (2026-12-15): ogni ricordo salvato da un modulo ha una chiave (esecuzione, o la prima
   della serie delle riprese; progetto; quaderno; punto del Salva senza i tentativi). Un Salva rifatto da un Ciclo o un
-  Sotto-agente ritentato, da una ripresa dopo Ferma, un errore o un arresto, o da Riparti da qui, riscrive il suo ricordo
-  (vince l'ultimo testo; codice e data di creazione restano). Anche dentro un modulo che poi non riesce, o che prende la
-  strada Non riesce, il ricordo resta. I ricordi scritti a mano non hanno chiave.
+  Sotto-agente ritentato, o da una ripresa (anche Riparti da qui) di un'esecuzione fermata, interrotta o in errore,
+  riscrive il suo ricordo (vince l'ultimo testo; codice e data di creazione restano). Dopo un'esecuzione riuscita,
+  Riparti da qui salva ricordi nuovi. Anche dentro un modulo che poi non riesce, o che prende la strada Non riesce, il
+  ricordo resta. Un ricordo corretto o cancellato a mano non si riscrive più e non torna (chiave trattenuta, liberata
+  quando si svuota il quaderno o si elimina il progetto). I ricordi scritti a mano non hanno chiave.
 - Testo vuoto: non salva niente, e il Registro lo dice.
 - **Registro**: «salvato nel quaderno X».
 

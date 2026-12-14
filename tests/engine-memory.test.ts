@@ -613,6 +613,56 @@ describe('la memoria nel motore', () => {
       expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
     })
 
+    it('una correzione a mano resta: la ripresa non riscrive il ricordo corretto', async () => {
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      const p = loopOf()
+      expect((await runManual(r, p, { domanda: 'uno\ndue\ntre' })).outcome).toBe('error')
+      const [uno] = all(store, 'interno')
+      expect(await r.request({ type: 'memory.update', memoryId: uno.id, text: 'UNO corretto', at: Date.UTC(2026, 11, 15) })).toMatchObject({ id: uno.id })
+      const again = `m${++runs}`
+      await resume(r, again, p)
+      expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO corretto'])
+    })
+
+    it('un ricordo cancellato a mano non torna con la ripresa', async () => {
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      const p = loopOf()
+      expect((await runManual(r, p, { domanda: 'uno\ndue\ntre' })).outcome).toBe('error')
+      const [uno] = all(store, 'interno')
+      expect(await r.request({ type: 'memory.delete', memoryId: uno.id })).toEqual({ ok: true })
+      const again = `m${++runs}`
+      await resume(r, again, p)
+      expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE'])
+    })
+
+    it('Riparti da qui dopo un’esecuzione riuscita aggiunge ricordi nuovi, non riscrive quelli vecchi', async () => {
+      const { r, store } = await rig((_req, n) => ({ text: `versione ${n}` }))
+      const p = project('primo', [input, modelOf, saveOf(), output], [link('domanda.text', 'modello.prompt'), link('modello.text', 'salva.text'), link('modello.text', 'risposta.text')])
+      expect((await runManual(r, p, { domanda: 'ciao' })).outcome).toBe('done')
+      const again = `m${++runs}`
+      await r.request({ type: 'run.start', runId: again, project: p, kind: 'manual', mode: { step: false, resume: true, from: 'modello' }, answers: {} })
+      expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'primo')).toEqual(['versione 1', 'versione 2'])
+    })
+
+    it('una ripresa non richiama i ricordi salvati dalla sua stessa serie', async () => {
+      // Domanda → Salva; Domanda → Modello → Ricordi → Risposta. La prima esecuzione salva e si ferma al modello.
+      const p = project('serie', [input, saveOf(), modelOf, recallOf(), output], [
+        link('domanda.text', 'salva.text'),
+        link('domanda.text', 'modello.prompt'),
+        link('modello.text', 'ricordi.query'),
+        link('ricordi.text', 'risposta.text'),
+      ])
+      const { r, store } = await stopAt(1, p, { domanda: 'Rossi' })
+      expect(texts(store, 'serie')).toEqual(['Rossi'])
+      const again = `m${++runs}`
+      expect(await resume(r, again, p)).toMatchObject({ ok: true, kept: ['domanda', 'salva'] })
+      expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+      expect(memoryStep(r, again).find((m) => m.recalled !== undefined)?.recalled).toBe(0)
+    })
+
     it('un’esecuzione nuova, non ripresa, salva di nuovo', async () => {
       const { r, store } = await rig((req) => upper(req))
       expect((await runManual(r, loopOf(), { domanda: 'uno' })).outcome).toBe('done')

@@ -845,9 +845,11 @@ export class Store {
    * Un ricordo di un Salva nella memoria o del salvataggio automatico, con la sua chiave (`save_key`). La prima volta si
    * aggiunge; con una chiave già vista si riscrive il testo, se è cambiato (vince l'ultimo), e codice e data di
    * creazione restano. `changed` è falso se il ricordo c'era già con lo stesso testo: i vettori non vanno toccati.
+   * Una chiave trattenuta (ricordo corretto o cancellato a mano) non scrive niente: `row` è null.
    */
-  saveMemory(m: Parameters<Store['addMemory']>[0] & { key: string }): { row: MemoryRow; changed: boolean } {
+  saveMemory(m: Parameters<Store['addMemory']>[0] & { key: string }): { row: MemoryRow | null; changed: boolean } {
     // L'archivio è sincrono e di un solo processo: tra la lettura e la scrittura non entra nessun altro.
+    if (this.db.prepare('SELECT 1 FROM memory_keys_held WHERE save_key = ?').get(m.key)) return { row: null, changed: false }
     const found = this.db.prepare('SELECT id, text FROM memories WHERE save_key = ?').get(m.key) as { id: string; text: string } | undefined
     if (!found) return { row: this.addMemory(m), changed: true }
     if (found.text === clampMemory(m.text).text) return { row: this.memoryById([found.id])[0], changed: false }
@@ -859,14 +861,33 @@ export class Store {
     this.db.prepare('UPDATE runs SET memory_scope = ? WHERE id = ?').run(scope, runId)
   }
 
-  updateMemory(id: string, text: string, at: number): MemoryRow | null {
+  /** Con `byPerson` la chiave del ricordo, se ne ha una, si trattiene: un Salva rifatto non riscrive la correzione. */
+  updateMemory(id: string, text: string, at: number, opts: { byPerson?: boolean } = {}): MemoryRow | null {
     const clamped = clampMemory(text).text
-    const done = this.db.prepare('UPDATE memories SET text = ?, updated_at = ?, fingerprint = ? WHERE id = ?').run(clamped, at, sha256(clamped), id)
-    return Number(done.changes) === 0 ? null : this.memoryById([id])[0]
+    return this.transaction(() => {
+      if (opts.byPerson) this.holdKey(id)
+      const done = this.db.prepare('UPDATE memories SET text = ?, updated_at = ?, fingerprint = ? WHERE id = ?').run(clamped, at, sha256(clamped), id)
+      return Number(done.changes) === 0 ? null : this.memoryById([id])[0]
+    })
   }
 
+  /** Cancella un ricordo (sempre a mano): la sua chiave si trattiene, così un Salva rifatto non lo riporta. */
   deleteMemory(id: string): boolean {
-    return Number(this.db.prepare('DELETE FROM memories WHERE id = ?').run(id).changes) > 0
+    return this.transaction(() => {
+      this.holdKey(id)
+      return Number(this.db.prepare('DELETE FROM memories WHERE id = ?').run(id).changes) > 0
+    })
+  }
+
+  private holdKey(id: string): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO memory_keys_held (save_key, project_id, notebook, test) SELECT save_key, project_id, notebook, test FROM memories WHERE id = ? AND save_key IS NOT NULL')
+      .run(id)
+  }
+
+  /** Quante chiavi sono trattenute (per le prove). */
+  heldKeys(): number {
+    return (this.db.prepare('SELECT count(*) AS n FROM memory_keys_held').get() as { n: number }).n
   }
 
   /** I ricordi con questi codici, nell'ordine dei codici dati (quelli che non esistono più si saltano). */
@@ -913,6 +934,7 @@ export class Store {
     if (from === to) return 0
     return this.transaction(() => {
       const moved = Number(this.db.prepare('UPDATE memories SET notebook = ? WHERE project_id = ? AND notebook = ?').run(to, projectId, from).changes)
+      this.db.prepare('UPDATE memory_keys_held SET notebook = ? WHERE project_id = ? AND notebook = ?').run(to, projectId, from)
       const source = this.db.prepare('SELECT created_at FROM memory_notebooks WHERE project_id = ? AND notebook = ?').get(projectId, from) as { created_at: number } | undefined
       if (source) {
         this.db.prepare('INSERT OR IGNORE INTO memory_notebooks (project_id, notebook, created_at) VALUES (?, ?, ?)').run(projectId, to, source.created_at)
@@ -926,6 +948,7 @@ export class Store {
     return this.transaction(() => {
       const removed = Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ?').run(projectId, notebook).changes)
       this.db.prepare('DELETE FROM memory_notebooks WHERE project_id = ? AND notebook = ?').run(projectId, notebook)
+      this.db.prepare('DELETE FROM memory_keys_held WHERE project_id = ? AND notebook = ?').run(projectId, notebook)
       return removed
     })
   }
@@ -939,7 +962,10 @@ export class Store {
   }
 
   deleteTestMemories(projectId: string, notebook: string): number {
-    return Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook).changes)
+    return this.transaction(() => {
+      this.db.prepare('DELETE FROM memory_keys_held WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook)
+      return Number(this.db.prepare('DELETE FROM memories WHERE project_id = ? AND notebook = ? AND test = 1').run(projectId, notebook).changes)
+    })
   }
 
   /** Toglie tutta la memoria di un progetto (ricordi e quaderni). */
@@ -947,14 +973,16 @@ export class Store {
     return this.transaction(() => {
       const removed = Number(this.db.prepare('DELETE FROM memories WHERE project_id = ?').run(projectId).changes)
       this.db.prepare('DELETE FROM memory_notebooks WHERE project_id = ?').run(projectId)
+      this.db.prepare('DELETE FROM memory_keys_held WHERE project_id = ?').run(projectId)
       return removed
     })
   }
 
   /** I codici dei ricordi che rispondono alla domanda, dal migliore (BM25; prima la frase intera). Domanda vuota: i più recenti. */
   memoryWords(projectId: string, notebook: string, question: string, opts: { limit: number; excludeRun: string | null; includeTests: boolean }): string[] {
-    const filters = `m.project_id = ? AND m.notebook = ? AND (? IS NULL OR m.run_id IS NULL OR m.run_id <> ?) AND (? = 1 OR m.test = 0)`
-    const base = (run: string | null) => [projectId, notebook, run, run, opts.includeTests ? 1 : 0] as const
+    // `excludeRun` è l'esecuzione, o la prima della serie delle sue riprese: si escludono i ricordi di tutta la serie.
+    const filters = `m.project_id = ? AND m.notebook = ? AND (? IS NULL OR m.run_id IS NULL OR (m.run_id <> ? AND m.run_id NOT IN (SELECT id FROM runs WHERE memory_scope = ?))) AND (? = 1 OR m.test = 0)`
+    const base = (run: string | null) => [projectId, notebook, run, run, run, opts.includeTests ? 1 : 0] as const
     const queries = ftsQueries(question)
     if (queries.phrase === null && queries.any === null) {
       const rows = this.db

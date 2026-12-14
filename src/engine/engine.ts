@@ -24,7 +24,7 @@ import { pruneArchive, retentionDays } from './retention'
 import { dayKey, spendGuard } from './spend'
 import { executeRun, resumePlan, type RunPorts } from './runner'
 import { SCHEMA_VERSION } from './migrations'
-import { openStore, type EffectRow, type RunKind, type RunRow, type Store } from './store'
+import { openStore, type EffectRow, type RunKind, type RunRow, type RunStatus, type Store } from './store'
 import { loginFromSecret, testLogin } from './mail/account'
 import { checkAddress } from '../shared/mail'
 import { ENGINE_TOOLS, runEngineTool, type EngineToolContext } from './tools'
@@ -167,6 +167,9 @@ function withNotice(messages: ChatMessage[], notice: string): ChatMessage[] {
 }
 
 /** Il modulo del progetto a cui appartiene un punto: «ciclo[2]/agente#3» → «ciclo», «agente#3» → «agente». */
+/** Gli stati di un'esecuzione che una ripresa continua (stessa serie, stesse chiavi dei ricordi). */
+const SERIES = new Set<RunStatus>(['stopped', 'interrupted', 'error'])
+
 export function moduleOfSite(site: string): string {
   return site.split('/')[0].replace(/#.*$/, '').replace(/\[.*\]$/, '')
 }
@@ -393,7 +396,7 @@ export class Engine {
         return this.reply(message.id, row)
       }
       case 'memory.update': {
-        const row = this.store?.updateMemory(message.memoryId, message.text, message.at) ?? null
+        const row = this.store?.updateMemory(message.memoryId, message.text, message.at, { byPerson: true }) ?? null
         if (row) this.memoryChanged(row.projectId, [row], [])
         return this.reply(message.id, row)
       }
@@ -719,9 +722,10 @@ export class Engine {
       // Dopo un errore no: riprendere serve a ritentare. Con il progetto cambiato nemmeno: il modulo si rifà.
       const previous = before ? this.store!.runOf(before.last.id) : null
       const status = previous?.status
-      // Una ripresa continua la serie: i suoi Salva nella memoria hanno le chiavi della prima esecuzione, così un ricordo
-      // già scritto prima della fermata o dell'errore si riscrive invece di raddoppiare (anche dopo un errore).
-      if (hash && plan && previous) this.store!.setMemoryScope(runId, previous.memory_scope ?? previous.id)
+      // Una ripresa di un'esecuzione non finita (fermata, interrotta o in errore) continua la serie: i suoi Salva nella
+      // memoria hanno le chiavi della prima esecuzione, così un ricordo già scritto si riscrive invece di raddoppiare.
+      // Riparti da qui dopo un'esecuzione riuscita è un'esecuzione nuova: i suoi ricordi si aggiungono.
+      if (hash && plan && previous && SERIES.has(previous.status)) this.store!.setMemoryScope(runId, previous.memory_scope ?? previous.id)
       if (hash && plan && before && before.last.snapshotHash === hash && (status === 'interrupted' || status === 'stopped')) {
         settleIntents(this.store!, before.last.id, this.verify, at)
         this.store!.adoptJournal(before.last.id, runId)
@@ -1137,10 +1141,13 @@ export class Engine {
    */
   private notebooks(runId: string, kind: RunKind, originName: string | null): RunNotebooks {
     const test = TEST_KINDS.has(kind)
+    // La serie delle riprese di questa esecuzione (la prima), letta una volta: dà le chiavi e i ricordi da non richiamare.
+    let series: string | undefined
+    const scope = (): string => (series ??= this.store?.runOf(runId)?.memory_scope ?? runId)
     return {
       // Nelle prove i ricordi di prova si vedono sempre.
       recall: async (req, signal) => {
-        const found = await this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: runId, includeTests: test || req.includeTests }, signal)
+        const found = await this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: scope(), includeTests: test || req.includeTests }, signal)
         // I ricordi possono contenere dati arrivati da fuori o letti dal computer: per le pagine web valgono come la
         // Conoscenza. Il principale lo sa prima di ogni strumento che segue (i messaggi arrivano in ordine).
         if (found.memories.length > 0) this.send({ type: 'run.readLocal', runId })
@@ -1163,10 +1170,10 @@ export class Engine {
         }
         // Con il punto, una chiave: la stessa esecuzione (o la serie delle sue riprese), lo stesso progetto, lo stesso
         // quaderno e lo stesso Salva senza i segni dei tentativi. Un Salva rifatto riscrive il suo ricordo.
-        const scope = req.site === undefined ? null : (store.runOf(runId)?.memory_scope ?? runId)
-        const key = scope === null ? null : JSON.stringify([scope, req.projectId, notebook, saveSite(req.site!)])
+        // Una chiave trattenuta (la persona ha corretto o cancellato quel ricordo) non scrive niente.
+        const key = req.site === undefined ? null : JSON.stringify([scope(), req.projectId, notebook, saveSite(req.site)])
         const { row, changed } = key === null ? { row: store.addMemory(entry), changed: true } : store.saveMemory({ ...entry, key })
-        if (changed) this.memoryChanged(row.projectId, [row], [])
+        if (row && changed) this.memoryChanged(row.projectId, [row], [])
         return { cut: clampMemory(req.text).cut }
       },
     }
