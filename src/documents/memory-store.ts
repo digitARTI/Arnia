@@ -9,6 +9,8 @@ import { DatabaseSync } from 'node:sqlite'
 
 /** vec0 non risponde a più di 4096 vicini per volta. */
 const MAX_K = 4096
+/** Quanti id si legano in una sola interrogazione (il limite delle variabili di SQLite è più alto, ma non serve arrivarci). */
+const CANDIDATE_BATCH = 500
 
 export interface MemoryVector {
   id: string
@@ -107,8 +109,7 @@ export class MemoryVectorStore {
         if (old) this.dropRow(BigInt(old.rowid))
         const added = this.db.prepare('INSERT INTO memory_map(id, fingerprint, model) VALUES (?, ?, ?)').run(r.id, r.fingerprint, r.model)
         const rowid = BigInt(added.lastInsertRowid)
-        const column = 'embedding'
-        this.db.prepare(`INSERT INTO ${this.table}(rowid, ${column}) VALUES (?, ?)`).run(rowid, bytesOf(r.vector))
+        this.db.prepare(`INSERT INTO ${this.table}(rowid, embedding) VALUES (?, ?)`).run(rowid, bytesOf(r.vector))
       }
     })
   }
@@ -133,10 +134,10 @@ export class MemoryVectorStore {
       .map((i) => i.id)
   }
 
-  /** Toglie i vettori il cui id non sta in `keep`. */
-  deleteExcept(keep: ReadonlySet<string>): void {
-    const all = this.db.prepare('SELECT id FROM memory_map').all() as { id: string }[]
-    this.delete(all.map((r) => r.id).filter((id) => !keep.has(id)))
+  /** Toglie i vettori il cui id non sta in `keep` e, se si sa il modello, quelli fatti con un altro (non devono affollare la ricerca). */
+  deleteExcept(keep: ReadonlySet<string>, model: string | null): void {
+    const all = this.db.prepare('SELECT id, model FROM memory_map').all() as { id: string; model: string }[]
+    this.delete(all.filter((r) => !keep.has(r.id) || (model !== null && r.model !== model)).map((r) => r.id))
   }
 
   /** Gli id dei `limit` ricordi più vicini (del modello dato), dal più vicino; `candidates` restringe la scelta. */
@@ -158,15 +159,20 @@ export class MemoryVectorStore {
       }
       return out
     }
-    // Con i candidati (o senza sqlite-vec) si misura solo sui vettori che contano, in JS.
-    const sql = `SELECT m.id AS id, v.embedding AS embedding FROM memory_map m JOIN ${this.table} v ON v.rowid = m.rowid WHERE m.model = ?`
-    const rows = this.db.prepare(sql).all(model) as { id: string; embedding: Uint8Array }[]
-    const allowed = candidates ? new Set(candidates) : null
-    const scored: { id: string; distance: number }[] = []
-    for (const r of rows) {
-      if (allowed && !allowed.has(r.id)) continue
-      scored.push({ id: r.id, distance: cosineDistance(query, vectorOf(r.embedding)) })
+    // Con i candidati (o senza sqlite-vec) si misura in JS; con i candidati si leggono solo le loro righe (a gruppi).
+    const from = `SELECT m.id AS id, v.embedding AS embedding FROM memory_map m JOIN ${this.table} v ON v.rowid = m.rowid WHERE m.model = ?`
+    const rows: { id: string; embedding: Uint8Array }[] = []
+    if (candidates === null) {
+      rows.push(...(this.db.prepare(from).all(model) as typeof rows))
+    } else {
+      const unique = [...new Set(candidates)]
+      for (let i = 0; i < unique.length; i += CANDIDATE_BATCH) {
+        const part = unique.slice(i, i + CANDIDATE_BATCH)
+        rows.push(...(this.db.prepare(`${from} AND m.id IN (${part.map(() => '?').join(',')})`).all(model, ...part) as typeof rows))
+      }
     }
+    const scored: { id: string; distance: number }[] = []
+    for (const r of rows) scored.push({ id: r.id, distance: cosineDistance(query, vectorOf(r.embedding)) })
     scored.sort((a, b) => a.distance - b.distance || (a.id < b.id ? -1 : 1))
     return scored.slice(0, limit).map((s) => s.id)
   }

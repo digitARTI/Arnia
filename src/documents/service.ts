@@ -361,6 +361,9 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
 
   /** Rifà i vettori di questi ricordi a pezzi, dopo le domande in attesa. Senza embedder non si può: `failed`. */
   function memoryUpsert(projectId: string, items: { id: string; text: string; fingerprint: string }[]): Promise<void> {
+    // Un ricordo scritto mentre un allineamento è in corso conta come visto: la sua fine non deve toglierlo.
+    const seen = memorySeen.get(projectId)
+    if (seen) for (const item of items) seen.add(item.id)
     const run = async () => {
       const emb = await getEmbedder()
       if (!emb) throw new RequestError('no-embedder', 'Il modello per i vettori non è disponibile.')
@@ -492,6 +495,7 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         await memoryUpsert(message.projectId, message.items)
         return {}
       case 'memory.delete':
+        for (const id of message.ids) memorySeen.get(message.projectId)?.delete(id)
         ;(await memoryStore(message.projectId)).delete(message.ids)
         return {}
       case 'memory.sync': {
@@ -505,7 +509,7 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         const emb = await getEmbedder()
         const missing = store.missing(message.items, emb?.model.id ?? '')
         if (message.end) {
-          store.deleteExcept(seen)
+          store.deleteExcept(seen, emb?.model.id ?? null)
           memorySeen.delete(projectId)
         }
         return { missing }

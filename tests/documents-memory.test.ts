@@ -173,4 +173,32 @@ describe('i vettori dei ricordi', () => {
     const some = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: ['a'] })
     expect(some).toMatchObject({ body: { ids: ['a'] } })
   })
+
+  it("un ricordo scritto durante l'allineamento non viene tolto alla fine", async () => {
+    const { request } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    await request('memory.sync', { projectId: 'p1', start: true, end: false, items: [{ id: 'a', fingerprint: fp(1) }] })
+    await request('memory.upsert', { projectId: 'p1', items: [{ id: 'n', text: 'un gatto nuovo', fingerprint: fp(7) }] })
+    await request('memory.delete', { projectId: 'p1', ids: ['b'] })
+    await request('memory.sync', { projectId: 'p1', start: false, end: true, items: [{ id: 'a', fingerprint: fp(1) }] })
+    const near = await request('memory.nearest', { projectId: 'p1', question: 'x', limit: 10, candidates: null })
+    expect((near as { body: { ids: string[] } }).body.ids.sort()).toEqual(['a', 'n'])
+  })
+
+  it('rifare un ricordo non lo duplica, e alla fine i vettori di un altro modello se ne vanno', async () => {
+    const userData = cartellaTemporanea('arnia-memoria-vettori-')
+    const old = await setup({ userData, embedder: fakeEmbedder('finto-a') })
+    await old.request('memory.upsert', { projectId: 'p1', items })
+    await old.request('memory.upsert', { projectId: 'p1', items: [{ id: 'a', text: 'ancora il gatto', fingerprint: fp(8) }] })
+    const once = await old.request('memory.nearest', { projectId: 'p1', question: 'gatto', limit: 10, candidates: null })
+    expect((once as { body: { ids: string[] } }).body.ids.filter((id) => id === 'a')).toHaveLength(1)
+    expect((once as { body: { ids: string[] } }).body.ids).toHaveLength(3)
+    await old.service.close()
+    const next = await setup({ userData, embedder: fakeEmbedder('finto-b') })
+    await next.request('memory.upsert', { projectId: 'p1', items: [items[0]] })
+    await next.request('memory.sync', { projectId: 'p1', start: true, end: true, items: items.map(({ id, fingerprint }) => ({ id, fingerprint })) })
+    // b e c erano del modello vecchio: tolti, non solo ignorati.
+    const sync = await next.request('memory.sync', { projectId: 'p1', start: true, end: true, items: items.map(({ id, fingerprint }) => ({ id, fingerprint })) })
+    expect((sync as { body: { missing: string[] } }).body.missing.sort()).toEqual(['b', 'c'])
+  })
 })
