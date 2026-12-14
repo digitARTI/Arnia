@@ -566,12 +566,21 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
   // ordinali da 1: senza il tentativo nel punto, un Ciclo o un Sotto-agente rifatto dopo un errore ritroverebbe nel
   // registro lo stesso errore. Solo un giro finito in errore fa salire il tentativo: gli elementi riusciti restano
   // nel loro punto e alla ripresa si ripetono dal registro. La sequenza è la stessa a ogni esecuzione.
+  // Anche un'approvazione chiesta nel tentativo fallito ha poi un punto nuovo: al tentativo dopo si chiede di nuovo,
+  // ed è voluto (la persona approva ciò che il nuovo tentativo sta per fare, non quello di prima).
   const attempts = new Map<string, { attempt: number; failed: boolean }>()
+  /** Scrive la memoria di un progetto incluso riuscito: in un progetto incluso a sua volta, di nuovo in attesa. */
+  const keepMemory = (written: Map<string, ChatMessage[]>): void => {
+    for (const [key, messages] of written) host.memory?.set(key, messages)
+  }
   // Esegue un progetto incluso. I suoi Ingressi ricevono ciò che `feed` restituisce; i suoi passi
   // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
   const runInner = async (sub: Project, outerId: string, feed: (innerId: string) => string, prefix = '', signal: AbortSignal = controller.signal) => {
     const outputs = new Map<string, string>()
     const saves: AutoSave[] = []
+    // La memoria scritta dal progetto incluso resta qui finché il modulo esterno non riesce (`keepMemory`): un
+    // tentativo rifatto, o una ripresa, vede la memoria che c'era all'inizio, e le richieste restano quelle registrate.
+    const memory = new Map<string, ChatMessage[]>()
     const state: { failure: ErrorEvent | null } = { failure: null }
     const key = `${outerId}[${prefix}]`
     const previous = attempts.get(key)
@@ -596,8 +605,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
         costCapped: capped,
         // Ogni modulo interno ha la sua memoria, distinta per modulo esterno e per elemento.
         memory: host.memory && {
-          get: (key) => host.memory!.get(`${outerId}/${prefix}/${key}`),
-          set: (key, messages) => host.memory!.set(`${outerId}/${prefix}/${key}`, messages),
+          get: (key) => memory.get(`${outerId}/${prefix}/${key}`) ?? host.memory!.get(`${outerId}/${prefix}/${key}`),
+          set: (key, messages) => void memory.set(`${outerId}/${prefix}/${key}`, messages),
         },
         // Gli strumenti di un progetto incluso agiscono a nome del modulo esterno.
         // Il percorso dice quale modulo interno agisce: i permessi si leggono dalla sua configurazione.
@@ -643,7 +652,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       depth + 1,
     )
     attempts.set(key, { attempt, failed: outcome === 'error' })
-    return { outcome, outputs, failure: state.failure, saves }
+    return { outcome, outputs, failure: state.failure, saves, memory }
   }
 
   try {
@@ -899,6 +908,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             }
             // Il modulo è riuscito: i salvataggi automatici del progetto incluso valgono, se l'esecuzione finisce bene.
             innerSaves.push(...inner.saves)
+            keepMemory(inner.memory)
             // Solo le Uscite raggiunte producono un valore: le altre lasciano ferma la loro strada.
             for (const [outputId, value] of inner.outputs) values.set(`${module.id}.${outputId}`, value)
             host.emit({ type: 'step', moduleId: module.id, received, produced: [...inner.outputs.values()].join('\n\n'), usage: usage.get(module.id) })
@@ -911,6 +921,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             }
             const results: Awaited<ReturnType<typeof runInner>>[] = []
             // Il primo elemento che non riesce ferma anche quelli in corso: il ciclo ha un suo interruttore.
+            // Un elemento fermato a metà di un'azione con effetti lascia il suo intento nel diario e tiene il suo punto
+            // (fermato, non fallito): al tentativo dopo il diario la trova sconosciuta e chiede alla persona.
             const cycle = new AbortController()
             const halt = () => cycle.abort()
             controller.signal.addEventListener('abort', halt)
@@ -947,6 +959,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
             if (done.some((r) => r.outcome === 'stopped')) return ended()
             // Di ogni elemento si tiene il testo dell'ultima Uscita raggiunta.
             for (const r of done) innerSaves.push(...r.saves)
+            for (const r of done) keepMemory(r.memory)
             const joined = done.map((r) => [...r.outputs.values()].at(-1) ?? '').join('\n\n')
             values.set(`${module.id}.text`, joined)
             host.emit({ type: 'step', moduleId: module.id, received: [list], produced: joined, usage: usage.get(module.id) })

@@ -5,12 +5,12 @@ import { resolve } from 'node:path'
 import { argsHash, hasSideEffects, journalTool, verifyOf, DONE_BY_PERSON } from '../src/engine/journal'
 import { MAX_RECORDED_CHARS, replayChat, requestHash } from '../src/engine/replay'
 import { openStore, type Store } from '../src/engine/store'
-import { runProject, type ModelCall, type ToolRequest } from '../src/shared/engine'
+import { runProject, type ModelCall, type RunHost, type RunMemory, type ToolRequest } from '../src/shared/engine'
 import { loadProject } from '../src/shared/project'
 import { moduleOfSite } from '../src/engine/engine'
 import { unknownQuestion } from '../src/engine/recovery'
 import type { EffectRow } from '../src/engine/store'
-import type { ChatResult } from '../src/shared/openai'
+import type { ChatMessage, ChatResult } from '../src/shared/openai'
 
 const RUN = 'r1'
 let store: Store
@@ -271,7 +271,7 @@ describe('un Ciclo o un Sotto-agente rifatto dopo un errore', () => {
     return { prompts, chat }
   }
 
-  async function run(raw: Record<string, unknown>, answer: string, live: (c: ModelCall) => Promise<ChatResult>) {
+  async function run(raw: Record<string, unknown>, answer: string, live: (c: ModelCall) => Promise<ChatResult>, more: Partial<RunHost> = {}) {
     const loaded = loadProject(raw)
     if (!loaded.ok) throw new Error('progetto non valido')
     const outputs: string[] = []
@@ -282,6 +282,7 @@ describe('un Ciclo o un Sotto-agente rifatto dopo un errore', () => {
         if (event.type === 'output') outputs.push(event.text)
       },
       retryDelayMs: 1,
+      ...more,
     })
     return { outcome, outputs }
   }
@@ -307,6 +308,88 @@ describe('un Ciclo o un Sotto-agente rifatto dopo un errore', () => {
     expect(await run(loopOf({ retries: 1, parallel: true }), 'uno\ndue\ntre', model.chat)).toMatchObject({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
     expect(store.llmCall(RUN, 'ciclo[2]/modello#1')).toMatchObject({ status: 'failed' })
     expect(store.llmCall(RUN, 'ciclo[2~1]/modello#1')).toMatchObject({ status: 'ok' })
+    expect(await run(loopOf({ retries: 1, parallel: true }), 'uno\ndue\ntre', nothingLive)).toMatchObject({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
+  })
+
+  /** La memoria di una Conversazione, in una mappa: come l'archivio, ogni scrittura resta subito. */
+  const memoryOf = (map: Map<string, ChatMessage[]>): RunMemory => ({ get: (key) => map.get(key), set: (key, messages) => void map.set(key, messages) })
+  const exchange = (prompt: string, answer: string): ChatMessage[] => [
+    { role: 'user', content: prompt },
+    { role: 'assistant', content: answer },
+  ]
+
+  it('in una Conversazione il ciclo rifatto vede la memoria del primo tentativo, e la memoria finale è quella di un giro solo', async () => {
+    const model = flaky('tre')
+    const memory = new Map<string, ChatMessage[]>()
+    expect(await run(loopOf({ retries: 1 }), 'uno\ndue\ntre', model.chat, { memory: memoryOf(memory) })).toEqual({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
+    expect(model.prompts).toEqual(['uno', 'due', 'tre', 'tre'])
+    expect(Object.fromEntries(memory)).toEqual({ 'ciclo/1/modello': exchange('uno', 'UNO'), 'ciclo/2/modello': exchange('due', 'DUE'), 'ciclo/3/modello': exchange('tre', 'TRE') })
+    // La ripresa parte dalla memoria che c'era all'inizio: un ciclo non finito non ha scritto niente.
+    const again = new Map<string, ChatMessage[]>()
+    expect(await run(loopOf({ retries: 1 }), 'uno\ndue\ntre', nothingLive, { memory: memoryOf(again) })).toEqual({ outcome: 'done', outputs: ['UNO\n\nDUE\n\nTRE'] })
+    expect(again).toEqual(memory)
+  })
+
+  it('in una Conversazione il sotto-agente rifatto non si porta dietro gli scambi del tentativo fallito', async () => {
+    // Due modelli in fila: il primo riesce e ricorda, il secondo non riesce la prima volta.
+    const second: Module = { ...modelOf, id: 'secondo', name: 'Secondo' }
+    const twice = project('interno', [input, modelOf, second, output], [link('domanda.text', 'modello.prompt'), link('modello.text', 'secondo.prompt'), link('secondo.text', 'risposta.text')])
+    const raw = project('esterno', [input, { id: 'sub', type: 'subagent', name: 'Sotto-agente', config: { project: twice, retries: 1 } }, output], [
+      link('domanda.text', 'sub.domanda'),
+      link('sub.risposta', 'risposta.text'),
+    ])
+    const model = flaky('CIAO')
+    const memory = new Map<string, ChatMessage[]>()
+    expect(await run(raw, 'ciao', model.chat, { memory: memoryOf(memory) })).toEqual({ outcome: 'done', outputs: ['CIAO'] })
+    expect(model.prompts).toEqual(['ciao', 'CIAO', 'ciao', 'CIAO'])
+    expect(Object.fromEntries(memory)).toEqual({ 'sub//modello': exchange('ciao', 'CIAO'), 'sub//secondo': exchange('CIAO', 'CIAO') })
+    const again = new Map<string, ChatMessage[]>()
+    expect(await run(raw, 'ciao', nothingLive, { memory: memoryOf(again) })).toEqual({ outcome: 'done', outputs: ['CIAO'] })
+    expect(again).toEqual(memory)
+  })
+
+  it('un ciclo in parallelo fermato a metà di un’azione con effetti: al tentativo dopo si chiede alla persona', async () => {
+    // Un elemento non riesce mentre un altro sta scrivendo un file: il ciclo ferma il secondo a metà. Il suo intento
+    // resta nel diario e il suo punto non cambia (fermato, non fallito), quindi il tentativo dopo chiede alla persona.
+    const save: Module = { id: 'salva', type: 'saveFile', name: 'Salva', config: { fileName: 'a.txt', folder: '/tmp/lavoro' } }
+    const writer = project('interno', [input, modelOf, save, output], [link('domanda.text', 'modello.prompt'), link('modello.text', 'salva.text'), link('modello.text', 'risposta.text')])
+    const raw = loopOf({ retries: 1, parallel: true, project: writer })
+    let writing!: () => void
+    const started = new Promise<void>((resolve) => (writing = resolve))
+    const prompts: string[] = []
+    let failed = false
+    const live = async (c: ModelCall): Promise<ChatResult> => {
+      const prompt = c.messages.at(-1)!.content
+      prompts.push(prompt)
+      if (prompt === 'due' && !failed) {
+        failed = true
+        await started
+        throw { code: 'http', status: 500, message: 'servizio giù' }
+      }
+      return { text: prompt.toUpperCase() }
+    }
+    const asked: string[] = []
+    const written: string[] = []
+    let cut = false
+    const tool = journalTool(
+      { store, runId: RUN, now: () => clock, askUnknown: async (row) => (asked.push(row.site), 'redo'), stop: () => {} },
+      async (r, signal) => {
+        if (r.args.content === 'UNO' && !cut) {
+          cut = true
+          writing()
+          await new Promise((resolve) => signal.addEventListener('abort', resolve))
+          throw new Error('fermata')
+        }
+        written.push(String(r.args.content))
+        return 'Written a.txt'
+      },
+    )
+    expect(await run(raw, 'uno\ndue', live, { callTool: (_m, r, s) => tool(r, s) })).toMatchObject({ outcome: 'done' })
+    expect(asked).toEqual(['ciclo[1]/salva#1'])
+    expect(written).toEqual(['UNO', 'DUE'])
+    expect(store.effectOf(RUN, 'ciclo[1]/salva#1')).toMatchObject({ status: 'done' })
+    expect(store.effectOf(RUN, 'ciclo[2~1]/salva#1')).toMatchObject({ status: 'done' })
+    expect(prompts).toEqual(['uno', 'due', 'due'])
   })
 
   it('il sotto-agente riprova con un punto nuovo invece di ripetere l’errore registrato', async () => {
