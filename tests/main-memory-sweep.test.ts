@@ -2,8 +2,9 @@
 // La pulizia della memoria con l'attesa dei Documenti: cambiare cartella dei progetti o spostare il file non perde nulla.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { hasProjectDir, projectDir, recordProjectFile, recordTrashed } from '../src/main/documents-files'
+import { hasProjectDir, projectDir, recordProjectFile, recordProjectText, recordTrashed } from '../src/main/documents-files'
 import { sweepMemoryAndDocuments } from '../src/main/memory-sweep'
+import { emptyProject } from '../src/renderer/src/util'
 import { cartellaTemporanea } from './fixtures/cartelle'
 
 const DAY = 24 * 60 * 60_000
@@ -29,8 +30,19 @@ function setup() {
       return []
     },
   }
-  const sweep = (now: number, live: string[] = []) => sweepMemoryAndDocuments({ userData, now, liveIds: new Set(live), memory })
-  return { userData, engine, sweep }
+  const more: { ids: string[] | null } = { ids: [] }
+  const sweep = (now: number, live: string[] = []) =>
+    sweepMemoryAndDocuments({
+      userData,
+      now,
+      liveIds: new Set(live),
+      memory,
+      moreLive: async () => {
+        if (more.ids === null) throw { code: 'engine-stopped' }
+        return more.ids
+      },
+    })
+  return { userData, engine, sweep, more }
 }
 const rmQuiet = (path: string) => rmSync(path, { force: true })
 const vectors = (userData: string, id: string) => {
@@ -118,5 +130,74 @@ describe('la memoria aspetta come i file caricati', () => {
     await s.sweep(T0, ['vivo'])
     expect(existsSync(orphan)).toBe(false)
     expect(existsSync(alive)).toBe(true)
+  })
+
+  it('un progetto incluso in una copia approvata di un\'automazione resta vivo; automazioni che non si leggono: nulla si cancella', async () => {
+    const s = setup()
+    s.engine.projects.add('incluso')
+    s.more.ids = ['automazione', 'incluso']
+    await s.sweep(T0)
+    await s.sweep(T0 + 400 * DAY)
+    expect(s.engine.purged).toEqual([])
+    s.engine.projects.add('perso')
+    s.more.ids = null
+    await s.sweep(T0 + 401 * DAY)
+    await s.sweep(T0 + 900 * DAY)
+    expect(s.engine.purged).toEqual([])
+  })
+})
+
+describe('progetti fuori dalla cartella dei progetti', () => {
+  const memoryModule = { id: 'r', type: 'memoryRecall', name: 'Ricordi', config: { notebook: 'principale' } }
+  const write = (path: string, project: unknown) => {
+    const text = JSON.stringify(project)
+    writeFileSync(path, text)
+    return text
+  }
+
+  it('aperto o salvato altrove con i moduli della memoria: la cartella e il file registrato, vivo finché il file c\'è', async () => {
+    const s = setup()
+    const root = cartellaTemporanea('arnia-mem-sweep-fuori-')
+    const path = join(root, 'Scrivania.arnia.json')
+    const text = write(path, { ...emptyProject('Fuori'), id: 'fuori', modules: [memoryModule] })
+    await recordProjectText(s.userData, path, text)
+    expect(readFileSync(join(projectDir(s.userData, 'fuori'), 'progetto'), 'utf8').trim()).toBe(path)
+    s.engine.projects.add('fuori')
+    await s.sweep(T0)
+    await s.sweep(T0 + 400 * DAY)
+    expect(s.engine.purged).toEqual([])
+    // Il file sparisce: valgono i 30 giorni.
+    rmSync(path)
+    await s.sweep(T0 + 401 * DAY)
+    await s.sweep(T0 + 432 * DAY)
+    expect(s.engine.purged).toEqual(['fuori'])
+  })
+
+  it('senza moduli della memoria non si crea nessuna cartella', async () => {
+    const s = setup()
+    const root = cartellaTemporanea('arnia-mem-sweep-senza-')
+    const path = join(root, 'p.arnia.json')
+    await recordProjectText(s.userData, path, write(path, { ...emptyProject('Senza'), id: 'senza' }))
+    expect(await hasProjectDir(s.userData, 'senza')).toBe(false)
+  })
+
+  it('un Sotto-agente con la memoria dentro un progetto tenuto altrove: i suoi ricordi vivono con il file che lo include', async () => {
+    const s = setup()
+    const root = cartellaTemporanea('arnia-mem-sweep-incluso-')
+    const path = join(root, 'Esterno.arnia.json')
+    const inner = { ...emptyProject('Incluso'), id: 'incluso', modules: [memoryModule] }
+    const text = write(path, { ...emptyProject('Esterno'), id: 'esterno', modules: [{ id: 's', type: 'subagent', name: 'S', config: { project: inner } }] })
+    await recordProjectText(s.userData, path, text)
+    // L'esterno non ha moduli della memoria suoi: nessuna cartella per lui.
+    expect(await hasProjectDir(s.userData, 'esterno')).toBe(false)
+    s.engine.projects.add('incluso')
+    await s.sweep(T0)
+    await s.sweep(T0 + 400 * DAY)
+    expect(s.engine.purged).toEqual([])
+    // Il file che lo include ora è un altro progetto, senza Sotto-agente: dopo 30 giorni la memoria va.
+    write(path, { ...emptyProject('Altro'), id: 'esterno' })
+    await s.sweep(T0 + 401 * DAY)
+    await s.sweep(T0 + 432 * DAY)
+    expect(s.engine.purged).toEqual(['incluso'])
   })
 })

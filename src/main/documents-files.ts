@@ -5,7 +5,8 @@
 // Il cestino è quello del sistema e Arnia non sa quando si svuota. Accanto a ogni archivio c'è `progetto`, con i
 // percorsi in cui il principale ha visto il file del progetto (aperto, salvato, duplicato: uno per riga, il più
 // recente per primo, al massimo 20). Un archivio è orfano solo se il suo progetto non è vivo (nella cartella dei
-// progetti o aperto ora) e nessuno di quei file è più il progetto: tutti mancano o sono diventati un altro progetto.
+// progetti o aperto ora) e nessuno di quei file è più il progetto: tutti mancano o sono diventati un altro progetto
+// (un progetto che lo include come Sotto-agente o ciclo vale come il progetto: i ricordi dell'incluso servono a lui).
 // Allora si tiene 30 giorni da quando Arnia se ne accorge (data in `orfano`), poi si cancella. Senza `progetto`, o se
 // manca la cartella di uno dei file registrati (un disco staccato, una cartella spostata), non si sa: 90 giorni. Se il progetto torna (ripristinato dal cestino) la data si toglie.
 // I caricati possono essere l'unica copia di un file: nel dubbio si tiene.
@@ -22,6 +23,8 @@ import { constants } from 'node:fs'
 import { copyFile, cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, posix, win32 } from 'node:path'
+import { includedProjectIds, memoryProjectIds } from '../shared/memory'
+import { loadProject, type Project } from '../shared/project'
 
 /** Il codice di un progetto, come in src/shared/project.ts: solo così diventa il nome di una cartella. */
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -238,10 +241,28 @@ function idOfText(text: string): string | null {
   }
 }
 
-/** Come recordProjectFile, dal testo del file appena letto o scritto. Non fallisce mai: è solo un promemoria. */
+/** Il progetto scritto in un testo, se si legge tutto (per i progetti inclusi e i moduli della memoria). */
+function projectOfText(text: string): Project | null {
+  try {
+    const loaded = loadProject(JSON.parse(text))
+    return loaded.ok ? loaded.project : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Come recordProjectFile, dal testo del file appena letto o scritto. Non fallisce mai: è solo un promemoria. Un
+ * progetto con moduli della memoria (anche nei progetti inclusi) riceve la cartella se non l'ha, e così ogni progetto
+ * incluso che ne ha, con il percorso di chi lo include: i ricordi restano finché quel file c'è, ovunque stia.
+ */
 export async function recordProjectText(userData: string, path: string, text: string): Promise<void> {
   const id = idOfText(text)
-  if (id) await recordProjectFile(userData, id, path).catch(() => undefined)
+  if (!id) return
+  const project = text.includes('"memory') ? projectOfText(text) : null
+  const withMemory = project ? memoryProjectIds(project) : []
+  await recordProjectFile(userData, id, path, withMemory.includes(id)).catch(() => undefined)
+  for (const other of withMemory) if (other !== id) await recordProjectFile(userData, other, path, true).catch(() => undefined)
 }
 
 type RecordedState = 'alive' | 'gone' | 'unknown'
@@ -261,9 +282,12 @@ async function fileState(path: string, projectId: string): Promise<RecordedState
   const text = await readFile(path, 'utf8').catch(() => undefined)
   if (text === undefined) return 'alive'
   const id = idOfText(text)
-  // Illeggibile come progetto: nel dubbio è vivo. Un altro progetto allo stesso posto: questo non c'è più.
+  // Illeggibile come progetto: nel dubbio è vivo. Un altro progetto allo stesso posto: questo non c'è più, a meno che
+  // non lo includa (un Sotto-agente o un ciclo: i suoi ricordi servono a chi lo include).
   if (id === null) return 'alive'
-  return id === projectId ? 'alive' : 'gone'
+  if (id === projectId) return 'alive'
+  const project = text.includes(projectId) ? projectOfText(text) : null
+  return project && includedProjectIds(project).includes(projectId) ? 'alive' : 'gone'
 }
 
 /**

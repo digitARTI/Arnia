@@ -135,6 +135,11 @@ export class Grants {
     return [...this.automations].filter(([, grant]) => grant.enabled !== false).map(([id, grant]) => [id, { ...grant.trigger }])
   }
 
+  /** I codici di tutte le automazioni consentite, accese o spente (la pulizia della memoria: memory-sweep.ts). */
+  automationIds(): string[] {
+    return [...this.automations.keys()]
+  }
+
   removeAutomation(id: string): void {
     if (this.automations.delete(id)) this.write()
   }

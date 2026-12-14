@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import type { Lang } from '../../shared/modules'
 import { cycleRiskOf } from '../../shared/cycle'
+import { includedProjectIds } from '../../shared/memory'
 import { sanitizeProject } from '../../shared/policy'
 import { powerLines } from '../../shared/powers'
 import { loadProject, type Project } from '../../shared/project'
@@ -289,6 +290,22 @@ export function createAutomationHandlers(deps: AutomationHandlerDeps) {
       const reply = (await ask('automation.snapshot', { automationId: id })) as { ok?: unknown; snapshot?: unknown }
       const project = reply.ok === true ? snapshotOf(reply.snapshot) : null
       return project && automationFingerprint(id, project, grant.trigger) === grant.fingerprint ? project : null
+    },
+
+    /**
+     * Per la pulizia della memoria (memory-sweep.ts): i codici delle copie approvate, accese o spente, e dei progetti
+     * che includono a ogni livello. Un motore che non risponde è un errore: nel dubbio non si cancella nulla.
+     */
+    memoryLiveIds: async (): Promise<string[]> => {
+      const ids = new Set<string>()
+      for (const id of grants.automationIds()) {
+        const reply = (await engine.request('automation.snapshot', { automationId: id }, 30_000)) as { ok?: unknown; snapshot?: unknown }
+        const project = reply.ok === true ? snapshotOf(reply.snapshot) : null
+        if (!project) continue
+        ids.add(project.id)
+        for (const inner of includedProjectIds(project)) ids.add(inner)
+      }
+      return [...ids]
     },
 
     /** Il motore registra un'esecuzione di un'automazione: solo con la copia esatta consentita dalla persona. */

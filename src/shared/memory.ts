@@ -1,6 +1,6 @@
 // Le regole pure della memoria (quaderni, testo automatico, formato dei ricordi). Nessun import da Node:
 // girano nel renderer, nel main e nel motore.
-import type { Project } from './project'
+import { loadProject, type Project } from './project'
 
 export const NOTEBOOK_DEFAULT = 'principale'
 export const NOTEBOOK_MAX = 64
@@ -34,6 +34,40 @@ export function autoSaveNotebooks(project: Project): string[] {
     ;(m.type === 'memoryRecall' ? read : written).add(nb)
   }
   return [...read].filter((nb) => !written.has(nb)).sort()
+}
+
+/** Quanto si scende nei progetti inclusi (come graph.ts e engine.ts). */
+const MAX_DEPTH = 5
+
+/** I progetti inclusi direttamente (Sotto-agente, Per ogni elemento), quelli che si leggono. */
+function includedOf(project: Project): Project[] {
+  return project.modules.flatMap((m) => {
+    if (m.type !== 'subagent' && m.type !== 'loop') return []
+    const loaded = loadProject(m.config.project)
+    return loaded.ok ? [loaded.project] : []
+  })
+}
+
+/** I codici dei progetti inclusi a ogni livello: i loro quaderni vivono finché vive chi li include (memory-sweep.ts). */
+export function includedProjectIds(project: Project, depth = 0): string[] {
+  if (depth >= MAX_DEPTH) return []
+  const ids = new Set<string>()
+  for (const inner of includedOf(project)) {
+    ids.add(inner.id)
+    for (const id of includedProjectIds(inner, depth + 1)) ids.add(id)
+  }
+  return [...ids]
+}
+
+/**
+ * I codici dei progetti, questo e gli inclusi a ogni livello, che hanno moduli della memoria: i loro ricordi hanno quel
+ * codice (scelta 7 della spec), e il file che li contiene si registra accanto (documents-files.ts, recordProjectText).
+ */
+export function memoryProjectIds(project: Project, depth = 0): string[] {
+  const ids = new Set<string>()
+  if (project.modules.some((m) => m.type === 'memoryRecall' || m.type === 'memorySave')) ids.add(project.id)
+  if (depth < MAX_DEPTH) for (const inner of includedOf(project)) for (const id of memoryProjectIds(inner, depth + 1)) ids.add(id)
+  return [...ids]
 }
 
 export function clampMemory(text: string): { text: string; cut: boolean } {

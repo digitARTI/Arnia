@@ -271,6 +271,20 @@ describe('automazioni: registro, cancello per il motore, coda, verdetti', () => 
     expect(await s.handlers.snapshot('auto')).toBeNull()
   })
 
+  it('i codici vivi per la memoria: ogni copia approvata, accesa o spenta, con i progetti inclusi a ogni livello', async () => {
+    const s = automations()
+    await s.activate()
+    await s.activate(project({ writeFiles: true }, 'spenta'), trigger, 'spenta')
+    s.grants.setAutomationEnabled('spenta', false)
+    const deep = project({}, 'profondo')
+    const middle: Project = { ...project({}, 'mezzo'), modules: [{ id: 's', type: 'subagent', name: 'S', config: { project: deep } }] }
+    s.snapshots.set('auto', { ...project({}, 'progetto'), modules: [{ id: 'c', type: 'loop', name: 'C', config: { project: middle } }] })
+    expect((await s.handlers.memoryLiveIds()).sort()).toEqual(['mezzo', 'profondo', 'progetto', 'spenta'])
+    // Una copia che il motore non ha più non conta.
+    s.snapshots.delete('spenta')
+    expect((await s.handlers.memoryLiveIds()).sort()).toEqual(['mezzo', 'profondo', 'progetto'])
+  })
+
   it('il motore esegue solo la copia registrata: una copia cambiata nell’archivio è rifiutata', async () => {
     const s = automations()
     await s.activate()

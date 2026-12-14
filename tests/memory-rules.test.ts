@@ -7,6 +7,8 @@ import {
   autoSaveNotebooks,
   clampMemory,
   formatRecalled,
+  includedProjectIds,
+  memoryProjectIds,
   normalizeNotebook,
   notebookOf,
   type RecalledMemory,
@@ -54,6 +56,19 @@ describe('regole della memoria', () => {
     const inner = project([mod('r', 'memoryRecall', { notebook: 'altro' })])
     const p = project([mod('sub', 'subagent', { project: inner }), mod('l', 'loop', { project: inner })])
     expect(autoSaveNotebooks(p)).toEqual([])
+  })
+
+  it('i progetti inclusi a ogni livello, e quelli che hanno i moduli della memoria', () => {
+    const withId = (id: string, modules: ReturnType<typeof mod>[]): Project => ({ ...project(modules), id, name: id })
+    const deep = withId('profondo', [mod('s', 'memorySave', {})])
+    const middle = withId('mezzo', [mod('sub', 'subagent', { project: deep }), mod('q', 'input', {})])
+    const looped = withId('ciclo', [mod('r', 'memoryRecall', { notebook: 'x' })])
+    const outer = withId('fuori', [mod('a', 'subagent', { project: middle }), mod('b', 'loop', { project: looped }), mod('c', 'subagent', { project: 'rotto' })])
+    expect(includedProjectIds(outer).sort()).toEqual(['ciclo', 'mezzo', 'profondo'])
+    expect(memoryProjectIds(outer).sort()).toEqual(['ciclo', 'profondo'])
+    expect(memoryProjectIds(withId('solo', [mod('r', 'memoryRecall', {})]))).toEqual(['solo'])
+    expect(memoryProjectIds(withId('niente', [mod('q', 'input', {})]))).toEqual([])
+    expect(includedProjectIds(withId('niente', []))).toEqual([])
   })
 
   it('taglia a 8000 con …', () => {

@@ -411,6 +411,8 @@ export function registerServices(): Services {
         // Subito prima di cancellare: aperto nel frattempo, o tornato nella cartella dei progetti.
         // Una cartella dei progetti che ora non si legge tutta vale come «vivo»: nel dubbio non si cancella.
         isLive,
+        // Le copie approvate delle automazioni, accese o spente, e i progetti che includono: i loro ricordi servono.
+        moreLive: () => automations.memoryLiveIds(),
       })
     } catch {
       // Cartella dei progetti assente o illeggibile: non si sa quali progetti ci sono, quindi nulla si tocca.

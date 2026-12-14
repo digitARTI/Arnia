@@ -3,6 +3,7 @@
 // Niente Electron qui: la cartella, il cestino e l'autorizzazione a scrivere arrivano da fuori.
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
+import { includedProjectIds } from '../shared/memory'
 import { loadProject, serializeProject, type Project } from '../shared/project'
 import { isProjectFile, newProjectId, projectEntry, uniqueFileName, uniqueName, type OpenedProject, type ProjectEntry, type ProjectList } from '../shared/project-files'
 import type { Origins } from './origins'
@@ -177,10 +178,13 @@ export function createProjectStore(opts: {
       return next
     },
 
-    /** I codici dei progetti della cartella; `complete` è falso se un file non si legge (il suo codice non si sa). */
+    /**
+     * I codici dei progetti della cartella e dei progetti che includono (Sotto-agente, ciclo, a ogni livello: i loro
+     * ricordi servono a chi li include); `complete` è falso se un file non si legge (il suo codice non si sa).
+     */
     async liveIds(): Promise<{ ids: Set<string>; complete: boolean }> {
       const projects = await Promise.all((await files()).map((f) => readProject(pathOf(f))))
-      return { ids: new Set(projects.flatMap((p) => (p ? [p.id] : []))), complete: projects.every((p) => p !== null) }
+      return { ids: new Set(projects.flatMap((p) => (p ? [p.id, ...includedProjectIds(p)] : []))), complete: projects.every((p) => p !== null) }
     },
 
     async trash(file: string): Promise<{ ok: boolean }> {

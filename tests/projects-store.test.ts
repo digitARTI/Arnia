@@ -289,6 +289,15 @@ describe('la cartella dei progetti', () => {
     expect(await s.liveIds()).toEqual({ ids: new Set([a.id]), complete: false })
   })
 
+  it('tra i codici vivi anche i progetti inclusi a ogni livello (i loro ricordi servono a chi li include)', async () => {
+    const s = store()
+    const deep = { ...emptyProject('Profondo'), id: 'profondo' }
+    const middle = { ...emptyProject('Mezzo'), id: 'mezzo', modules: [{ id: 's', type: 'subagent', name: 'S', config: { project: deep } }] }
+    const outer = { ...emptyProject('Fuori'), modules: [{ id: 'c', type: 'loop', name: 'C', config: { project: middle } }] }
+    await s.create(outer)
+    expect(await s.liveIds()).toEqual({ ids: new Set([outer.id, 'mezzo', 'profondo']), complete: true })
+  })
+
   it('dice dove sta il file di ogni progetto che apre, crea, rinomina, duplica, importa o cambia', async () => {
     const s = store()
     const p = emptyProject('Uno')
