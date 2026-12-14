@@ -6,7 +6,9 @@
 // all'avvio si riprende ciò che era a metà (recovery.ts); le automazioni passano dal distributore (automations.ts).
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import type { ModelCall, RunEvent, RunMemory, ServerTool, ToolRequest } from '../shared/engine'
+import type { MemoryVectors, ModelCall, RunEvent, RunMemory, RunNotebooks, ServerTool, ToolRequest } from '../shared/engine'
+import { fuse, keywordWeight } from '../shared/documents'
+import { clampMemory, normalizeNotebook, type MemoryOrigin, type RecalledMemory } from '../shared/memory'
 import { LlmError, streamChat, type ChatMessage } from '../shared/openai'
 import { readsLocalData, untrustedNotice, wrapUntrusted, type UntrustedSource } from '../shared/policy'
 import { loadProject, type Project } from '../shared/project'
@@ -21,7 +23,7 @@ import { pruneArchive, retentionDays } from './retention'
 import { dayKey, spendGuard } from './spend'
 import { executeRun, resumePlan, type RunPorts } from './runner'
 import { SCHEMA_VERSION } from './migrations'
-import { openStore, type EffectRow, type RunRow, type Store } from './store'
+import { openStore, type EffectRow, type RunKind, type RunRow, type Store } from './store'
 import { loginFromSecret, testLogin } from './mail/account'
 import { checkAddress } from '../shared/mail'
 import { ENGINE_TOOLS, runEngineTool, type EngineToolContext } from './tools'
@@ -54,6 +56,8 @@ export interface EngineDeps {
    * rileggere il fuso a Node, anche se ne aveva letto un altro all'avvio. Nelle prove si finge.
    */
   applyZone?(zone: string): void
+  /** Quanto aspettare i vettori dei ricordi (memory.nearest) prima di cercare solo per parole: 3 secondi se manca. */
+  memoryWait?: number
 }
 
 /** Vero se `zone` è un fuso IANA che Intl conosce. */
@@ -95,6 +99,37 @@ interface Profile {
 const REQUEST_TIMEOUT = 30_000
 /** Quante volte al massimo si chiede la stessa conferma in un punto prima di rinunciare (un principale che non consente mai). */
 const MAX_CONFIRM_ROUNDS = 5
+/** Quanto aspettare i vettori dei ricordi prima di cercare solo per parole. */
+const MEMORY_WAIT = 3_000
+/** Quanti ricordi chiedere per parole e per significato prima di fondere i due elenchi. */
+const MEMORY_CANDIDATES = 50
+/**
+ * Al più quanti ricordi del quaderno passano come candidati a memory.nearest (il limite dello schema): in un quaderno
+ * più grande passano i più recenti, e i più vecchi si trovano solo per parole.
+ */
+const MEMORY_SCOPE = 5_000
+
+/** Le esecuzioni che sono prove: dall'editor (anche le riprese) e i Casi di prova. */
+const TEST_KINDS: ReadonlySet<RunKind> = new Set(['manual', 'case', 'rerun'])
+
+/** Da dove viene un ricordo, secondo da dove parte l'esecuzione. */
+function originOf(kind: RunKind): MemoryOrigin {
+  if (kind === 'automation') return 'automation'
+  if (kind === 'chat') return 'chat'
+  if (kind === 'case') return 'case'
+  return 'editor'
+}
+
+/** Le parole di un testo, in minuscolo: per riconoscere la frase intera della domanda in un ricordo. */
+const wordsOf = (text: string): string[] => text.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+
+/** Vero se le parole della domanda stanno, di seguito, nel testo: come la ricerca della frase intera. */
+function holdsPhrase(text: string, question: string): boolean {
+  const phrase = wordsOf(question)
+  if (phrase.length === 0) return false
+  return ` ${wordsOf(text).join(' ')} `.includes(` ${phrase.join(' ')} `)
+}
+
 /** Ogni quanto il motore scrive il tempo rimasto e controlla le domande scadute e la manutenzione. */
 const TICK = 30_000
 
@@ -338,6 +373,10 @@ export class Engine {
       }
       case 'history.rerun':
         return this.reply(message.id, this.automations?.rerun(message.runId) ?? { ok: false, code: 'no-archive' })
+      case 'memory.fingerprints':
+        return this.reply(message.id, { items: this.store?.memoryFingerprints(message.projectId, message.after, message.limit) ?? [] })
+      case 'memory.texts':
+        return this.reply(message.id, { items: this.store?.memoryById(message.ids) ?? [] })
       case 'memory.notebooks':
       case 'memory.list':
       case 'memory.get':
@@ -350,8 +389,6 @@ export class Engine {
       case 'memory.renameNotebook':
       case 'memory.deleteNotebook':
       case 'memory.purge':
-      case 'memory.fingerprints':
-      case 'memory.texts':
         // Il protocollo c'è (src/shared/protocol.ts); i gestori arrivano con il lavoro sul motore della memoria.
         return this.reply(message.id, { ok: false, code: 'not-implemented' })
       default: {
@@ -680,7 +717,7 @@ export class Engine {
   private ports(
     runId: string,
     run: LiveRun,
-    options: { automationId: string | null; expiresAt?: () => number | null; guard?: ReturnType<typeof spendGuard>; untrusted?: boolean },
+    options: { automationId: string | null; kind: RunKind; originName?: string; expiresAt?: () => number | null; guard?: ReturnType<typeof spendGuard>; untrusted?: boolean },
   ): RunPorts {
     const store = this.store!
     const notice = untrustedNotice(this.lang)
@@ -708,6 +745,7 @@ export class Engine {
       tool: (request, s) => this.tool(runId, run, request, s),
       serverTools: (servers, s) => this.serverTools(runId, servers, s),
       ask: (ask, site, s) => this.ask(runId, run, ask, site, s, options),
+      notebooks: this.notebooks(runId, options.kind, options.originName ?? null),
     }
     return {
       ...base,
@@ -750,7 +788,7 @@ export class Engine {
           memory,
           now: this.now,
         },
-        this.ports(runId, run, { automationId: null }),
+        this.ports(runId, run, { automationId: null, kind: message.kind }),
         signal,
       )
     } catch (error) {
@@ -812,6 +850,8 @@ export class Engine {
     this.budgets.set(runId, { left: budget, at: this.now() })
     const options = {
       automationId: automation.id,
+      kind: 'automation' as const,
+      originName: automation.name,
       expiresAt: () => this.now() + automation.pending_hours * 3_600_000,
       guard: spendGuard(store, automation, this.now),
       untrusted: trigger.untrusted === true,
@@ -1026,6 +1066,90 @@ export class Engine {
     // La prima pagina dice anche l'ultima pulizia oltre il tetto di spazio: il pannello lo spiega con una frase.
     const pruned = cursor ? NaN : Number(this.store?.meta('pruned-over-cap'))
     return Number.isSafeInteger(pruned) && pruned > 0 ? { ...result, prunedOverCap: pruned } : result
+  }
+
+  /**
+   * I quaderni della memoria per un'esecuzione. Il ricordo si scrive nell'archivio prima di tutto; poi i vettori si
+   * aggiornano dal principale, senza aspettare (memory.changed). Il richiamo esclude sempre questa esecuzione.
+   */
+  private notebooks(runId: string, kind: RunKind, originName: string | null): RunNotebooks {
+    const test = TEST_KINDS.has(kind)
+    return {
+      // Nelle prove i ricordi di prova si vedono sempre.
+      recall: (req) => this.recall(req.projectId, req.notebook, req.question, req.limit, { excludeRun: runId, includeTests: test || req.includeTests }),
+      save: async (req) => {
+        const store = this.store
+        const notebook = normalizeNotebook(req.notebook)
+        if (!store || notebook === null) throw { code: 'memory-unavailable', message: 'Memories cannot be saved now.' }
+        const row = store.addMemory({
+          projectId: req.projectId,
+          notebook,
+          text: req.text,
+          origin: originOf(kind),
+          originName: kind === 'automation' ? (originName ?? '').slice(0, 200) : null,
+          runId,
+          test,
+          at: this.now(),
+        })
+        this.send({ type: 'memory.changed', projectId: row.projectId, upserts: [{ id: row.id, text: row.text, fingerprint: row.fingerprint }], deletes: [] })
+        return { cut: clampMemory(req.text).cut }
+      },
+    }
+  }
+
+  /**
+   * I ricordi per una domanda: per parole nell'archivio e per significato dal processo dei Documenti (tramite il
+   * principale), fusi come nei Documenti. Solo tra i ricordi del quaderno: i vettori stanno in un archivio per
+   * progetto, quindi a memory.nearest passano sempre i candidati. Senza risposta entro `memoryWait`, solo parole.
+   */
+  private async recall(
+    projectId: string,
+    notebook: string,
+    question: string,
+    limit: number,
+    scope: { excludeRun: string; includeTests: boolean },
+  ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors }> {
+    const store = this.store
+    const name = normalizeNotebook(notebook)
+    if (!store || name === null) return { memories: [], vectors: 'assenti' }
+    let order: string[]
+    let vectors: MemoryVectors = 'assenti'
+    if (question.trim() === '') {
+      // Domanda vuota: i più recenti, senza cercare per significato.
+      order = store.memoryWords(projectId, name, '', { limit, ...scope })
+    } else {
+      const byWords = store.memoryWords(projectId, name, question, { limit: MEMORY_CANDIDATES, ...scope })
+      // I candidati: i ricordi del quaderno che si possono richiamare, dal più recente (al più MEMORY_SCOPE).
+      const candidates = store.memoryWords(projectId, name, '', { limit: MEMORY_SCOPE, ...scope })
+      let byMeaning: string[] = []
+      if (candidates.length > 0) {
+        try {
+          const near = (await this.request(
+            'memory.nearest',
+            { projectId, notebook: name, question: question.slice(0, 10_000), limit: MEMORY_CANDIDATES, candidates },
+            this.deps.memoryWait ?? MEMORY_WAIT,
+          )) as { ids: string[]; vectors: MemoryVectors }
+          // Un vettore conta solo se il suo ricordo è ancora tra i candidati di questo quaderno.
+          const allowed = new Set(candidates)
+          byMeaning = near.ids.filter((id) => allowed.has(id))
+          vectors = near.vectors
+        } catch {
+          // Processo dei Documenti assente, lento o senza modello: si cerca solo per parole.
+        }
+      }
+      const numbers = new Map<string, number>()
+      const numberOf = (id: string): number => {
+        if (!numbers.has(id)) numbers.set(id, numbers.size)
+        return numbers.get(id)!
+      }
+      const first = byWords.length > 0 ? store.memoryById([byWords[0]])[0] : undefined
+      const weight = keywordWeight(question, first !== undefined && holdsPhrase(first.text, question))
+      const fused = fuse(byWords.map(numberOf), byMeaning.map(numberOf), { keywordWeight: weight })
+      const byNumber = new Map([...numbers].map(([id, n]) => [n, id]))
+      order = fused.slice(0, limit).map((n) => byNumber.get(n)!)
+    }
+    const memories = store.memoryById(order).map((m) => ({ id: m.id, text: m.text, createdAt: m.createdAt, origin: m.origin, originName: m.originName, test: m.test }))
+    return { memories, vectors }
   }
 
   private async chat(runId: string, call: ModelCall, onDelta: (text: string) => void, signal: AbortSignal) {

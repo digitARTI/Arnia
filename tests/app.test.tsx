@@ -132,7 +132,7 @@ describe('costruire un agente da zero con la tastiera', () => {
       'Istruzioni',
       'Agente',
     ])
-    await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('9 risultati'))
+    await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('11 risultati'))
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(status()).toBe('Modulo Modello aggiunto e collegato a Domanda.')

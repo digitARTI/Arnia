@@ -51,9 +51,9 @@ describe('i moduli divisi per famiglia', () => {
   it('la ricerca filtra dentro le famiglie e i gruppi vuoti spariscono', async () => {
     const user = userEvent.setup()
     const { added } = setup()
-    await user.type(screen.getByLabelText('Cerca un modulo'), 'salva')
+    await user.type(screen.getByLabelText('Cerca un modulo'), 'salva in')
     expect(groups()).toEqual(['Agisce'])
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('2 risultati'))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('1 risultato'))
     await user.keyboard('{Enter}')
     expect(added).toEqual(['saveFile'])
   })

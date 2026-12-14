@@ -20,6 +20,8 @@ const BY_TYPE: Record<string, Family> = {
   model: 'thinks',
   agent: 'thinks',
   knowledge: 'thinks',
+  memoryRecall: 'thinks',
+  memorySave: 'thinks',
   condition: 'paths',
   router: 'paths',
   merge: 'paths',

@@ -93,8 +93,15 @@ export class DocumentsHost {
   /** I progetti aperti dal principale, con le loro fonti: si riaprono dopo un riavvio. */
   private opened = new Map<string, DocumentSource[]>()
   private paused = new Set<string>()
+  /** Quante volte il processo è partito: cambia a ogni riavvio (i vettori dei ricordi si riallineano). */
+  private starts = 0
 
   constructor(private deps: DocumentsHostDeps) {}
+
+  /** Il numero dell'avvio in corso del processo (0 prima del primo). */
+  generation(): number {
+    return this.starts
+  }
 
   async open(projectId: string, sources: DocumentSource[]): Promise<void> {
     // Prima si avvia (un avvio riapre i progetti già noti), poi si ricorda questo: così non parte due volte.
@@ -143,6 +150,29 @@ export class DocumentsHost {
     signal?: AbortSignal,
   ): Promise<{ path: string; page: number | null; text: string }[]> {
     return this.request('keywordIn', { projectId, ...req }, signal)
+  }
+
+  // I vettori dei ricordi (modulo Memoria): un archivio per progetto, separato dai Documenti.
+
+  memoryUpsert(projectId: string, items: { id: string; text: string; fingerprint: string }[]): Promise<void> {
+    return this.request('memory.upsert', { projectId, items }).then(() => undefined)
+  }
+
+  memoryDelete(projectId: string, ids: string[]): Promise<void> {
+    return this.request('memory.delete', { projectId, ids }).then(() => undefined)
+  }
+
+  /** Un blocco dell'allineamento: risponde con i ricordi i cui vettori mancano o sono vecchi. */
+  memorySync(projectId: string, items: { id: string; fingerprint: string }[], start: boolean, end: boolean): Promise<{ missing: string[] }> {
+    return this.request('memory.sync', { projectId, items, start, end })
+  }
+
+  memoryNearest(
+    projectId: string,
+    req: { question: string; limit: number; candidates: string[] | null },
+    signal?: AbortSignal,
+  ): Promise<{ ids: string[]; vectors: 'sqlite-vec' | 'memoria' | 'assenti' }> {
+    return this.request('memory.nearest', { projectId, ...req }, signal)
   }
 
   async pause(projectId: string): Promise<void> {
@@ -196,6 +226,7 @@ export class DocumentsHost {
   private start(): void {
     const child = this.deps.spawn()
     this.child = child
+    this.starts++
     child.on('message', (raw) => {
       if (this.child === child) this.receive(raw)
     })

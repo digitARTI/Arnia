@@ -11,6 +11,7 @@ import type { ToolGate } from '../gate'
 import type { AutomationHandlers } from './automations'
 import type { EngineNotice } from '../notify'
 import type { ToolHandlers } from './tools'
+import type { MemoryBridge } from '../memory-bridge'
 
 /**
  * Ciò che il motore dice al sistema (pacchetto Y): notifiche, numero di domande in coda, automazioni cambiate,
@@ -75,6 +76,8 @@ export interface RunHandlerDeps {
   automationsChanged?(): void
   /** Un'esecuzione è finita (a mano o di un'automazione): i Documenti non seguono più il progetto per lei. */
   runEnded?(runId: string): void
+  /** Il ponte della memoria verso il processo dei Documenti (memory-bridge.ts). Senza: nessun vettore, solo parole. */
+  memory?: Pick<MemoryBridge, 'nearest' | 'changed'>
 }
 
 type StartResult = { ok: true; runId: string; kept: string[] } | { ok: false; code: string }
@@ -269,6 +272,13 @@ export function createRunHandlers(deps: RunHandlerDeps) {
           const got = deps.documentText ? await deps.documentText(message.path).catch(() => null) : null
           return engine.reply(message.id, got ?? { text: null, more: 0 })
         }
+        case 'memory.nearest': {
+          const { projectId, question, limit, candidates } = message
+          const found = deps.memory ? await deps.memory.nearest({ projectId, question, limit, candidates }) : { ids: [], vectors: 'assenti' as const }
+          return engine.reply(message.id, found)
+        }
+        case 'memory.changed':
+          return deps.memory?.changed({ projectId: message.projectId, upserts: message.upserts, deletes: message.deletes })
         case 'gate.begin':
           return engine.reply(message.id, deps.automations ? deps.automations.gateBegin(message) : { ok: false, code: 'not-implemented' })
         case 'gate.authorize': {

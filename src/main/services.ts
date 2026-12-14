@@ -16,6 +16,7 @@ import { copyUploads, liveAtDeletion, markTrashed, recordProjectText, sweepOrpha
 import { documentsTools, documentTextFor, searchRoots, sourcesOf } from './documents-access'
 import { createDocumentsFollow, followAutomations } from './documents-follow'
 import { DocumentsHost } from './documents-host'
+import { createMemoryBridge } from './memory-bridge'
 import { EngineHost, type EngineChild } from './engine-host'
 import { registerFiles } from './files'
 import { registerProjects } from './projects'
@@ -452,6 +453,8 @@ export function registerServices(): Services {
     // Solo PDF e Word; si ferma se l'automazione si spegne a metà (documents-access.ts).
     documentText: (path) =>
       documentTextFor({ triggers: () => grants.activeTriggers(), extract: (file, pages, signal) => documents.extract(file, pages, signal) }, path),
+    // I vettori dei ricordi: il motore li chiede e li aggiorna passando da qui (memory.nearest, memory.changed).
+    memory: createMemoryBridge({ documents, engine: engineCalls }),
   })
   const engine = new EngineHost({
     spawn: () =>

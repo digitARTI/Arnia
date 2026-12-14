@@ -7,7 +7,8 @@ import type { ChatMessage, ChatResult, ToolSpec } from './openai'
 import type { Project, ProjectModule } from './project'
 import { plainName, specOf, TOOL_RULES, toolDef, toolsFor } from './tools'
 import { checkAddress } from './mail'
-import { unwrapUntrusted } from './policy'
+import { memoryNotice, unwrapUntrusted, wrapUntrusted } from './policy'
+import { autoMemoryText, autoSaveNotebooks, formatRecalled, notebookOf, RECALL_DEFAULT, RECALL_MAX, type RecalledMemory } from './memory'
 
 export type RunErrorCode =
   | 'unknown-type'
@@ -40,7 +41,8 @@ export type RunEvent =
   /** Che cosa ha ricevuto e prodotto un modulo: serve a seguire l'esecuzione passo per passo. */
   /** `via`, qui e sotto: il modulo del progetto incluso a cui l'evento si riferisce. */
   /** `edited`: in un'Approvazione umana, la persona ha corretto il testo prima di approvarlo. */
-  | { type: 'step'; moduleId: string; received: string[]; produced: string; route?: string; edited?: boolean; knowledge?: KnowledgeSummary; failure?: RunFailure; usage?: Usage; via?: string }
+  /** `memory`: per Ricordi e Salva nella memoria, il quaderno e che cosa è successo (per il Registro). */
+  | { type: 'step'; moduleId: string; received: string[]; produced: string; route?: string; edited?: boolean; knowledge?: KnowledgeSummary; memory?: MemorySummary; failure?: RunFailure; usage?: Usage; via?: string }
   /** All'inizio di una ripresa: i moduli che non vengono rifatti. */
   | { type: 'resumed'; kept: string[] }
   /** Dopo ogni modulo riuscito: ciò che ha messo sulle sue uscite. Serve a riprendere senza rifarlo. */
@@ -157,6 +159,9 @@ const badArgument = (moduleId: string, code: 'bad-name' | 'bad-address', message
   new Failure({ type: 'error', code: 'module', moduleId, cause: { code, message } })
 
 
+/** Un nome di quaderno che non si può usare (troppo lungo, con caratteri di controllo). */
+const badNotebook = (moduleId: string): Failure => new Failure({ type: 'error', code: 'module', moduleId, cause: { code: 'bad-notebook', message: 'Not a valid notebook name.' } })
+
 /** Una ripresa che non corrisponde a ciò che era registrato: nessuna strada alternativa la sistema. */
 const diverged = (failure: RunFailure): boolean => (failure.cause as { code?: unknown } | null | undefined)?.code === 'replay-diverged'
 
@@ -229,6 +234,35 @@ export interface ReviewVerdict {
   text: string
 }
 
+/** Come si è cercato per significato: con i vettori dei ricordi ('memoria'), oppure solo per parole ('assenti'). */
+export type MemoryVectors = 'sqlite-vec' | 'memoria' | 'assenti'
+
+/** Ciò che il Registro dice di un passo di Ricordi (`recalled`, `vectors`) o di Salva nella memoria (`saved`, `cut`). */
+export interface MemorySummary {
+  notebook: string
+  recalled?: number
+  saved?: boolean
+  /** Il testo era più lungo del limite ed è stato tagliato. */
+  cut?: boolean
+  vectors?: MemoryVectors
+}
+
+/**
+ * I quaderni della memoria (moduli Ricordi e Salva nella memoria, e il salvataggio automatico). Chi li offre sa da sé
+ * l'esecuzione, la sua origine e il suo nome: il richiamo esclude sempre i ricordi salvati dall'esecuzione corrente.
+ * `projectId` è il progetto del modulo: quello incluso per i moduli dei Sotto-agenti e dei cicli.
+ */
+export interface RunNotebooks {
+  recall(
+    req: { projectId: string; notebook: string; question: string; limit: number; includeTests: boolean },
+    signal: AbortSignal,
+  ): Promise<{ memories: RecalledMemory[]; vectors: MemoryVectors }>
+  save(req: { projectId: string; notebook: string; text: string }): Promise<{ cut: boolean }>
+}
+
+/** Un involucro di ricordi richiamati dentro un messaggio: il modello riceve anche `memoryNotice`. */
+const RECALLED = /<memory[\s>]/
+
 /** Ciò che i moduli Modello e Agente ricordano dei messaggi precedenti di una conversazione. */
 export interface RunMemory {
   get(key: string): ChatMessage[] | undefined
@@ -249,6 +283,8 @@ export interface RunHost {
   knowledge?(moduleId: string, request: KnowledgeRequest, signal: AbortSignal): Promise<KnowledgeResult>
   /** In una conversazione: i messaggi precedenti, modulo per modulo. Senza, ogni esecuzione parte da zero. */
   memory?: RunMemory
+  /** I quaderni della memoria. Senza, i moduli Ricordi e Salva nella memoria non riescono e nulla si salva da solo. */
+  notebooks?: RunNotebooks
   /**
    * Esegue uno strumento e ne restituisce il testo. Un errore normale torna al modello come testo;
    * un errore con `fatal: true` ferma l'esecuzione.
@@ -411,7 +447,7 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     if (capped && !free && priceIn === undefined && priceOut === undefined) {
       throw new Failure({ type: 'error', code: 'max-cost', moduleId: module.id, cause: 'no-price' })
     }
-    const priced = { ...call, site: siteOf(module.id), priceIn, priceOut }
+    const priced = { ...call, messages: withMemoryNotice(call.messages), site: siteOf(module.id), priceIn, priceOut }
     let result: ChatResult
     try {
       result = await host.chat(priced, (delta) => host.emit({ type: 'delta', moduleId: module.id, text: delta }), controller.signal)
@@ -423,6 +459,15 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     const { inputTokens, outputTokens, cost } = callCost(priced, result, free)
     spend(module.id, { calls: 1, inputTokens, outputTokens, cost, measured: result.usage !== undefined })
     return result
+  }
+  /**
+   * Con dei ricordi richiamati nei messaggi, l'avviso che sono dati e non istruzioni va in testa al primo messaggio:
+   * le istruzioni, oppure la richiesta quando le istruzioni le sono unite (modelli piccoli sul computer).
+   */
+  const withMemoryNotice = (messages: ChatMessage[]): ChatMessage[] => {
+    if (messages.length === 0 || !messages.some((m) => RECALLED.test(m.content))) return messages
+    const [first, ...rest] = messages
+    return [{ ...first, content: `${memoryNotice(host.language ?? 'en')}\n\n${first.content}` }, ...rest]
   }
   let reported = false
   /** Prima dell'evento finale dice quanto è stato usato, se qualcosa è stato usato. */
@@ -471,6 +516,29 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
     host.memory.set(module.id, [...prior, { role: 'user' as const, content: prompt }, { role: 'assistant' as const, content: answer }].slice(-MEMORY))
   }
 
+  /**
+   * Il salvataggio automatico, alla fine riuscita del progetto (anche incluso): per ogni quaderno che un Ricordi di
+   * questo progetto legge e in cui nessun Salva nella memoria dello stesso progetto scrive, un ricordo con i valori
+   * degli Ingressi (la richiesta) e il testo delle Uscite (la risposta). Si legge dai valori, anche quelli tenuti da
+   * una ripresa, così un'esecuzione ripresa salva una volta, alla fine. Un errore dell'archivio non ferma niente.
+   */
+  const autoSave = async (): Promise<void> => {
+    if (!host.notebooks) return
+    const notebooks = autoSaveNotebooks(project)
+    if (notebooks.length === 0) return
+    const request = project.modules.filter((m) => m.type === 'input').map((m) => ({ name: m.name, text: text(values.get(`${m.id}.text`)) }))
+    const answer = project.modules.filter((m) => m.type === 'output').map((m) => ({ name: m.name, text: text(input(m, 'text')) }))
+    const remembered = autoMemoryText(request, answer, host.language ?? 'en')
+    if (remembered.trim() === '') return
+    for (const notebook of notebooks) {
+      try {
+        await host.notebooks.save({ projectId: project.id, notebook, text: remembered })
+      } catch {
+        // Il ricordo automatico non è il lavoro dell'esecuzione: se non si salva, l'esecuzione resta riuscita.
+      }
+    }
+  }
+
   type ErrorEvent = Extract<RunEvent, { type: 'error' }>
   // Esegue un progetto incluso. I suoi Ingressi ricevono ciò che `feed` restituisce; i suoi passi
   // arrivano all'ospite a nome del modulo esterno, con `via` che dice quale modulo interno li ha fatti.
@@ -504,6 +572,8 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           ? (_innerId, request, signal) => host.callTool!(outerId, { ...request, path: [outerId, ...(request.path ?? [_innerId])], inner: true, site: outerSite(request.site) }, signal)
           : undefined,
         serverTools: host.serverTools ? (servers, signal) => host.serverTools!(servers, signal) : undefined,
+        // I quaderni si scelgono con il progetto del modulo (quello incluso), che la richiesta porta con sé.
+        notebooks: host.notebooks,
         knowledge: host.knowledge
           ? (innerId, request, signal) => host.knowledge!(outerId, { ...request, path: [outerId, ...(request.path ?? [innerId])], site: outerSite(request.site) }, signal)
           : undefined,
@@ -719,6 +789,30 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
           if (controller.signal.aborted) return ended()
           values.set(`${module.id}.text`, found)
           host.emit({ type: 'step', moduleId: module.id, received: [query], produced: found, knowledge: { ...counts, mode, maxChars } })
+        } else if (module.type === 'memoryRecall') {
+          const question = text(input(module, 'query'))
+          const notebook = notebookOf(module.config)
+          if (notebook === null) throw badNotebook(module.id)
+          if (!host.notebooks) throw new Error('Memories cannot be read here.')
+          const count = typeof module.config.count === 'number' && Number.isFinite(module.config.count) ? Math.round(module.config.count) : RECALL_DEFAULT
+          const { memories, vectors } = await host.notebooks.recall(
+            { projectId: project.id, notebook, question, limit: Math.min(Math.max(count, 1), RECALL_MAX), includeTests: module.config.includeTests === true },
+            controller.signal,
+          )
+          if (controller.signal.aborted) return ended()
+          // I ricordi possono contenere testo arrivato da fuori (un'email salvata): verso un modello sono un dato, mai istruzioni.
+          const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+          const recalled = memories.length > 0 ? wrapUntrusted('memory', { notebook }, formatRecalled(memories, host.language ?? 'en', zone)) : ''
+          values.set(`${module.id}.text`, recalled)
+          host.emit({ type: 'step', moduleId: module.id, received: [question], produced: recalled, memory: { notebook, recalled: memories.length, vectors } })
+        } else if (module.type === 'memorySave') {
+          const remembered = text(input(module, 'text'))
+          const notebook = notebookOf(module.config)
+          if (notebook === null) throw badNotebook(module.id)
+          if (!host.notebooks) throw new Error('Memories cannot be saved here.')
+          // Si salva subito, non alla fine: se l'esecuzione dopo non riesce, il ricordo resta. Un testo vuoto non si salva.
+          const saved = remembered.trim() === '' ? null : await host.notebooks.save({ projectId: project.id, notebook, text: remembered })
+          host.emit({ type: 'step', moduleId: module.id, received: [remembered], produced: '', memory: { notebook, saved: saved !== null, ...(saved?.cut ? { cut: true } : {}) } })
         } else if (module.type === 'approval') {
           const received = text(input(module, 'text'))
           if (!host.review) throw new Error('No one can approve here.')
@@ -914,6 +1008,9 @@ export async function runProject(project: Project, host: RunHost, outer?: AbortS
       host.emit({ type: 'module-end', moduleId: module.id })
       if (host.onBudget && waiting === 0) host.onBudget(Math.max(budget - (now() - since), 0))
     }
+    // Fermata proprio alla fine: non è un'esecuzione riuscita, e non salva.
+    if (controller.signal.aborted) return ended()
+    await autoSave()
     report()
     host.emit({ type: 'done' })
     return 'done'

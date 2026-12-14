@@ -1,6 +1,7 @@
 // Contratto dei moduli di Arnia. Vedi docs/contratto-moduli.md.
 import { loadProject, type Project, type PortType } from './project'
 import { fieldNames, fieldPort } from './variables'
+import { NOTEBOOK_DEFAULT, notebookOf, RECALL_DEFAULT, RECALL_MAX } from './memory'
 
 export type Lang = 'it' | 'en'
 export type Localized = Record<Lang, string>
@@ -605,6 +606,76 @@ const knowledge: ModuleDefinition = {
   summarize: (c, lang) => (c.source === 'project' ? { it: 'documenti del progetto', en: 'project documents' }[lang] : short(str(c.folder))),
 }
 
+// La memoria: due moduli che condividono il quaderno per nome. Uno solo con ingresso e uscita farebbe un giro chiuso
+// (i ricordi vanno al modello, la risposta torna a salvarsi), che il motore rifiuta.
+const notebookField: FieldDef = {
+  id: 'notebook',
+  label: { it: 'Quaderno', en: 'Notebook' },
+  help: {
+    it: 'Il nome del quaderno dei ricordi. Ricordi e Salva nella memoria con lo stesso nome usano gli stessi ricordi. Maiuscole e spazi ai lati non contano.',
+    en: 'The name of the notebook of memories. Memories and Save to memory with the same name use the same memories. Capitals and spaces at the ends do not count.',
+  },
+  kind: 'text',
+  default: NOTEBOOK_DEFAULT,
+}
+
+const notebookSummary = (c: Record<string, unknown>): string => short(notebookOf(c) ?? str(c.notebook))
+
+const memoryRecall: ModuleDefinition = {
+  type: 'memoryRecall',
+  version: 1,
+  category: 'tool',
+  label: { it: 'Ricordi', en: 'Memories' },
+  description: {
+    it: 'Richiama dal quaderno i ricordi delle esecuzioni passate che riguardano la domanda, e li passa a un Modello o a un Agente, di solito come istruzioni. Senza domanda, i più recenti. Tutto resta su questo computer.',
+    en: 'Recalls from the notebook the memories of past runs about the question, and passes them to a Model or an Agent, usually as instructions. Without a question, the most recent ones. Everything stays on this computer.',
+  },
+  inputs: [{ id: 'query', label: { it: 'Domanda', en: 'Question' }, type: 'text' }],
+  outputs: [{ id: 'text', label: { it: 'Ricordi', en: 'Memories' }, type: 'text' }],
+  fields: [
+    notebookField,
+    {
+      id: 'count',
+      label: { it: 'Quanti ricordi', en: 'How many memories' },
+      help: { it: `Da 1 a ${RECALL_MAX}: i più pertinenti alla domanda.`, en: `From 1 to ${RECALL_MAX}: the ones most relevant to the question.` },
+      kind: 'number',
+      default: RECALL_DEFAULT,
+    },
+    {
+      id: 'includeTests',
+      label: { it: 'Includi i ricordi di prova', en: 'Include test memories' },
+      help: {
+        it: "Vale fuori dalle prove, per esempio in un'automazione: richiama anche i ricordi salvati eseguendo dall'editor o dai Casi di prova. Nelle prove si vedono sempre.",
+        en: 'Applies outside tests, for example in an automation: it also recalls the memories saved by runs from the editor or from Test cases. In tests they are always seen.',
+      },
+      kind: 'boolean',
+      default: false,
+    },
+  ],
+  permissions: [],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+  summarize: (c) => notebookSummary(c),
+}
+
+const memorySave: ModuleDefinition = {
+  type: 'memorySave',
+  version: 1,
+  category: 'tool',
+  label: { it: 'Salva nella memoria', en: 'Save to memory' },
+  description: {
+    it: 'Salva il testo che riceve come ricordo nel quaderno, subito: le esecuzioni dopo lo potranno richiamare con il modulo Ricordi. Tutto resta su questo computer.',
+    en: 'Saves the text it receives as a memory in the notebook, right away: later runs can recall it with the Memories module. Everything stays on this computer.',
+  },
+  inputs: [{ id: 'text', label: { it: 'Da ricordare', en: 'To remember' }, type: 'text', required: true }],
+  outputs: [],
+  fields: [notebookField],
+  permissions: [],
+  sideEffects: false,
+  dataMayLeaveDevice: false,
+  summarize: (c) => notebookSummary(c),
+}
+
 const output: ModuleDefinition = {
   type: 'output',
   version: 1,
@@ -1184,7 +1255,7 @@ const fallible = (def: ModuleDefinition): ModuleDefinition => ({
 })
 
 export const builtinModules: Registry = new Map(
-  [input, instructions, model, agent, knowledge, condition, router, merge, transform, approval, subagent, loop, output, saveFile, moveFile, emailDraft].map((d) => [
+  [input, instructions, model, agent, knowledge, memoryRecall, memorySave, condition, router, merge, transform, approval, subagent, loop, output, saveFile, moveFile, emailDraft].map((d) => [
     d.type,
     FALLIBLE.has(d.type) ? fallible(d) : d,
   ]),

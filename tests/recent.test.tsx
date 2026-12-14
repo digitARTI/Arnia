@@ -112,8 +112,8 @@ describe('ricerca nella Libreria', () => {
     expect(options()).toEqual([])
     await waitFor(() => expect(within(library()).getByRole('status').textContent).toBe('Nessun modulo trovato.'))
     await user.keyboard('{Escape}')
-    // I tipi di modulo della Libreria, con Salva file, Sposta file e Salva bozza email (3.15).
-    expect(options()).toHaveLength(16)
+    // I tipi di modulo della Libreria, con Salva file, Sposta file e Salva bozza email (3.15), Ricordi e Salva nella memoria.
+    expect(options()).toHaveLength(18)
     expect(within(library()).getByRole('status').textContent).toBe('')
 
     // Dalla ricerca all'aggiunta in quattro tasti: tre lettere, poi Freccia giù e Invio.

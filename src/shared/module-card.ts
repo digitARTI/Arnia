@@ -50,6 +50,18 @@ const CARDS: Record<string, Card> = {
     delivers: { it: 'i brani trovati, di solito come istruzioni per un modello', en: 'the passages found, usually as instructions for a model' },
     short: { it: 'cerca nei tuoi documenti', en: 'searches your documents' },
   },
+  memoryRecall: {
+    receives: { it: 'una domanda, anche nessuna', en: 'a question, or none' },
+    does: { it: 'richiama dal quaderno i ricordi delle esecuzioni passate che la riguardano', en: 'recalls from the notebook the memories of past runs about it' },
+    delivers: { it: 'i ricordi, di solito come istruzioni per un modello', en: 'the memories, usually as instructions for a model' },
+    short: { it: 'ricorda le esecuzioni passate', en: 'remembers past runs' },
+  },
+  memorySave: {
+    receives: { it: 'il testo da ricordare', en: 'the text to remember' },
+    does: { it: 'lo salva come ricordo nel quaderno, subito', en: 'saves it as a memory in the notebook, right away' },
+    delivers: { it: 'niente: le esecuzioni dopo lo richiamano con Ricordi', en: 'nothing: later runs recall it with Memories' },
+    short: { it: 'salva un ricordo per le esecuzioni dopo', en: 'saves a memory for later runs' },
+  },
   condition: {
     receives: { it: 'un testo', en: 'a text' },
     does: { it: 'controlla se è vero ciò che chiedi', en: 'checks whether what you ask is true' },
@@ -137,8 +149,8 @@ export type Sign = 'asks' | 'review' | 'network' | 'local'
 const ORDER: Sign[] = ['asks', 'review', 'network', 'local']
 const sorted = (signs: Set<Sign>): Sign[] => ORDER.filter((s) => signs.has(s))
 
-/** "Resta sul computer" si promette solo dove rassicura: Conoscenza e i moduli che agiscono. */
-const promisesLocal = (type: string) => type === 'knowledge' || familyOf(type) === 'acts'
+/** "Resta sul computer" si promette solo dove rassicura: Conoscenza, la memoria e i moduli che agiscono. */
+const promisesLocal = (type: string) => type === 'knowledge' || type === 'memoryRecall' || type === 'memorySave' || familyOf(type) === 'acts'
 
 /** I segni di un tipo di modulo nel caso peggiore: per la Libreria, dove si dicono al condizionale. */
 export function signsOfType(type: string): Sign[] {

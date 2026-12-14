@@ -1,7 +1,7 @@
 // Un'esecuzione nel motore: costruisce il RunHost da "porte" (modello, strumento, domanda alla persona),
 // così lo stesso codice gira nel processo del motore e, nelle prove, in memoria (tests/fixtures/motore-locale.ts).
 // Non importa né Electron né node:sqlite.
-import { runProject, type ModelCall, type RunEvent, type RunHost, type RunMemory, type RunOutcome, type ServerTool, type ToolRequest } from '../shared/engine'
+import { runProject, type ModelCall, type RunEvent, type RunHost, type RunMemory, type RunNotebooks, type RunOutcome, type ServerTool, type ToolRequest } from '../shared/engine'
 import type { KnowledgeResult } from '../shared/knowledge'
 import type { ChatMessage, ChatResult } from '../shared/openai'
 import type { Project } from '../shared/project'
@@ -23,6 +23,8 @@ export interface RunPorts {
   emit(event: RunEvent): void
   /** Vero se il servizio è un programma su questo computer. */
   local(profile: string): boolean
+  /** I quaderni della memoria, per questa esecuzione. Senza, i moduli della memoria non riescono. */
+  notebooks?: RunNotebooks
 }
 
 export interface RunSpec {
@@ -74,6 +76,7 @@ export async function executeRun(spec: RunSpec, ports: RunPorts, signal: AbortSi
 
   const host: RunHost = {
     memory: spec.memory,
+    notebooks: ports.notebooks,
     language: spec.lang,
     resume: spec.resume,
     now: spec.now,
