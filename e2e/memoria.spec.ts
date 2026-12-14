@@ -76,9 +76,9 @@ test('salva da sé, richiama il ricordo nell’esecuzione dopo e cancella i rico
   await expect(registro).not.toContainText('solo per parole')
   // Alla fine dell'esecuzione la sezione si rilegge: il ricordo salvato è lì, segnato «prova».
   await expect(quaderni.getByRole('option')).toHaveText(['principale, 1 ricordo, 1 di prova'])
-  const ricordi = sezione.getByRole('list', { name: /^Ricordi di principale/ })
-  await expect(ricordi.getByRole('listitem')).toHaveCount(1)
-  await expect(ricordi.getByRole('listitem').first()).toContainText('esecuzione dall’editor, prova: Richiesta:')
+  const ricordi = sezione.getByRole('grid', { name: /^Ricordi di principale/ })
+  await expect(ricordi.getByRole('row')).toHaveCount(1)
+  await expect(ricordi.getByRole('row').first()).toContainText('esecuzione dall’editor, prova: Richiesta:')
 
   // Seconda esecuzione: il ricordo della prima entra nelle istruzioni del modello.
   await esegui(page, 'Qual è il mio colore preferito?')
@@ -96,7 +96,7 @@ test('salva da sé, richiama il ricordo nell’esecuzione dopo e cancella i rico
 
   // Due esecuzioni dall'editor, due ricordi di prova.
   await expect(quaderni.getByRole('option')).toHaveText(['principale, 2 ricordi, 2 di prova'])
-  await expect(ricordi.getByRole('listitem')).toHaveCount(2)
+  await expect(ricordi.getByRole('row')).toHaveCount(2)
   await sezione.getByRole('button', { name: 'Cancella i ricordi delle prove' }).click()
   const conferma = page.getByRole('dialog', { name: 'Cancellare i ricordi delle prove di principale?' })
   await expect(conferma).toContainText('Si cancellano per sempre 2 ricordi di prova.')
@@ -104,5 +104,5 @@ test('salva da sé, richiama il ricordo nell’esecuzione dopo e cancella i rico
   await expect(conferma).toBeHidden()
   await expect(page.locator('[data-memory-live]')).toContainText('2 ricordi di prova cancellati da principale.')
   await expect(sezione).toContainText('Nessun ricordo in questo quaderno.')
-  await expect(ricordi.getByRole('listitem')).toHaveCount(0)
+  await expect(ricordi.getByRole('row')).toHaveCount(0)
 })

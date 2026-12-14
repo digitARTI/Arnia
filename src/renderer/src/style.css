@@ -318,7 +318,8 @@ section[data-current] { box-shadow: inset 0 0 0 2px var(--accent-text); }
 /* Un gruppo di comandi, non un ramo dell'albero: niente rientro. */
 .documents-actions[role='group'] { padding-inline-start: 0; }
 .documents-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-.documents-list li {
+.documents-list li,
+.memory-list [role='row'] {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem;
   padding: 0.25rem 0.5rem; background: var(--surface-2); border-radius: var(--r-sm);
 }

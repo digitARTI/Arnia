@@ -273,15 +273,19 @@ export function Memory(props: {
     }
   }, [usedKey, notebooks, say, t])
 
+  /** Il fuoco sull'elemento segnato `key`, se c'è. */
+  const focusKey = useCallback((key: string) => {
+    ;[...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === key)?.focus()
+  }, [])
+
   // Il fuoco va dove il comando ha deciso, dopo che gli elenchi si sono ridisegnati (un tentativo solo); poi l'annuncio.
   useEffect(() => {
     if (!focusTo) return
-    const target = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])].find((el) => el.dataset.focus === focusTo.key)
-    target?.focus()
+    focusKey(focusTo.key)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- il passaggio del fuoco è fatto: si dimentica
     setFocusTo(null)
     if (focusTo.then) say(focusTo.then)
-  }, [focusTo, notebooks, memories, results, say])
+  }, [focusTo, notebooks, memories, results, say, focusKey])
 
   if (!projectFile) return <p>{t('memory.noFile')}</p>
   const file = projectFile
@@ -463,6 +467,8 @@ export function Memory(props: {
       const list = shown
       const target = neighbour(list, list.findIndex((m) => m.id === what.memory.id), (m) => `mem:${m.id}`, 'memories-heading')
       if (!(await run(() => api.delete(file, what.memory.id)))) return
+      // Prima il fuoco sulla vicina, poi la voce sparisce: con il fuoco su una voce tolta NVDA diceva «documento».
+      focusKey(target)
       setMemories((l) => l?.filter((m) => m.id !== what.memory.id) ?? l)
       setResults((r) => (r ? { ...r, items: r.items.filter((m) => m.id !== what.memory.id) } : r))
       await refreshNotebooks(file)
@@ -470,6 +476,8 @@ export function Memory(props: {
     } else if (what.kind === 'deleteTests') {
       const reply = await run(() => api.deleteTests(file, what.notebook))
       if (!reply) return
+      // Senza più prove il pulsante da cui si è partiti sparisce: il fuoco va prima sul quaderno.
+      focusKey(`nb:${what.notebook}`)
       await refreshNotebooks(file)
       setReload((n) => n + 1)
       setFocusTo({ key: `nb:${what.notebook}`, then: count(t, 'memory.testsDeleted', reply.removed, { name: what.notebook }) })
@@ -478,6 +486,8 @@ export function Memory(props: {
       const target = neighbour(list, list.findIndex((nb) => nb.notebook === what.notebook), (nb) => nb.notebook, '')
       const reply = await run(() => api.deleteNotebook(file, what.notebook))
       if (!reply) return
+      // Il pulsante può sparire (il vicino è un quaderno ancora vuoto): il fuoco va prima dove deve andare.
+      focusKey(target ? `nb:${target}` : 'notebooks-heading')
       await refreshNotebooks(file, target || null)
       setFocusTo({
         key: target ? `nb:${target}` : 'notebooks-heading',
@@ -510,7 +520,7 @@ export function Memory(props: {
           items={listed.map((nb) => ({ name: nb.notebook, text: notebookText(t, nb, max) }))}
           chosen={chosen}
           onChoose={choose}
-          onEnter={() => rootRef.current?.querySelector<HTMLElement>('.memory-list li[tabindex="0"]')?.focus()}
+          onEnter={() => rootRef.current?.querySelector<HTMLElement>('.memory-list [data-memory-cell][tabindex="0"]')?.focus()}
         />
       )}
       {current && (
@@ -752,8 +762,12 @@ function NotebookList(props: {
 }
 
 /**
- * I ricordi: una fermata sola nel giro del Tab per l'elenco, più i due pulsanti della voce attiva. Le frecce passano
- * da una voce all'altra; sulla voce, Invio apre «Leggi e modifica» e Canc chiede di eliminarla.
+ * I ricordi: una griglia con una riga per ricordo, la cella del testo e quella dei due pulsanti. Una fermata sola nel
+ * giro del Tab per la griglia, più i due pulsanti della riga attiva. Le frecce passano da una riga all'altra; sulla
+ * cella del testo, Invio apre «Leggi e modifica» e Canc chiede di eliminarla.
+ *
+ * Una griglia e non un elenco: in un elenco NVDA resta in modalità navigazione, le frecce muovono il suo cursore e non
+ * arrivano qui. E la cella del testo ha per nome solo il testo, senza i nomi dei pulsanti.
  */
 function MemoryList(props: {
   label: string
@@ -767,21 +781,21 @@ function MemoryList(props: {
 }) {
   const { items } = props
   const [active, setActive] = useState(0)
-  const root = useRef<HTMLUListElement>(null)
-  // L'elenco si accorcia (un ricordo eliminato): la voce attiva resta dentro.
+  const root = useRef<HTMLDivElement>(null)
+  // L'elenco si accorcia (un ricordo eliminato): la riga attiva resta dentro.
   const current = Math.min(active, Math.max(0, items.length - 1))
   const go = (i: number) => {
     setActive(i)
-    root.current?.querySelectorAll<HTMLElement>(':scope > li')[i]?.focus()
+    root.current?.querySelectorAll<HTMLElement>('[data-memory-cell]')[i]?.focus()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, i: number) => {
-    const onItem = event.target === event.currentTarget
-    if (onItem && event.key === 'Enter') {
+    const onText = (event.target as HTMLElement).hasAttribute('data-memory-cell')
+    if (onText && event.key === 'Enter') {
       event.preventDefault()
       props.onOpen(items[i].id)
       return
     }
-    if (onItem && event.key === 'Delete') {
+    if (onText && event.key === 'Delete') {
       event.preventDefault()
       props.onDelete(items[i].id)
       return
@@ -790,19 +804,23 @@ function MemoryList(props: {
     if (to !== null) go(to)
   }
   return (
-    <ul aria-label={props.label} aria-describedby={props.describedBy} className="documents-list memory-list" ref={root}>
+    <div role="grid" aria-label={props.label} aria-describedby={props.describedBy} className="documents-list memory-list" ref={root}>
       {items.map((item, i) => (
-        // La voce ha il fuoco con il suo testo; i tasti (frecce, Invio, Canc) li gestisce lei.
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- vedi sopra
-        <li
-          key={item.id}
-          tabIndex={i === current ? 0 : -1}
-          data-focus={`mem:${item.id}`}
-          onFocus={() => setActive(i)}
-          onKeyDown={(event) => onKeyDown(event, i)}
-        >
-          <span className="documents-path memory-line">{item.text}</span>
-          <span className="documents-row-actions">
+        // La riga raccoglie i tasti della cella del testo e dei suoi pulsanti (le frecce valgono anche da lì): il fuoco
+        // l'hanno loro, non la riga.
+        // eslint-disable-next-line jsx-a11y/interactive-supports-focus -- vedi sopra
+        <div role="row" key={item.id} onKeyDown={(event) => onKeyDown(event, i)}>
+          <span
+            role="gridcell"
+            className="documents-path memory-line"
+            tabIndex={i === current ? 0 : -1}
+            data-memory-cell=""
+            data-focus={`mem:${item.id}`}
+            onFocus={() => setActive(i)}
+          >
+            {item.text}
+          </span>
+          <span role="gridcell" className="documents-row-actions">
             <button
               type="button"
               tabIndex={i === current ? 0 : -1}
@@ -822,9 +840,9 @@ function MemoryList(props: {
               {props.deleteText}
             </button>
           </span>
-        </li>
+        </div>
       ))}
-    </ul>
+    </div>
   )
 }
 
@@ -911,8 +929,10 @@ function TextDialog(props: { t: Translate; title: string; info?: string; initial
           {error}
         </FieldNote>
         <p className="help" id={`${id}-help`}>
-          {t('memory.text.help', { max: String(MEMORY_MAX_CHARS), n: String([...text].length) })}
+          {t('memory.text.help', { max: String(MEMORY_MAX_CHARS) })}
         </p>
+        {/* Il conteggio fuori dalla descrizione del campo: NVDA rileggeva tutta la descrizione a ogni lettera. */}
+        <p className="help">{t('memory.text.count', { n: String([...text].length) })}</p>
         <div className="dialog-actions">
           <button type="submit" className="is-primary" aria-disabled={saving || undefined}>
             {t('memory.save')}

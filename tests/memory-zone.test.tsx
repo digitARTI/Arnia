@@ -154,7 +154,9 @@ const show = async (mem: ReturnType<typeof fakeMemory>, extra: Partial<Parameter
   return view
 }
 
-const items = (name: RegExp | string) => within(screen.getByRole('list', { name })).getAllByRole('listitem')
+/** Le righe della griglia dei ricordi, e di ognuna la cella del testo: quella che prende il fuoco. */
+const rowsOf = (name: RegExp | string) => within(screen.getByRole('grid', { name })).getAllByRole('row')
+const items = (name: RegExp | string) => rowsOf(name).map((row) => row.querySelector<HTMLElement>('[role=gridcell][tabindex]')!)
 
 describe('la sezione Memoria', () => {
   it('elenca quaderni e ricordi', async () => {
@@ -164,8 +166,8 @@ describe('la sezione Memoria', () => {
     expect(options.map((o) => o.textContent)).toEqual(['clienti, 3 ricordi, 1 di prova', 'principale, 1 ricordo'])
     expect(options[0].getAttribute('aria-selected')).toBe('true')
     // Dal più recente: data, origine, segno «prova», prima riga.
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
-    const texts = items('Ricordi di clienti').map((li) => li.querySelector('.memory-line')?.textContent)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const texts = items('Ricordi di clienti').map((cell) => cell.textContent)
     expect(texts).toEqual([
       `${when(sample()[2].createdAt)}, automazione «Posta»: Verdi paga a 60 giorni.`,
       `${when(sample()[1].createdAt)}, Conversazione, prova: Bianchi preferisce il telefono.`,
@@ -198,13 +200,13 @@ describe('la sezione Memoria', () => {
     await show(mem)
     const said = spoken()
     await user.type(screen.getByRole('searchbox', { name: 'Cerca nel quaderno clienti' }), 'telefono{Enter}')
-    const list = await screen.findByRole('list', { name: 'Risultati per «telefono»' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    const list = await screen.findByRole('grid', { name: 'Risultati per «telefono»' })
+    expect(within(list).getAllByRole('row')).toHaveLength(1)
     expect(mem.calls).toContain('search clienti telefono')
     await settle()
     expect(said).toEqual(['1 ricordo trovato per «telefono».'])
     await user.click(screen.getByRole('button', { name: 'Mostra tutti i ricordi' }))
-    expect(await screen.findByRole('list', { name: 'Ricordi di clienti' })).toBeTruthy()
+    expect(await screen.findByRole('grid', { name: 'Ricordi di clienti' })).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('searchbox'))
   })
 
@@ -212,7 +214,7 @@ describe('la sezione Memoria', () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: sample() })
     await show(mem)
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     const said = spoken()
     const first = items('Ricordi di clienti')[0]
     first.focus()
@@ -233,11 +235,35 @@ describe('la sezione Memoria', () => {
     expect(said).toEqual(['Ricordo salvato.'])
   })
 
+  it('il conteggio dei caratteri non è nella descrizione del campo: NVDA la ridiceva a ogni lettera', async () => {
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    items('Ricordi di clienti')[0].focus()
+    await user.keyboard('{Enter}')
+    const dialog = screen.getByRole('dialog')
+    const area = within(dialog).getByRole('textbox', { name: 'Testo del ricordo' })
+    const description = () =>
+      (area.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' ')
+    expect(description()).toContain('Al massimo 8000 caratteri')
+    expect(description()).toContain('Ctrl più Invio salva')
+    expect(description()).not.toContain('Adesso')
+    // Il conteggio si vede lo stesso, e cambia scrivendo.
+    expect(dialog.textContent).toContain('Adesso: 23 caratteri.')
+    await user.type(area, '!')
+    expect(dialog.textContent).toContain('Adesso: 24 caratteri.')
+    expect(description()).not.toContain('Adesso')
+  })
+
   it('nuovo ricordo scritto a mano', async () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: sample() })
     await show(mem)
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     await user.click(screen.getByRole('button', { name: 'Nuovo ricordo' }))
     const dialog = screen.getByRole('dialog', { name: 'Nuovo ricordo in clienti' })
     // Vuoto: un errore, e la finestra resta.
@@ -255,7 +281,7 @@ describe('la sezione Memoria', () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: sample() })
     await show(mem)
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     const said = spoken()
     // Annullare riporta il fuoco al pulsante.
     const button = screen.getByRole('button', { name: `Elimina il ricordo del ${when(sample()[1].createdAt)}` })
@@ -273,6 +299,32 @@ describe('la sezione Memoria', () => {
     await waitFor(() => expect(document.activeElement?.textContent).toContain('Il cliente Rossi'))
     await settle()
     expect(said).toEqual(['Ricordo eliminato.'])
+  })
+
+  it('eliminando, il fuoco passa alla voce vicina prima che la voce sparisca: mai sul corpo della pagina', async () => {
+    // Con NVDA si sentiva «Prova memoria — Arnia, documento, sconosciuto» tra la conferma e la voce vicina.
+    const user = userEvent.setup()
+    const mem = fakeMemory({ memories: [...sample(), entry('clienti', 'Prova due', { origin: 'editor', test: true })] })
+    await show(mem)
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    const onBody: string[] = []
+    const watch = new MutationObserver(() => {
+      if (document.activeElement === document.body) onBody.push(document.body.textContent?.slice(0, 40) ?? '')
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+    items('Ricordi di clienti')[1].focus()
+    await user.keyboard('{Delete}')
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Elimina' }))
+    await waitFor(() => expect(items('Ricordi di clienti')).toHaveLength(3))
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('Bianchi'))
+    // «Cancella i ricordi delle prove» sparisce con le prove: il fuoco va prima al quaderno.
+    await user.click(screen.getByRole('button', { name: 'Cancella i ricordi delle prove' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancella i ricordi delle prove' }))
+    await screen.findByRole('option', { name: 'clienti, 1 ricordo' })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('option', { name: 'clienti, 1 ricordo' })))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    watch.disconnect()
+    expect(onBody).toEqual([])
   })
 
   it('cancella le prove dice quante sono', async () => {
@@ -367,7 +419,7 @@ describe('la sezione Memoria', () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: sample() })
     await show(mem)
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     // Quaderni: una fermata sola, la scelta segue il fuoco.
     const options = () => within(screen.getByRole('listbox')).getAllByRole('option')
     expect(options().map((o) => o.tabIndex)).toEqual([0, -1])
@@ -375,10 +427,10 @@ describe('la sezione Memoria', () => {
     await user.keyboard('{ArrowDown}')
     expect(document.activeElement).toBe(options()[1])
     expect(options()[1].getAttribute('aria-selected')).toBe('true')
-    await screen.findByRole('list', { name: 'Ricordi di principale' })
+    await screen.findByRole('grid', { name: 'Ricordi di principale' })
     await user.keyboard('{Home}')
     expect(document.activeElement).toBe(options()[0])
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     // Ricordi: su, giù, Inizio, Fine; i pulsanti della voce attiva sono le sole altre fermate.
     const rows = () => items('Ricordi di clienti')
     rows()[0].focus()
@@ -389,8 +441,25 @@ describe('la sezione Memoria', () => {
     await user.keyboard('{ArrowUp}')
     expect(document.activeElement).toBe(rows()[1])
     expect(rows().map((r) => r.tabIndex)).toEqual([-1, 0, -1])
-    const reachable = rows().map((r) => within(r).getAllByRole('button').filter((b) => b.tabIndex === 0).length)
+    const reachable = rowsOf('Ricordi di clienti').map((r) => within(r).getAllByRole('button').filter((b) => b.tabIndex === 0).length)
     expect(reachable).toEqual([0, 2, 0])
+  })
+
+  it('i ricordi sono una griglia: la cella col fuoco dice solo il testo, le frecce restano alla pagina', async () => {
+    // In un elenco semplice NVDA restava in modalità navigazione: le frecce muovevano il suo cursore e non il fuoco,
+    // e la voce col fuoco diceva anche «Leggi e modifica il ricordo del … Elimina il ricordo del …» (anche Grillo).
+    const mem = fakeMemory({ memories: sample() })
+    await show(mem)
+    const grid = await screen.findByRole('grid', { name: 'Ricordi di clienti' })
+    expect(grid.getAttribute('aria-describedby')).toBeTruthy()
+    const line = `${when(sample()[2].createdAt)}, automazione «Posta»: Verdi paga a 60 giorni.`
+    const cell = screen.getByRole('gridcell', { name: line })
+    expect(cell).toBe(items('Ricordi di clienti')[0])
+    expect(cell.tabIndex).toBe(0)
+    // I due pulsanti stanno nella seconda cella della riga.
+    const row = rowsOf('Ricordi di clienti')[0]
+    expect(within(row).getAllByRole('gridcell')).toHaveLength(2)
+    expect(within(within(row).getAllByRole('gridcell')[1]).getAllByRole('button')).toHaveLength(2)
   })
 
   it('gli annunci di uno stesso momento si dicono insieme, in una sola regione', async () => {
@@ -457,7 +526,7 @@ describe('la sezione Memoria', () => {
     const mem = fakeMemory({ memories: sample() })
     mem.api.update = async () => ({ ok: false, code: 'memory-not-found' })
     await show(mem)
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     const said = spoken()
     items('Ricordi di clienti')[0].focus()
     await user.keyboard('{Enter}')
@@ -503,7 +572,7 @@ describe('la sezione Memoria', () => {
     const user = userEvent.setup()
     const mem = fakeMemory({ memories: sample(), counts: { clienti: 10_001 } })
     const { container } = await show(mem)
-    await screen.findByRole('list', { name: 'Ricordi di clienti' })
+    await screen.findByRole('grid', { name: 'Ricordi di clienti' })
     const rules = { 'color-contrast': { enabled: false }, region: { enabled: false } }
     expect((await axe.run(container, { rules })).violations).toEqual([])
     await user.click(screen.getByRole('button', { name: 'Rinomina' }))
