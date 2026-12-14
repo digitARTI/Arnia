@@ -13,14 +13,17 @@ import { identityText } from '../src/renderer/src/util'
 const status = () => screen.getAllByRole('status').at(-1)!.textContent!.trim()
 const RECENT = '{Control>}{Shift>}o{/Shift}{/Control}'
 
-function fake(opened: OpenedFile, dirty: (string | null)[]) {
+function fake(opened: OpenedFile, dirty: (string | null)[], saved: string[] = []) {
   return motoreLocale({
     openProject: async () => null,
     beginRun: async () => ({ ok: true, runId: 'esecuzione-1', projectId: 'p', dropped: [] }),
     endRun: () => {},
     recentProjects: async () => [opened.path],
     openRecent: async () => opened,
-    saveProject: async () => null,
+    saveProject: async (path, text) => {
+      saved.push(text)
+      return path ?? '/p/salvato.arnia.json'
+    },
     confirmDiscard: async () => 'discard',
     setDirty: (name) => void dirty.push(name),
     closeWindow: () => {},
@@ -80,6 +83,39 @@ describe('un progetto aperto con il codice di un altro progetto', () => {
     expect(identityText({ project: 'Mine', modules: [{ name: 'Expert', kind: 'subagent' }, { name: 'Each row', kind: 'loop' }] }, t)).toBe(
       'This project had the same code as another of your projects, “Mine”. I gave it a new code: the memories, uploaded files and authorized folders of “Mine” stay with that project only. The Sub-agent “Expert” had the code of one of your projects. I gave it a new code: it can’t see that project’s memories or files. The For each item loop “Each row” had the code of one of your projects. I gave it a new code: it can’t see that project’s memories or files.',
     )
+  })
+
+  it('un file ricevuto: l’avviso è nella descrizione della finestra «Che cosa può fare», non nell’annuncio di stato, e resta nel Registro', async () => {
+    const user = userEvent.setup()
+    const text = serializeProject(templates('it')[2].project)
+    const opened = { path: '/scaricati/traduzione.arnia.json', text, origin: 'received' as const, identity: { project: 'Il mio traduttore', modules: [] } }
+    render(<App lang="it" services={fake(opened, [])} />)
+    await user.keyboard(RECENT)
+    await screen.findByRole('dialog', { name: 'Progetti recenti' })
+    await user.keyboard('{Enter}')
+    const notice =
+      'Questo progetto aveva lo stesso codice di un altro tuo progetto, «Il mio traduttore». Gli ho dato un codice nuovo: ricordi, file caricati e cartelle autorizzate di «Il mio traduttore» restano solo suoi.'
+    await screen.findByRole('dialog', {
+      name: 'Che cosa può fare Traduzione',
+      description: `Questo progetto non è stato creato su questo computer. Prima di eseguirlo, leggi che cosa può fare. ${notice}`,
+    })
+    await waitFor(() => expect(screen.getAllByRole('status').map((r) => r.textContent).join(' ')).toContain('Progetto Traduzione aperto.'))
+    expect(screen.getAllByRole('status').map((r) => r.textContent).join(' ')).not.toContain(notice)
+    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain(notice)
+  })
+
+  it('il progetto d’esempio dell’editor ha un codice suo: due esempi salvati hanno codici diversi', async () => {
+    const user = userEvent.setup()
+    const saved: string[] = []
+    for (let i = 0; i < 2; i++) {
+      const { unmount } = render(<App lang="it" services={fake({ path: '/x', text: null }, [], saved)} />)
+      await user.keyboard('{Control>}s{/Control}')
+      await waitFor(() => expect(saved).toHaveLength(i + 1))
+      unmount()
+    }
+    const ids = saved.map((text) => JSON.parse(text).id)
+    expect(ids[0]).not.toBe('assistente')
+    expect(ids[0]).not.toBe(ids[1])
   })
 
   it('senza codici cambiati il progetto aperto non ha modifiche', async () => {

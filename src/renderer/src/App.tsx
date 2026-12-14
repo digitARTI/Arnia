@@ -183,7 +183,8 @@ export function App(props: {
   /** Creazione da descrizione: il modello che leggerà la descrizione, mentre la finestra è aperta. */
   const [describeWith, setDescribeWith] = useState<DescribeWith | null>(null)
   /** La finestra "Che cosa può fare" aperta da sola, per un progetto ricevuto: in cima dice perché. */
-  const [powersLead, setPowersLead] = useState(false)
+  /** La frase iniziale della finestra «Che cosa può fare» per un progetto ricevuto (con l'avviso del codice nuovo). */
+  const [powersLead, setPowersLead] = useState<string | null>(null)
   const [mcpStep, setMcpStep] = useState<McpStep | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServerInfo[]>([])
   const [profiles, setProfiles] = useState<ProfileInfo[]>(() =>
@@ -873,6 +874,10 @@ export function App(props: {
     // Un codice nuovo (era quello di un altro progetto) vale da modifica: si scrive nel file al prossimo salvataggio.
     replaceProject(sane, opened.path, !!opened.identity)
     const opening = ++openings.current
+    // Un progetto ricevuto apre la finestra «Che cosa può fare»: il cambio di fuoco zittirebbe un annuncio di stato,
+    // quindi l'avviso del codice nuovo va nella frase iniziale della finestra (la sua descrizione).
+    const received = opened.origin === 'received'
+    const notice = identityText(opened.identity, t)
     const countWith = (folders: DocumentFolderInfo[] | null) => {
       const ctx = folders ? { ...fieldCtx, folderAuthorized: (path: string) => folders.find((f) => f.path === path)?.authorized } : fieldCtx
       return problemsWith(sane, ctx).length
@@ -888,11 +893,13 @@ export function App(props: {
             problems: String(count),
           }),
           droppedText(dropped),
-          identityText(opened.identity, t),
+          received ? '' : notice,
         ]
           .filter(Boolean)
           .join(' '),
       )
+      // Con la finestra aperta l'avviso lo dice lei: nel Registro resta comunque.
+      if (received && notice) setLog((entries) => [...entries, notice])
     }
     // Con cartelle collegate ai Documenti, il numero dei problemi dipende dalle autorizzazioni su questo computer:
     // le si chiede prima di contare (al più un attimo), così il numero detto è quello che resta nella barra.
@@ -928,9 +935,9 @@ export function App(props: {
       })()
     } else said(null)
     // Un progetto ricevuto (scaricato, copiato): prima di eseguirlo si legge che cosa può fare.
-    if (opened.origin === 'received') {
+    if (received) {
       setFocusRequest(null)
-      setPowersLead(true)
+      setPowersLead([t('powers.received'), notice].filter(Boolean).join(' '))
       setDialog('powers')
     }
   }
@@ -1429,10 +1436,10 @@ export function App(props: {
     if (dialog === 'limits') return limitsDialog({ t, lang, project, close, commit, announce })
     if (dialog === 'powers') {
       const closePowers = () => {
-        setPowersLead(false)
+        setPowersLead(null)
         close()
       }
-      return powersDialog({ t, lang, project, profiles, mcpServers, lead: powersLead ? t('powers.received') : undefined, close: closePowers })
+      return powersDialog({ t, lang, project, profiles, mcpServers, lead: powersLead ?? undefined, close: closePowers })
     }
     if (dialog === 'help') return helpDialog({ t, close })
     if (dialog === 'shortcuts') {

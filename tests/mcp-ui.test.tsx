@@ -223,7 +223,10 @@ describe('server MCP nell’interfaccia', () => {
     await waitFor(() => expect(status()).toBe('Conti collegato: 2 strumenti.'))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(state.saved).toEqual([{ name: 'Conti', kind: 'stdio', target: 'node conti.mjs', token: '' }])
-    expect(state.discovered).toEqual([['conti', true, 'assistente']])
+    // Il progetto d'esempio ha un codice suo, nuovo a ogni avvio: i permessi valgono per quello.
+    const projectId = state.discovered[0]?.[2]
+    expect(projectId).toMatch(/^p-/)
+    expect(state.discovered).toEqual([['conti', true, projectId]])
 
     act(() => state.menu!('servers'))
     expect(options(await screen.findByRole('dialog', { name: 'Server MCP' }))).toEqual([
@@ -242,7 +245,7 @@ describe('server MCP nell’interfaccia', () => {
     await user.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(status()).toBe('Strumento somma: Consenti sempre.'))
     // "Consenti sempre" vale solo per il progetto aperto.
-    expect(state.policies).toEqual([['conti', 'somma', 'always', 'assistente']])
+    expect(state.policies).toEqual([['conti', 'somma', 'always', projectId]])
     expect(options(screen.getByRole('dialog', { name: 'Strumenti di Conti' }))[0]).toBe(
       'somma. Consenti sempre. Dichiara di non modificare nulla. Tool somma.',
     )

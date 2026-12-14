@@ -44,10 +44,11 @@ export function emptyProject(name: string): Project {
   }
 }
 
+/** Il progetto d'esempio, ogni volta con un codice nuovo: due progetti nati dall'esempio non condividono i dati. */
 export function initialProject(): Project {
   const loaded = loadProject(assistente)
   if (!loaded.ok) throw new Error(`Esempio non valido: ${loaded.details.join('; ')}`)
-  return { ...loaded.project, template: 'assistente' }
+  return { ...loaded.project, id: newProjectId(), template: 'assistente' }
 }
 
 /** Accorcia un testo lungo, con i puntini alla fine. */

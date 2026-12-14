@@ -13,6 +13,9 @@ import type { Translate } from '../i18n'
 import type { ProfileInfo } from '../services'
 import { money } from '../util'
 
+/** La frase iniziale della finestra, che ne è anche la descrizione (ce n'è una sola alla volta). */
+const POWERS_LEAD_ID = 'powers-lead'
+
 export function powersDialog(ctx: {
   t: Translate
   lang: Lang
@@ -106,9 +109,15 @@ export function powersDialog(ctx: {
   ].filter(Boolean)
   const none = missing.length > 0 ? `${missing.join(', ')}.` : ''
   return (
-    <Dialog title={t('powers.title', { name: project.name })} onClose={close}>
+    // La frase iniziale (progetto ricevuto, codice nuovo) è la descrizione della finestra: lo screen reader la legge
+    // all'apertura, insieme al titolo. Un annuncio di stato nello stesso momento lo zittirebbe il cambio di fuoco.
+    <Dialog title={t('powers.title', { name: project.name })} onClose={close} describedBy={lead ? POWERS_LEAD_ID : undefined}>
       <div className="guide" role="document" aria-label={t('powers.title', { name: project.name })} tabIndex={0} data-autofocus>
-        {lead && <p className="lead">{lead}</p>}
+        {lead && (
+          <p className="lead" id={POWERS_LEAD_ID}>
+            {lead}
+          </p>
+        )}
         {signs.length > 0 && (
           <p className="powers-signs">
             {signs.map((sign, i) => (
