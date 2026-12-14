@@ -481,6 +481,17 @@ describe('la sezione Memoria', () => {
     expect(dialog.textContent).toContain('Nessun modulo di questo progetto lo usa.')
   })
 
+  it('alla fine di un’esecuzione rilegge quaderni e ricordi: quelli salvati dall’esecuzione si vedono', async () => {
+    const mem = fakeMemory({ memories: sample() })
+    const view = await show(mem, { running: false })
+    view.rerender(<Memory t={t} lang="it" api={mem.api} projectFile={FILE} running />)
+    mem.state.memories.push(entry('clienti', 'Salvato dall’esecuzione.', { origin: 'editor', test: true }))
+    const before = mem.calls.length
+    view.rerender(<Memory t={t} lang="it" api={mem.api} projectFile={FILE} running={false} />)
+    await waitFor(() => expect(items(/^Ricordi di clienti/).map((li) => li.textContent).join('\n')).toContain('Salvato dall’esecuzione.'))
+    expect(mem.calls.slice(before)).toEqual([`notebooks ${FILE}`, 'list clienti'])
+  })
+
   it('senza il file del progetto lo dice', () => {
     const mem = fakeMemory()
     render(<Memory t={t} lang="it" api={mem.api} projectFile={null} />)

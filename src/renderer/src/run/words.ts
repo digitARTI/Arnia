@@ -1,11 +1,12 @@
-// Ciò che accade durante un'esecuzione, detto a parole: spesa, conoscenza trovata, errori, esito dei casi.
+// Ciò che accade durante un'esecuzione, detto a parole: spesa, conoscenza trovata, memoria, errori, esito dei casi.
 import type { Verdict } from '../../../shared/cases'
 import type { Plan } from '../../../shared/describe'
-import type { RunEvent, Usage } from '../../../shared/engine'
+import type { MemorySummary, RunEvent, Usage } from '../../../shared/engine'
 import type { KnowledgeSummary } from '../../../shared/knowledge'
 import { reasonText } from '../zones/Documents'
 import type { ModelTestResult } from '../../../shared/modeltest'
 import type { Lang } from '../../../shared/modules'
+import { MEMORY_MAX_CHARS } from '../../../shared/memory'
 import type { Project } from '../../../shared/project'
 import type { Translate } from '../i18n'
 import type { LlmFailure } from '../services'
@@ -72,6 +73,22 @@ export const knowledgeText = (k: KnowledgeSummary, name: string, t: Translate): 
   ]
     .filter(Boolean)
     .join(' ')
+}
+
+/**
+ * Che cosa ha fatto un passo di Ricordi (quanti ricordi, da quale quaderno) o di Salva nella memoria (dove, se tagliato).
+ * «Solo per parole» si dice solo quando i vettori mancavano: senza `vectors` la ricerca per significato non serviva.
+ */
+export const memoryText = (m: MemorySummary, t: Translate): string => {
+  const notebook = m.notebook
+  if (m.recalled !== undefined) {
+    const key = m.recalled === 0 ? 'none' : m.recalled === 1 ? 'one' : 'other'
+    return [t(`memory.step.recalled.${key}`, { n: String(m.recalled), notebook }), m.vectors === 'assenti' ? t('memory.step.words') : '']
+      .filter(Boolean)
+      .join(' ')
+  }
+  if (!m.saved) return t('memory.step.empty', { notebook })
+  return [t('memory.step.saved', { notebook }), m.cut ? t('memory.step.cut', { max: String(MEMORY_MAX_CHARS) }) : ''].filter(Boolean).join(' ')
 }
 
 /** Perché un modulo si è fermato, con i tentativi fatti. */

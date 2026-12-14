@@ -62,10 +62,10 @@ test('dal template al progetto salvato, solo con la tastiera', async () => {
   // Dopo l'eliminazione il fuoco resta nella Struttura, su un altro modulo.
   await expect(tree.getByRole('treeitem').and(page.locator(':focus'))).toHaveCount(1)
 
-  // F6 gira per tutte le zone e torna alla Struttura: i Documenti vengono subito dopo (ZONES in ZoneSection.tsx).
+  // F6 gira per tutte le zone e torna alla Struttura: Documenti e Memoria vengono subito dopo (ZONES in ZoneSection.tsx).
   // Problemi c'è solo se ci sono problemi.
   const conProblemi = (await page.getByRole('region', { name: 'Problemi' }).count()) > 0
-  const giro = ['Documenti', 'Proprietà', ...(conProblemi ? ['Problemi'] : []), 'Registro', 'Diagramma', 'Moduli', 'Struttura']
+  const giro = ['Documenti', 'Memoria', 'Proprietà', ...(conProblemi ? ['Problemi'] : []), 'Registro', 'Diagramma', 'Moduli', 'Struttura']
   for (const zona of giro) {
     await page.keyboard.press('F6')
     await expect.poll(() => zonaAttiva(page)).toBe(zona)

@@ -1530,6 +1530,7 @@ export function App(props: {
                 onRename={renameNotebook}
                 onNotebooks={setNotebookNames}
                 onDialog={setMemoryDialog}
+                running={running}
               />
             </ZoneSection>
           )}

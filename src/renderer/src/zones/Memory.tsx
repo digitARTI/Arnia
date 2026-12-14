@@ -86,6 +86,8 @@ export function Memory(props: {
   onNotebooks?: (names: string[]) => void
   /** Una finestra si apre o si chiude: l'editor dietro diventa inert. */
   onDialog?: (open: boolean) => void
+  /** Un'esecuzione è in corso: quando finisce la sezione si rilegge, così si vedono i ricordi che ha salvato. */
+  running?: boolean
 }) {
   const { t, lang, api, projectFile } = props
   const clock = props.clock ?? SYSTEM_CLOCK
@@ -196,6 +198,17 @@ export function Memory(props: {
     if (!projectFile) return
     void refreshNotebooks(projectFile)
   }, [projectFile, refreshNotebooks, choose])
+
+  // Alla fine di un'esecuzione (Salva nella memoria, il salvataggio automatico) quaderni e ricordi si rileggono.
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    const ended = wasRunning.current && !props.running
+    wasRunning.current = !!props.running
+    if (!ended || !projectFile) return
+    void refreshNotebooks(projectFile).then((items) => {
+      if (items) setReload((n) => n + 1)
+    })
+  }, [props.running, projectFile, refreshNotebooks])
 
   // I ricordi del quaderno scelto, la prima pagina.
   useEffect(() => {

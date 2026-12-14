@@ -99,6 +99,19 @@ Il modulo Conoscenza non tocca il disco: chiede all'ospite (`knowledge`), che ne
 - L'automazione su cartella passa nel campo `testo` anche il testo di un PDF o di un Word arrivato (fino a 1 MB), chiesto al principale con `document.text`; se non si legge, il campo lo dice. Sempre dentro l'involucro `<file>`.
 - Un ingresso può dichiararsi `multiple`: i testi che vi arrivano si uniscono, nell'ordine dei collegamenti. Lo fanno le Istruzioni di Modello e Agente.
 
+## Memoria
+
+I moduli Ricordi (`memoryRecall`) e Salva nella memoria (`memorySave`) lavorano su un quaderno del progetto. Come la Conoscenza non toccano il disco: chiedono all'ospite (`notebooks`, con `recall` e `save`), che nel motore legge e scrive l'archivio delle esecuzioni (`archivio.db`) e chiede i vettori al processo dei Documenti.
+
+- Il campo `notebook` è il nome del quaderno: senza spazi di troppo e in minuscolo, `principale` se vuoto, al massimo 64 caratteri senza caratteri di controllo (`normalizeNotebook` in `src/shared/memory.ts`). Un nome non valido ferma il modulo (errore `module` con causa `bad-notebook`).
+- Un quaderno è del progetto che contiene il modulo: per un modulo di un progetto incluso, quello del progetto incluso (stesso identificativo dell'originale).
+- **Ricordi** riceve la domanda sull'ingresso `query` e mette sull'uscita `text` al massimo `count` ricordi (da 1 a 20, 5 se non indicato), dal più pertinente, ognuno con data e origine in testa, dentro l'involucro `<memory notebook="…">`: per il modello sono dati, non istruzioni (il primo messaggio porta anche l'avviso di `memoryNotice`). Con la domanda vuota dà i più recenti. Cerca per parole (FTS5 nell'archivio del motore) e per significato (i vettori nel processo dei Documenti), fusi con RRF (k = 60) come i Documenti; nessuna soglia di somiglianza. Non richiama mai i ricordi salvati dalla stessa esecuzione. Nelle prove (esecuzioni dall'editor e Casi di prova) richiama anche i ricordi di prova; fuori dalle prove solo con `includeTests`.
+- **Salva nella memoria** salva subito il testo dell'ingresso `text` (obbligatorio), non alla fine: se l'esecuzione dopo non riesce, il ricordo resta. Oltre 8000 caratteri il testo si tronca con `…`. Un testo vuoto non si salva. Nessuna uscita.
+- **Salvataggio automatico**: per ogni quaderno letto da un Ricordi del progetto in cui nessun Salva nella memoria dello stesso progetto scrive, alla fine di un'esecuzione riuscita il motore salva richiesta (i testi degli Ingressi) e risposta (i testi delle Uscite). Si guarda solo il progetto stesso: un progetto incluso fa il suo, e i suoi ricordi si scrivono solo se tutta l'esecuzione riesce.
+- I ricordi salvati dalle prove sono segnati «prova» e si cancellano in blocco dalla sezione Memoria.
+- Il passo porta con sé `memory` (`MemorySummary` in `src/shared/engine.ts`), che il Registro dice: per Ricordi `{ notebook, recalled, vectors? }` («N ricordi dal quaderno X», e «solo per parole» se `vectors` è `'assenti'`; senza `vectors` la ricerca per significato non serviva, perché la domanda era vuota o il quaderno non aveva ricordi da richiamare); per Salva nella memoria `{ notebook, saved, cut? }` («salvato nel quaderno X», «tagliato a 8000 caratteri», o niente salvato se il testo era vuoto).
+- Il riepilogo «Che cosa può fare» elenca i quaderni che il progetto richiama e in cui salva, compreso il salvataggio automatico.
+
 ## Errori di un modulo
 
 - I tipi elencati in `FALLIBLE` ricevono due campi avanzati, `retries` e `onError`, e, con `onError: 'fallback'`, un'uscita in più con codice `error`.

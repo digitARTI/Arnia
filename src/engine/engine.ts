@@ -1178,6 +1178,8 @@ export class Engine {
       // I candidati: i ricordi del quaderno che si possono richiamare, dal più recente (al più MEMORY_SCOPE).
       const candidates = store.memoryWords(projectId, name, '', { limit: MEMORY_SCOPE, ...scope })
       let byMeaning: string[] = []
+      // Nessun ricordo da richiamare: la ricerca per significato non serviva, e il Registro non dice «solo per parole».
+      if (candidates.length === 0) vectors = null
       if (candidates.length > 0 && !signal.aborted) {
         // Un'esecuzione fermata non aspetta i vettori.
         let onAbort = (): void => {}

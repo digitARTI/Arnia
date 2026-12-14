@@ -75,13 +75,14 @@ export function powersDialog(ctx: {
   const note: Line = { text: t('powers.files.note') }
   if (changes.length > 0) changes.push(note)
   else if (reads.length > 0) reads.push(note)
-  const groups: { id: 'models' | 'read' | 'write' | 'mail' | 'web' | 'servers' | 'review' | 'limits'; lines: Line[] }[] = [
+  const groups: { id: 'models' | 'read' | 'write' | 'mail' | 'web' | 'servers' | 'memory' | 'review' | 'limits'; lines: Line[] }[] = [
     { id: 'models' as const, lines: models },
     { id: 'read' as const, lines: reads },
     { id: 'write' as const, lines: changes },
     { id: 'mail' as const, lines: drafts.map((p) => of(p, t(p.asks ? 'powers.draft' : 'powers.draft.free', { module: p.module }))) },
     { id: 'web' as const, lines: pick('web').map((p) => of(p, t('powers.web', { module: p.module }))) },
     { id: 'servers' as const, lines: servers },
+    { id: 'memory' as const, lines: pick('memory').map((p) => of(p, t(`powers.memory.${p.mode}`, { module: p.module, notebook: p.notebook }))) },
     { id: 'review' as const, lines: pick('review').map((p) => of(p, t('powers.review', { module: p.module }))) },
   ].filter((g) => g.lines.length > 0)
   groups.push({

@@ -239,7 +239,8 @@ export type MemoryVectors = 'sqlite-vec' | 'memoria' | 'assenti'
 
 /**
  * Ciò che il Registro dice di un passo di Ricordi (`recalled`, `vectors`) o di Salva nella memoria (`saved`, `cut`).
- * Senza `vectors` in un passo di Ricordi la ricerca per significato non serviva (domanda vuota: i più recenti).
+ * Senza `vectors` in un passo di Ricordi la ricerca per significato non serviva (domanda vuota: i più recenti; oppure
+ * nessun ricordo da richiamare).
  */
 export interface MemorySummary {
   notebook: string

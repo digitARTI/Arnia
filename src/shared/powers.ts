@@ -3,6 +3,7 @@
 // i limiti li applicano il motore e il processo principale.
 import { backupOf, embedded } from './modules'
 import { knowledgeSource } from './knowledge'
+import { autoSaveNotebooks, notebookOf } from './memory'
 import { needsApproval } from './policy'
 import type { Project } from './project'
 
@@ -27,6 +28,11 @@ export type Power = {
   | { kind: 'web' }
   /** `server`: il codice del server MCP. */
   | { kind: 'server'; server: string }
+  /**
+   * La memoria del progetto (Ricordi, Salva nella memoria): `recall` richiama, `save` salva, `recall-save` richiama e
+   * alla fine di un'esecuzione riuscita salva da sé richiesta e risposta (nessun Salva nella memoria scrive nel quaderno).
+   */
+  | { kind: 'memory'; notebook: string; mode: 'recall' | 'save' | 'recall-save' }
   /** Aspetta l'approvazione di una persona. */
   | { kind: 'review' }
 )
@@ -36,6 +42,7 @@ const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 export function powersOf(project: Project, trail: string[] = []): Power[] {
   const found: Power[] = []
+  const automatic = autoSaveNotebooks(project)
   for (const m of project.modules) {
     const base = { module: [...trail, m.name].join(' › '), type: m.type, inner: trail.length > 0 }
     const c = m.config
@@ -60,6 +67,11 @@ export function powersOf(project: Project, trail: string[] = []): Power[] {
     if (m.type === 'emailDraft') found.push({ ...base, kind: 'draft', asks: asks('save_draft') })
     if (m.type === 'knowledge') {
       found.push(knowledgeSource(c) === 'project' ? { ...base, kind: 'read', folder: '', documents: true } : { ...base, kind: 'read', folder: str(c.folder) })
+    }
+    if (m.type === 'memoryRecall' || m.type === 'memorySave') {
+      const notebook = notebookOf(c) ?? str(c.notebook)
+      const mode = m.type === 'memorySave' ? 'save' : automatic.includes(notebook) ? 'recall-save' : 'recall'
+      found.push({ ...base, kind: 'memory', notebook, mode })
     }
     if (m.type === 'approval') found.push({ ...base, kind: 'review' })
     if ((m.type === 'subagent' || m.type === 'loop') && trail.length < MAX_DEPTH) {
@@ -107,6 +119,9 @@ const LINES = {
     web: '{module}: legge pagine web.',
     server: '{module}: usa gli strumenti del server MCP {server}.',
     review: '{module}: si ferma per farti approvare.',
+    memoryRecall: '{module}: richiama i ricordi del quaderno {notebook}.',
+    memoryAuto: '{module}: richiama i ricordi del quaderno {notebook} e alla fine salva lì la richiesta e la risposta.',
+    memorySave: '{module}: salva ricordi nel quaderno {notebook}.',
     none: 'Non usa modelli, file, pagine web né server.',
     unset: 'non scelta',
   },
@@ -122,6 +137,9 @@ const LINES = {
     web: '{module}: reads web pages.',
     server: '{module}: uses the tools of the MCP server {server}.',
     review: '{module}: stops for your approval.',
+    memoryRecall: '{module}: recalls the memories of the notebook {notebook}.',
+    memoryAuto: '{module}: recalls the memories of the notebook {notebook} and at the end saves the request and the answer there.',
+    memorySave: '{module}: saves memories in the notebook {notebook}.',
     none: 'It uses no models, files, web pages or servers.',
     unset: 'not chosen',
   },
@@ -143,6 +161,9 @@ export function powerLines(project: Project, lang: 'it' | 'en'): string[] {
     if (p.kind === 'draft') return fill(t.draft, { module: p.module })
     if (p.kind === 'web') return fill(t.web, { module: p.module })
     if (p.kind === 'server') return fill(t.server, { module: p.module, server: p.server })
+    if (p.kind === 'memory') {
+      return fill(p.mode === 'save' ? t.memorySave : p.mode === 'recall-save' ? t.memoryAuto : t.memoryRecall, { module: p.module, notebook: p.notebook })
+    }
     return fill(t.review, { module: p.module })
   })
   return lines.length > 0 ? lines : [t.none]

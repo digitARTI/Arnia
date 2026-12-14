@@ -10,7 +10,7 @@ import type { RunSignal } from '../experience/runView'
 import type { Translate } from '../i18n'
 import { clip, money, usesModel } from '../util'
 import type { RunReport, RunStep } from './session'
-import { errorReason, knowledgeText, spentText } from './words'
+import { errorReason, knowledgeText, memoryText, spentText } from './words'
 
 export interface EventView {
   t: Translate
@@ -132,6 +132,7 @@ export function followRun(view: EventView) {
               route ? t('steps.route', { port: route }) : '',
               event.edited ? t('steps.edited') : '',
               event.knowledge ? knowledgeText(event.knowledge, '', t) : '',
+              event.memory ? memoryText(event.memory, t) : '',
               event.usage && event.usage.calls > 0 ? spentText(event.usage, t, lang) : '',
               replayed ? replayedNote : '',
             ]

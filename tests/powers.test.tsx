@@ -6,7 +6,7 @@ import { motoreLocale } from './fixtures/motore-locale'
 import { runProject, type RunEvent, type ToolRequest } from '../src/shared/engine'
 import type { McpPolicy, McpServerInfo } from '../src/shared/mcp'
 import type { ChatResult } from '../src/shared/openai'
-import { powersOf } from '../src/shared/powers'
+import { powerLines, powersOf } from '../src/shared/powers'
 import type { Project } from '../src/shared/project'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 
@@ -82,6 +82,28 @@ const rich = (): Project => {
   )
 }
 
+/** Domanda → Ricordi (clienti) → Modello → Risposta, con un Salva nella memoria su «note» e un Ricordi su «note». */
+const remembering = (): Project =>
+  make(
+    'Memore',
+    [
+      { id: 'domanda', type: 'input', name: 'Domanda', config: { question: 'Domanda?' } },
+      { id: 'ricordi', type: 'memoryRecall', name: 'Ricordi', config: { notebook: 'Clienti' } },
+      { id: 'appunti', type: 'memoryRecall', name: 'Appunti', config: { notebook: 'note' } },
+      { id: 'modello', type: 'model', name: 'Modello', config: { profile: 'ollama', model: 'llama3.2' } },
+      { id: 'salva', type: 'memorySave', name: 'Salva', config: { notebook: 'note' } },
+      { id: 'risposta', type: 'output', name: 'Risposta', config: {} },
+    ],
+    [
+      link('domanda.text', 'ricordi.query'),
+      link('domanda.text', 'appunti.query'),
+      link('domanda.text', 'modello.prompt'),
+      link('ricordi.text', 'modello.instructions'),
+      link('modello.text', 'salva.text'),
+      link('modello.text', 'risposta.text'),
+    ],
+  )
+
 describe('che cosa può fare un progetto: l’elenco', () => {
   it('raccoglie modelli, file, web, server e approvazioni, anche dei progetti inclusi', () => {
     expect(powersOf(rich())).toEqual([
@@ -98,6 +120,19 @@ describe('che cosa può fare un progetto: l’elenco', () => {
       // In un progetto incluso "senza chiedere" non vale: chiede sempre.
       { module: 'Archivia › Scrivano', type: 'agent', inner: true, kind: 'write', folder: 'C:\\Archivio', asks: true },
       { module: 'Archivia › Scrivano', type: 'agent', inner: true, kind: 'server', server: 'conti' },
+    ])
+  })
+
+  it('la memoria: chi richiama, chi salva e chi salva da sé alla fine (nessun Salva nello stesso quaderno)', () => {
+    expect(powersOf(remembering()).filter((p) => p.kind === 'memory')).toEqual([
+      { module: 'Ricordi', type: 'memoryRecall', inner: false, kind: 'memory', notebook: 'clienti', mode: 'recall-save' },
+      { module: 'Appunti', type: 'memoryRecall', inner: false, kind: 'memory', notebook: 'note', mode: 'recall' },
+      { module: 'Salva', type: 'memorySave', inner: false, kind: 'memory', notebook: 'note', mode: 'save' },
+    ])
+    expect(powerLines(remembering(), 'it').filter((line) => line.includes('quaderno'))).toEqual([
+      'Ricordi: richiama i ricordi del quaderno clienti e alla fine salva lì la richiesta e la risposta.',
+      'Appunti: richiama i ricordi del quaderno note.',
+      'Salva: salva ricordi nel quaderno note.',
     ])
   })
 
@@ -314,6 +349,16 @@ describe('il riepilogo nell’interfaccia', () => {
     expect(ok.className).toContain('is-primary')
     await user.click(ok)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('dice quali quaderni della memoria usa, e dove stanno i ricordi', async () => {
+    const { lines, headings } = await open(remembering())
+    expect(headings()).toEqual(['Usa modelli AI', 'Usa la memoria del progetto', 'Limiti'])
+    expect(lines('memory')).toEqual([
+      'Ricordi: richiama i ricordi del quaderno clienti e li passa al modello come istruzioni; alla fine di ogni esecuzione riuscita vi salva da sé la richiesta e la risposta. I ricordi stanno su questo computer.',
+      'Appunti: richiama i ricordi del quaderno note e li passa al modello come istruzioni. I ricordi stanno su questo computer.',
+      'Salva: salva ricordi nel quaderno note. I ricordi stanno su questo computer.',
+    ])
   })
 
   it('di un progetto che non fa nulla di tutto questo lo dice in una riga', async () => {

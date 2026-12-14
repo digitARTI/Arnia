@@ -243,7 +243,8 @@ describe('la memoria nel motore', () => {
     const without = await saveAutomation(r, recallProject())
     const a = fire(r, without, { testo: 'Rossi' })
     await r.ended(a.runId!)
-    expect(memoryStep(r, a.runId!)).toEqual([{ notebook: 'principale', recalled: 0, vectors: 'assenti' }])
+    // Nessun ricordo da richiamare: niente ricerca per significato, quindi nemmeno «solo per parole».
+    expect(memoryStep(r, a.runId!)).toEqual([{ notebook: 'principale', recalled: 0 }])
     expect(systemOf(calls[1])).not.toContain('Rossi vuole lo sconto')
     const withTests = await saveAutomation(r, recallProject('prova-memoria', { includeTests: true }))
     const b = fire(r, withTests, { testo: 'Rossi' })
