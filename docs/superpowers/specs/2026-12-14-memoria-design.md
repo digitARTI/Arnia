@@ -165,6 +165,9 @@ salva da sola richiesta e risposta alla fine dell'esecuzione.
 - **Ingresso «Da ricordare»** (testo, obbligatorio). Nessuna uscita.
 - **Campo «Quaderno»**, come sopra.
 - Salva quando il modulo gira, non alla fine: se l'esecuzione dopo fallisce, il ricordo resta (è successo davvero).
+- Una ripresa non salva di nuovo: il modulo riuscito non si rifà. In un progetto incluso (Ciclo, Sotto-agente) il ricordo
+  si scrive quando il modulo esterno riesce, così un tentativo rifatto dopo un errore, o un ciclo fermato e ripreso,
+  non salva lo stesso ricordo due volte (2026-12-15).
 - Testo vuoto: non salva niente, e il Registro lo dice.
 - **Registro**: «salvato nel quaderno X».
 

@@ -410,6 +410,144 @@ describe('la memoria nel motore', () => {
     expect([...all(store, 'vuoto')[0].text]).toHaveLength(8000)
   })
 
+  describe('Salva nella memoria rifatto o ripreso: un ricordo per ogni salvataggio riuscito, mai due', () => {
+    // Il modello ripete la richiesta in maiuscolo: il ricordo dice quale elemento l'ha salvato.
+    const upper = (req: { messages: ModelCall['messages'] }) => ({ text: (req.messages.at(-1)?.content ?? '').toUpperCase() })
+    /** Ingresso → Modello → Salva nella memoria, e il Modello anche alla Risposta. */
+    const saver = (id = 'interno') =>
+      project(id, [input, modelOf, saveOf(), output], [link('domanda.text', 'modello.prompt'), link('modello.text', 'salva.text'), link('modello.text', 'risposta.text')])
+    const loopOf = (config: Record<string, unknown> = {}) =>
+      project('esterno', [input, { id: 'ciclo', type: 'loop', name: 'Ciclo', config: { project: saver(), split: 'line', maxItems: 5, ...config } }, output], [
+        link('domanda.text', 'ciclo.text'),
+        link('ciclo.text', 'risposta.text'),
+      ])
+    const texts = (store: Store, projectId: string) => all(store, projectId).map((m) => m.text).sort()
+    const resume = (r: Rig, runId: string, p: Record<string, unknown>) =>
+      r.request({ type: 'run.start', runId, project: p, kind: 'manual', mode: { step: false, resume: true }, answers: {} }) as Promise<{ ok: boolean; kept?: string[] }>
+    /** Un'esecuzione che si ferma alla chiamata `at` al modello, quando è partita. */
+    async function stopAt(at: number, p: Record<string, unknown>, answers: Record<string, string>) {
+      let reached!: () => void
+      const there = new Promise<void>((resolve) => (reached = resolve))
+      const { r, store } = await rig((req, n) => {
+        if (n !== at) return upper(req)
+        reached()
+        return never()
+      })
+      const runId = `m${++runs}`
+      await r.request({ type: 'run.start', runId, project: p, kind: 'manual', mode: { step: false, resume: false }, answers })
+      await there
+      await settle()
+      r.send({ type: 'run.stop', runId })
+      expect(await r.ended(runId)).toMatchObject({ outcome: 'stopped' })
+      return { r, store }
+    }
+
+    it('un ciclo rifatto dopo un elemento fallito salva ogni elemento una volta sola', async () => {
+      // Il primo tentativo salva «UNO», poi «due» non riesce; il secondo rifà «uno» dal registro e «due» con un punto nuovo.
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      expect((await runManual(r, loopOf({ retries: 1 }), { domanda: 'uno\ndue\ntre' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    it('anche in parallelo', async () => {
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      expect((await runManual(r, loopOf({ retries: 1, parallel: true }), { domanda: 'uno\ndue\ntre' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    it('un ciclo che non riesce non lascia i ricordi dei suoi elementi; la ripresa li salva una volta', async () => {
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      const p = loopOf()
+      expect((await runManual(r, p, { domanda: 'uno\ndue\ntre' })).outcome).toBe('error')
+      expect(texts(store, 'interno')).toEqual([])
+      expect(await resume(r, `m${++runs}`, p)).toMatchObject({ ok: true, kept: ['domanda'] })
+      expect(await r.ended(`m${runs}`)).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    it('un Sotto-agente rifatto dopo un errore salva una volta sola', async () => {
+      // Dentro: Modello → Salva → Secondo modello, che la prima volta non riesce.
+      const second: Module = { ...modelOf, id: 'secondo', name: 'Secondo' }
+      const inner = project('interno', [input, modelOf, saveOf(), second, output], [
+        link('domanda.text', 'modello.prompt'),
+        link('modello.text', 'salva.text'),
+        link('modello.text', 'secondo.prompt'),
+        link('secondo.text', 'risposta.text'),
+      ])
+      const outer = project('esterno', [input, { id: 'sotto', type: 'subagent', name: 'Sotto', config: { project: inner, retries: 1 } }, output], [
+        link('domanda.text', 'sotto.domanda'),
+        link('sotto.risposta', 'risposta.text'),
+      ])
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      expect((await runManual(r, outer, { domanda: 'ciao' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['CIAO'])
+    })
+
+    it('un Sotto-agente che contiene un ciclo rifatto: i ricordi passano su un livello alla volta, una volta sola', async () => {
+      const middle = project('mezzo', [input, { id: 'ciclo', type: 'loop', name: 'Ciclo', config: { project: saver(), split: 'line', maxItems: 5, retries: 1 } }, output], [
+        link('domanda.text', 'ciclo.text'),
+        link('ciclo.text', 'risposta.text'),
+      ])
+      const outer = project('esterno', [input, { id: 'sotto', type: 'subagent', name: 'Sotto', config: { project: middle } }, output], [
+        link('domanda.text', 'sotto.domanda'),
+        link('sotto.risposta', 'risposta.text'),
+      ])
+      const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+      expect((await runManual(r, outer, { domanda: 'uno\ndue' })).outcome).toBe('done')
+      expect(texts(store, 'interno')).toEqual(['DUE', 'UNO'])
+    })
+
+    it('un ciclo fermato a metà e ripreso salva ogni elemento una volta sola', async () => {
+      const p = loopOf()
+      const { r, store } = await stopAt(3, p, { domanda: 'uno\ndue\ntre' })
+      // Fermato: il ciclo non è riuscito, quindi i suoi ricordi restano in attesa (non scritti).
+      expect(texts(store, 'interno')).toEqual([])
+      const again = `m${++runs}`
+      expect(await resume(r, again, p)).toMatchObject({ ok: true, kept: ['domanda'] })
+      expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+      expect(texts(store, 'interno')).toEqual(['DUE', 'TRE', 'UNO'])
+    })
+
+    describe('al primo livello il ricordo si salva subito e resta', () => {
+      // Ingresso → Modello → Salva; il Modello va anche a un Secondo modello, che va alla Risposta.
+      const second: Module = { ...modelOf, id: 'secondo', name: 'Secondo' }
+      const topOf = (config: Record<string, unknown> = {}) =>
+        project('primo', [input, modelOf, saveOf(), { ...second, config: { ...second.config, ...config } }, output], [
+          link('domanda.text', 'modello.prompt'),
+          link('modello.text', 'salva.text'),
+          link('modello.text', 'secondo.prompt'),
+          link('secondo.text', 'risposta.text'),
+        ])
+
+      it('un modulo dopo non riesce: il ricordo resta, e la ripresa non lo salva di nuovo', async () => {
+        const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+        const p = topOf()
+        expect((await runManual(r, p, { domanda: 'ciao' })).outcome).toBe('error')
+        expect(texts(store, 'primo')).toEqual(['CIAO'])
+        const again = `m${++runs}`
+        expect(await resume(r, again, p)).toMatchObject({ ok: true, kept: ['domanda', 'modello', 'salva'] })
+        expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+        expect(texts(store, 'primo')).toEqual(['CIAO'])
+      })
+
+      it('un modulo dopo rifatto dopo un errore non rifà il salvataggio', async () => {
+        const { r, store } = await rig((req, n) => (n === 2 ? Promise.reject(new Error('servizio giù')) : upper(req)))
+        expect((await runManual(r, topOf({ retries: 1 }), { domanda: 'ciao' })).outcome).toBe('done')
+        expect(texts(store, 'primo')).toEqual(['CIAO'])
+      })
+
+      it('fermata dopo il salvataggio e ripresa: il ricordo una volta sola', async () => {
+        const p = topOf()
+        const { r, store } = await stopAt(2, p, { domanda: 'ciao' })
+        expect(texts(store, 'primo')).toEqual(['CIAO'])
+        const again = `m${++runs}`
+        expect(await resume(r, again, p)).toMatchObject({ ok: true, kept: ['domanda', 'modello', 'salva'] })
+        expect(await r.ended(again)).toMatchObject({ outcome: 'done' })
+        expect(texts(store, 'primo')).toEqual(['CIAO'])
+      })
+    })
+  })
+
   describe('le richieste della sezione', () => {
     const changed = (r: Rig) => r.received.filter((m) => m.type === 'memory.changed')
 
