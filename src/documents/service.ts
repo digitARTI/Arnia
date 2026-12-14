@@ -121,6 +121,8 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
   /** Domande `memory.nearest` in corso: i pezzi di rifacitura le lasciano passare. */
   let nearestWaiting = 0
   const MEMORY_BATCH = 16
+  /** Gli id visti da `memory.sync` dal blocco di inizio, per progetto. */
+  const memorySeen = new Map<string, Set<string>>()
 
   const log = (level: LogLevel, text: string) => deps.send({ type: 'log', level, text: text.slice(0, MAX_LOG) })
 
@@ -341,13 +343,18 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     })
   }
 
-  function memoryStore(projectId: string): MemoryVectorStore {
+  async function memoryStore(projectId: string): Promise<MemoryVectorStore> {
     let store = memoryStores.get(projectId)
     if (!store) {
-      const folder = join(ready().userData, 'memoria-vettori')
-      mkdirSync(folder, { recursive: true })
-      store = MemoryVectorStore.open(join(folder, `${projectId}.sqlite`))
-      memoryStores.set(projectId, store)
+      const dims = ((await getEmbedder())?.model ?? deps.model ?? EMBEDDER_MODEL).dims
+      // Un'altra richiesta può aver aperto l'archivio mentre si aspettava l'embedder.
+      store = memoryStores.get(projectId)
+      if (!store) {
+        const folder = join(ready().userData, 'memoria-vettori')
+        mkdirSync(folder, { recursive: true })
+        store = MemoryVectorStore.open(join(folder, `${projectId}.sqlite`), { dims, loadVec })
+        memoryStores.set(projectId, store)
+      }
     }
     return store
   }
@@ -357,7 +364,7 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     const run = async () => {
       const emb = await getEmbedder()
       if (!emb) throw new RequestError('no-embedder', 'Il modello per i vettori non è disponibile.')
-      const store = memoryStore(projectId)
+      const store = await memoryStore(projectId)
       for (let i = 0; i < items.length; i += MEMORY_BATCH) {
         while (nearestWaiting > 0) await new Promise((resolve) => setImmediate(resolve))
         const part = items.slice(i, i + MEMORY_BATCH)
@@ -376,7 +383,8 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
     nearestWaiting++
     try {
       const query = await emb.query(question)
-      return { ids: memoryStore(projectId).nearest(query, limit, emb.model.id, candidates), vectors: 'memoria' as const }
+      const store = await memoryStore(projectId)
+      return { ids: store.nearest(query, limit, emb.model.id, candidates), vectors: store.vec ? ('sqlite-vec' as const) : ('memoria' as const) }
     } finally {
       nearestWaiting--
     }
@@ -484,12 +492,23 @@ export function createDocumentsService(deps: DocumentsServiceDeps): DocumentsSer
         await memoryUpsert(message.projectId, message.items)
         return {}
       case 'memory.delete':
-        memoryStore(message.projectId).delete(message.ids)
+        ;(await memoryStore(message.projectId)).delete(message.ids)
         return {}
       case 'memory.sync': {
-        // Senza modello non si sa con quale confrontare: tutto manca (ma i vettori in più si tolgono lo stesso).
+        const { projectId } = message
+        if (message.start) memorySeen.set(projectId, new Set())
+        const seen = memorySeen.get(projectId)
+        if (!seen) throw new RequestError('sync-not-started', 'Un blocco di memory.sync senza il blocco di inizio.')
+        for (const item of message.items) seen.add(item.id)
+        const store = await memoryStore(projectId)
+        // Senza modello non si sa con quale confrontare: tutto manca.
         const emb = await getEmbedder()
-        return { missing: memoryStore(message.projectId).sync(message.items, emb?.model.id ?? '') }
+        const missing = store.missing(message.items, emb?.model.id ?? '')
+        if (message.end) {
+          store.deleteExcept(seen)
+          memorySeen.delete(projectId)
+        }
+        return { missing }
       }
       case 'memory.nearest':
         return memoryNearest(message.projectId, message.question, message.limit, message.candidates)

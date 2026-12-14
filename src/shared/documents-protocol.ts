@@ -80,11 +80,17 @@ export const toDocuments = z.discriminatedUnion('type', [
     items: z.array(z.strictObject({ id: memoryId, text: z.string().max(MEMORY_MAX_CHARS), fingerprint: memoryFingerprint })).max(200),
   }),
   z.strictObject({ type: z.literal('memory.delete'), id, projectId: memoryProject, ids: z.array(memoryId).max(5000) }),
-  /** Allinea i vettori all'archivio: toglie da solo quelli in più, risponde con i codici che mancano o sono vecchi. */
+  /**
+   * Allinea i vettori all'archivio, a blocchi: `start` azzera l'elenco dei ricordi visti, ogni blocco ne aggiunge i
+   * suoi e risponde con quelli che mancano o sono vecchi; `end` (anche sullo stesso blocco di `start`) toglie i vettori
+   * mai visti dall'inizio.
+   */
   z.strictObject({
     type: z.literal('memory.sync'),
     id,
     projectId: memoryProject,
+    start: z.boolean(),
+    end: z.boolean(),
     items: z.array(z.strictObject({ id: memoryId, fingerprint: memoryFingerprint })).max(5000),
   }),
   z.strictObject({

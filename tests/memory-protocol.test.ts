@@ -91,7 +91,7 @@ describe('memoria: dal principale al processo dei Documenti', () => {
   const valid: Record<string, unknown>[] = [
     { type: 'memory.upsert', id: 1, projectId: 'prog1', items: [{ id: 'm1', text: 'ciao', fingerprint: fp }] },
     { type: 'memory.delete', id: 2, projectId: 'prog1', ids: ['m1'] },
-    { type: 'memory.sync', id: 3, projectId: 'prog1', items: [{ id: 'm1', fingerprint: fp }] },
+    { type: 'memory.sync', id: 3, projectId: 'prog1', start: true, end: true, items: [{ id: 'm1', fingerprint: fp }] },
     { type: 'memory.nearest', id: 4, projectId: 'prog1', question: 'q', limit: 5, candidates: null },
     { type: 'memory.nearest', id: 4, projectId: 'prog1', question: 'q', limit: 5, candidates: ['m1'] },
   ]

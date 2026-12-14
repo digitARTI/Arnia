@@ -40,7 +40,7 @@ afterEach(async () => {
   for (const service of services.splice(0)) await service.close()
 })
 
-async function setup(opts: { userData?: string; embedder?: Embedder | null } = {}) {
+async function setup(opts: { userData?: string; embedder?: Embedder | null; loadVec?: () => { ok: boolean; error?: string } } = {}) {
   const userData = opts.userData ?? cartellaTemporanea('arnia-memoria-vettori-')
   const sent: FromDocuments[] = []
   let nextId = 1
@@ -51,6 +51,7 @@ async function setup(opts: { userData?: string; embedder?: Embedder | null } = {
       return opts.embedder ?? fakeEmbedder()
     },
     model: { id: 'finto-a', dims: 3 },
+    loadVec: opts.loadVec,
   })
   services.push(service)
   const request = async (type: string, body: Record<string, unknown> = {}) => {
@@ -76,7 +77,7 @@ describe('i vettori dei ricordi', () => {
     const { request } = await setup({ embedder: fakeEmbedder('finto-a', seen) })
     expect((await request('memory.upsert', { projectId: 'p1', items })).ok).toBe(true)
     const reply = await request('memory.nearest', { projectId: 'p1', question: 'dov\'è la pizza?', limit: 2, candidates: null })
-    expect(reply).toMatchObject({ ok: true, body: { ids: ['c', expect.any(String)], vectors: 'memoria' } })
+    expect(reply).toMatchObject({ ok: true, body: { ids: ['c', expect.any(String)], vectors: 'sqlite-vec' } })
     // I testi vanno all'embedder così come sono: i prefissi passage/query li mette lui.
     expect(seen).toContain('il gatto dorme')
     expect(seen).toContain("dov'è la pizza?")
@@ -103,7 +104,7 @@ describe('i vettori dei ricordi', () => {
     const { request } = await setup()
     await request('memory.upsert', { projectId: 'p1', items })
     const reply = await request('memory.sync', {
-      projectId: 'p1',
+      projectId: 'p1', start: true, end: true,
       // a uguale, b con un'altra impronta, d nuovo, c sparito
       items: [
         { id: 'a', fingerprint: fp(1) },
@@ -122,7 +123,7 @@ describe('i vettori dei ricordi', () => {
     await first.request('memory.upsert', { projectId: 'p1', items })
     await first.service.close()
     const second = await setup({ userData, embedder: fakeEmbedder('finto-b') })
-    const sync = await second.request('memory.sync', { projectId: 'p1', items: items.map(({ id, fingerprint }) => ({ id, fingerprint })) })
+    const sync = await second.request('memory.sync', { projectId: 'p1', start: true, end: true, items: items.map(({ id, fingerprint }) => ({ id, fingerprint })) })
     expect((sync as { body: { missing: string[] } }).body.missing.sort()).toEqual(['a', 'b', 'c'])
     // I vettori del modello vecchio non rispondono più.
     const near = await second.request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: null })
@@ -142,5 +143,34 @@ describe('i vettori dei ricordi', () => {
     expect(existsSync(join(userData, 'memoria-vettori', 'p1.sqlite'))).toBe(true)
     expect(existsSync(join(userData, 'documenti'))).toBe(false)
     expect(readdirSync(userData)).toContain('memoria-vettori')
+  })
+
+  it('sync a blocchi: i vettori in più spariscono solo alla fine', async () => {
+    const { request } = await setup()
+    await request('memory.upsert', { projectId: 'p1', items })
+    const first = await request('memory.sync', { projectId: 'p1', start: true, end: false, items: [{ id: 'a', fingerprint: fp(1) }] })
+    expect((first as { body: { missing: string[] } }).body.missing).toEqual([])
+    const near = async () =>
+      ((await request('memory.nearest', { projectId: 'p1', question: 'x', limit: 10, candidates: null })) as { body: { ids: string[] } }).body.ids.sort()
+    expect(await near()).toEqual(['a', 'b', 'c'])
+    const last = await request('memory.sync', { projectId: 'p1', start: false, end: true, items: [{ id: 'b', fingerprint: fp(2) }, { id: 'n', fingerprint: fp(5) }] })
+    expect((last as { body: { missing: string[] } }).body.missing).toEqual(['n'])
+    // a (primo blocco) e b restano, c (mai visto) se ne va.
+    expect(await near()).toEqual(['a', 'b'])
+  })
+
+  it('un blocco senza inizio è un errore', async () => {
+    const { request } = await setup()
+    const reply = await request('memory.sync', { projectId: 'p1', start: false, end: true, items: [] })
+    expect(reply).toMatchObject({ ok: false, code: 'sync-not-started' })
+  })
+
+  it('senza sqlite-vec ripiega sulla memoria e risponde uguale', async () => {
+    const { request } = await setup({ loadVec: () => ({ ok: false, error: 'no' }) })
+    await request('memory.upsert', { projectId: 'p1', items })
+    const reply = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 1, candidates: null })
+    expect(reply).toMatchObject({ ok: true, body: { ids: ['c'], vectors: 'memoria' } })
+    const some = await request('memory.nearest', { projectId: 'p1', question: 'pizza', limit: 5, candidates: ['a'] })
+    expect(some).toMatchObject({ body: { ids: ['a'] } })
   })
 })
