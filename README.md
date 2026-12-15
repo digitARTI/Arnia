@@ -380,5 +380,5 @@ Il copione per le prove manuali, passo per passo e con gli annunci attesi, è in
     </picture>
   </a>
   <br>
-  <sub>Un progetto digitARTI. Human in the loop, agents in the build.</sub>
+  <sub>Un progetto digitARTI</sub>
 </p>
