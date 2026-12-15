@@ -122,7 +122,7 @@ describe('salvare e aprire', () => {
     const { services } = fake({ openProject: async () => ({ path: 'C:\\p\\prova.arnia.json', text }) })
     render(<App lang="it" services={services} />)
     await user.keyboard('{Control>}o{/Control}')
-    await waitFor(() => expect(status()).toBe('Progetto Prova aperto. 1 moduli, 1 problema.'))
+    await waitFor(() => expect(status()).toBe('Progetto Prova aperto. 1 modulo, 1 problema.'))
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Uscita. Risposta. qui finisce. 1 problema')
     expect(document.title).toBe('Prova — Arnia')
   })

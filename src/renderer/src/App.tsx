@@ -906,7 +906,7 @@ export function App(props: {
       const openedText = [
         t(count === 1 ? 'file.opened.one' : 'file.opened.other', {
           name: sane.name,
-          modules: String(sane.modules.length),
+          modules: t(sane.modules.length === 1 ? 'count.modules.one' : 'count.modules.other', { n: String(sane.modules.length) }),
           problems: String(count),
         }),
         droppedText(dropped),

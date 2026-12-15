@@ -82,7 +82,7 @@ export function diagramDescription(
   return [
     t(plan.edges.length === 1 ? 'diagram.summary.one' : 'diagram.summary.other', {
       name: project.name,
-      modules: String(project.modules.length),
+      modules: t(project.modules.length === 1 ? 'count.modules.one' : 'count.modules.other', { n: String(project.modules.length) }),
       n: String(plan.edges.length),
     }),
     ...plan.edges.map((e) => link(e.from, e.to)),
