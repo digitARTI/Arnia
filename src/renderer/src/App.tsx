@@ -106,6 +106,10 @@ function useModels(services: Services | null, profileId: string, t: Translate, v
 const NO_MODELS = { list: [] as string[], note: '' }
 /** Quanto l'annuncio di apertura aspetta le autorizzazioni delle cartelle dei Documenti, prima di contare i problemi. */
 const FOLDERS_WAIT_MS = 3000
+/** Quanto al più si aspetta che il fuoco entri nella finestra appena aperta, prima di dire la frase dell'apertura. */
+const DIALOG_FOCUS_WAIT_MS = 2000
+/** Dopo che il fuoco è nella finestra: il tempo per i lettori di dirne titolo e ruolo, prima della frase. */
+const DIALOG_SPEAK_DELAY_MS = 500
 
 export function App(props: {
   lang: Lang
@@ -183,8 +187,7 @@ export function App(props: {
   /** Creazione da descrizione: il modello che leggerà la descrizione, mentre la finestra è aperta. */
   const [describeWith, setDescribeWith] = useState<DescribeWith | null>(null)
   /** La finestra "Che cosa può fare" aperta da sola, per un progetto ricevuto: in cima dice perché. */
-  /** La frase iniziale della finestra «Che cosa può fare» per un progetto ricevuto (con l'avviso del codice nuovo). */
-  const [powersLead, setPowersLead] = useState<string | null>(null)
+  const [powersLead, setPowersLead] = useState(false)
   const [mcpStep, setMcpStep] = useState<McpStep | null>(null)
   const [mcpServers, setMcpServers] = useState<McpServerInfo[]>([])
   const [profiles, setProfiles] = useState<ProfileInfo[]>(() =>
@@ -874,10 +877,25 @@ export function App(props: {
     // Un codice nuovo (era quello di un altro progetto) vale da modifica: si scrive nel file al prossimo salvataggio.
     replaceProject(sane, opened.path, !!opened.identity)
     const opening = ++openings.current
-    // Un progetto ricevuto apre la finestra «Che cosa può fare»: il cambio di fuoco zittirebbe un annuncio di stato,
-    // quindi l'avviso del codice nuovo va nella frase iniziale della finestra (la sua descrizione).
+    // Un progetto ricevuto apre la finestra «Che cosa può fare»: un annuncio di stato nello stesso momento lo
+    // zittirebbe il cambio di fuoco (NVDA) o lo coprirebbe (VoiceOver, Grillo). Allora la frase dell'apertura, con
+    // l'avviso del codice nuovo, si dice una volta sola dopo, quando il fuoco è nella finestra e i lettori ne hanno
+    // detto titolo e ruolo. La frase del progetto ricevuto no: è la descrizione della finestra, NVDA la legge già.
     const received = opened.origin === 'received'
     const notice = identityText(opened.identity, t)
+    const sayInDialog = (text: string) => {
+      let waited = 0
+      const look = () => {
+        if (opening !== openings.current) return
+        if (!document.activeElement?.closest('[role="dialog"]') && waited < DIALOG_FOCUS_WAIT_MS) {
+          waited += 50
+          setTimeout(look, 50)
+          return
+        }
+        setTimeout(() => opening === openings.current && announce(text, false), DIALOG_SPEAK_DELAY_MS)
+      }
+      setTimeout(look, 0)
+    }
     const countWith = (folders: DocumentFolderInfo[] | null) => {
       const ctx = folders ? { ...fieldCtx, folderAuthorized: (path: string) => folders.find((f) => f.path === path)?.authorized } : fieldCtx
       return problemsWith(sane, ctx).length
@@ -885,21 +903,20 @@ export function App(props: {
     /** L'annuncio di apertura, con i problemi contati sapendo (se si sa) quali cartelle sono autorizzate qui. */
     const said = (folders: DocumentFolderInfo[] | null) => {
       const count = countWith(folders)
-      announce(
-        [
-          t(count === 1 ? 'file.opened.one' : 'file.opened.other', {
-            name: sane.name,
-            modules: String(sane.modules.length),
-            problems: String(count),
-          }),
-          droppedText(dropped),
-          received ? '' : notice,
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      // Con la finestra aperta l'avviso lo dice lei: nel Registro resta comunque.
-      if (received && notice) setLog((entries) => [...entries, notice])
+      const openedText = [
+        t(count === 1 ? 'file.opened.one' : 'file.opened.other', {
+          name: sane.name,
+          modules: String(sane.modules.length),
+          problems: String(count),
+        }),
+        droppedText(dropped),
+      ]
+        .filter(Boolean)
+        .join(' ')
+      if (!received) return announce([openedText, notice].filter(Boolean).join(' '))
+      // Nel Registro subito, l'avviso come voce sua; a voce dopo, con la finestra.
+      setLog((entries) => [...entries, openedText, ...(notice ? [notice] : [])])
+      sayInDialog([openedText, notice].filter(Boolean).join(' '))
     }
     // Con cartelle collegate ai Documenti, il numero dei problemi dipende dalle autorizzazioni su questo computer:
     // le si chiede prima di contare (al più un attimo), così il numero detto è quello che resta nella barra.
@@ -937,7 +954,7 @@ export function App(props: {
     // Un progetto ricevuto (scaricato, copiato): prima di eseguirlo si legge che cosa può fare.
     if (received) {
       setFocusRequest(null)
-      setPowersLead([t('powers.received'), notice].filter(Boolean).join(' '))
+      setPowersLead(true)
       setDialog('powers')
     }
   }
@@ -1436,10 +1453,10 @@ export function App(props: {
     if (dialog === 'limits') return limitsDialog({ t, lang, project, close, commit, announce })
     if (dialog === 'powers') {
       const closePowers = () => {
-        setPowersLead(null)
+        setPowersLead(false)
         close()
       }
-      return powersDialog({ t, lang, project, profiles, mcpServers, lead: powersLead ?? undefined, close: closePowers })
+      return powersDialog({ t, lang, project, profiles, mcpServers, lead: powersLead ? t('powers.received') : undefined, close: closePowers })
     }
     if (dialog === 'help') return helpDialog({ t, close })
     if (dialog === 'shortcuts') {

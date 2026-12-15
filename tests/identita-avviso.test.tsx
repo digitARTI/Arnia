@@ -1,5 +1,5 @@
 // L'avviso del codice nuovo all'apertura: detto dall'annunciatore, scritto nel Registro, e il progetto ha modifiche.
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../src/renderer/src/App'
 import type { OpenedFile } from '../src/renderer/src/services'
@@ -85,23 +85,41 @@ describe('un progetto aperto con il codice di un altro progetto', () => {
     )
   })
 
-  it('un file ricevuto: l’avviso è nella descrizione della finestra «Che cosa può fare», non nell’annuncio di stato, e resta nel Registro', async () => {
-    const user = userEvent.setup()
-    const text = serializeProject(templates('it')[2].project)
-    const opened = { path: '/scaricati/traduzione.arnia.json', text, origin: 'received' as const, identity: { project: 'Il mio traduttore', modules: [] } }
-    render(<App lang="it" services={fake(opened, [])} />)
-    await user.keyboard(RECENT)
-    await screen.findByRole('dialog', { name: 'Progetti recenti' })
-    await user.keyboard('{Enter}')
-    const notice =
-      'Questo progetto aveva lo stesso codice di un altro tuo progetto, «Il mio traduttore». Gli ho dato un codice nuovo: ricordi, file caricati e cartelle autorizzate di «Il mio traduttore» restano solo suoi.'
-    await screen.findByRole('dialog', {
-      name: 'Che cosa può fare Traduzione',
-      description: `Questo progetto non è stato creato su questo computer. Prima di eseguirlo, leggi che cosa può fare. ${notice}`,
-    })
-    await waitFor(() => expect(screen.getAllByRole('status').map((r) => r.textContent).join(' ')).toContain('Progetto Traduzione aperto.'))
-    expect(screen.getAllByRole('status').map((r) => r.textContent).join(' ')).not.toContain(notice)
-    expect(screen.getByRole('region', { name: 'Registro' }).textContent).toContain(notice)
+  it('un file ricevuto: una sola frase cortese, dopo che la finestra «Che cosa può fare» ha il fuoco, con l’apertura e l’avviso', async () => {
+    vi.useFakeTimers()
+    try {
+      const text = serializeProject(templates('it')[2].project)
+      const opened = { path: '/scaricati/traduzione.arnia.json', text, origin: 'received' as const, identity: { project: 'Il mio traduttore', modules: [] } }
+      const notice =
+        'Questo progetto aveva lo stesso codice di un altro tuo progetto, «Il mio traduttore». Gli ho dato un codice nuovo: ricordi, file caricati e cartelle autorizzate di «Il mio traduttore» restano solo suoi.'
+      const spoken = () => screen.getAllByRole('status').map((r) => r.textContent).join(' ')
+      render(<App lang="it" services={fake(opened, [])} opened={opened} />)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      // La finestra è aperta, con il fuoco dentro, e descritta solo dalla frase del progetto ricevuto (NVDA la legge).
+      const dialog = screen.getByRole('dialog', {
+        name: 'Che cosa può fare Traduzione',
+        description: 'Questo progetto non è stato creato su questo computer. Prima di eseguirlo, leggi che cosa può fare.',
+      })
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      // All'apertura nessun annuncio di stato: i lettori dicono titolo e ruolo della finestra.
+      expect(spoken()).not.toContain('Progetto Traduzione aperto')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      expect(spoken()).not.toContain('Progetto Traduzione aperto')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400)
+      })
+      expect(spoken()).toContain(`Progetto Traduzione aperto. 4 moduli, 1 problema. ${notice}`)
+      expect(dialog.contains(document.activeElement)).toBe(true)
+      // Il Registro tiene l'avviso come voce sua.
+      const entries = [...screen.getByRole('region', { name: 'Registro' }).querySelectorAll('li')].map((li) => li.textContent)
+      expect(entries).toContain(notice)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('il progetto d’esempio dell’editor ha un codice suo: due esempi salvati hanno codici diversi', async () => {

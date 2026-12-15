@@ -109,8 +109,7 @@ export function powersDialog(ctx: {
   ].filter(Boolean)
   const none = missing.length > 0 ? `${missing.join(', ')}.` : ''
   return (
-    // La frase iniziale (progetto ricevuto, codice nuovo) è la descrizione della finestra: lo screen reader la legge
-    // all'apertura, insieme al titolo. Un annuncio di stato nello stesso momento lo zittirebbe il cambio di fuoco.
+    // La frase iniziale (progetto ricevuto) è la descrizione della finestra: NVDA la legge all'apertura, con il titolo.
     <Dialog title={t('powers.title', { name: project.name })} onClose={close} describedBy={lead ? POWERS_LEAD_ID : undefined}>
       <div className="guide" role="document" aria-label={t('powers.title', { name: project.name })} tabIndex={0} data-autofocus>
         {lead && (
